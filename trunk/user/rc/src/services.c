@@ -741,7 +741,7 @@ start_logger(int showinfo)
 		logmessage(LOGNAME, "bootloader version: %s", nvram_safe_get("blver"));
 #endif
 #endif
-		logmessage(LOGNAME, "firmware version: %s", nvram_safe_get("firmver_sub"));
+		logmessage(LOGNAME, "韌體版本：%s", nvram_safe_get("firmver_sub"));
 	}
 
 	start_klogd();

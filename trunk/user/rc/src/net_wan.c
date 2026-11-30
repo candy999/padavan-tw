@@ -1265,7 +1265,7 @@ wan_up(char *wan_ifname, int unit, int is_static)
 	const char *script_postw = SCRIPT_POST_WAN;
 	int wan_proto, modem_unit_id;
 
-	logmessage(LOGNAME, "%s %s (%s)", "WAN", "up", wan_ifname);
+	logmessage(LOGNAME, "網際網路已連線（%s）", wan_ifname);
 
 	wan_proto = get_wan_proto(unit);
 	modem_unit_id = is_ifunit_modem(wan_ifname, unit);
@@ -1390,7 +1390,7 @@ wan_down(char *wan_ifname, int unit, int is_static)
 	const char *script_postw = SCRIPT_POST_WAN;
 	int wan_proto, modem_unit_id;
 
-	logmessage(LOGNAME, "%s %s (%s)", "WAN", "down", wan_ifname);
+	logmessage(LOGNAME, "網際網路已中斷（%s）", wan_ifname);
 
 	notify_pause_detect_internet();
 
@@ -2658,8 +2658,8 @@ int start_udhcpc_wan(char *wan_ifname, int unit, int wait_lease)
 #endif
 
 	is_man = is_ifunit_man(wan_ifname, unit);
-	snprintf(log_prefix, sizeof(log_prefix), "%s %s Client", "DHCP", (is_man) ? "MAN" : "WAN");
-	logmessage(log_prefix, "starting on %s ...", wan_ifname);
+	snprintf(log_prefix, sizeof(log_prefix), "%s 用戶端（%s）", "DHCP", (is_man) ? "MAN" : "WAN");
+	logmessage(log_prefix, "在 %s 上啟動…", wan_ifname);
 
 	return _eval(dhcp_argv, NULL, 0, NULL);
 }
@@ -2695,8 +2695,8 @@ int start_udhcpc_viptv(char *man_ifname)
 		dhcp_argv[index++] = "-O249";	/* "msstaticroutes" */
 	}
 
-	snprintf(log_prefix, sizeof(log_prefix), "%s %s Client", "DHCP", "IPTV");
-	logmessage(log_prefix, "starting on %s ...", man_ifname);
+	snprintf(log_prefix, sizeof(log_prefix), "%s 用戶端（%s）", "DHCP", "IPTV");
+	logmessage(log_prefix, "在 %s 上啟動…", man_ifname);
 
 	return _eval(dhcp_argv, NULL, 0, NULL);
 }
@@ -2710,8 +2710,8 @@ int start_zcip_viptv(char *man_ifname)
 {
 	char log_prefix[32];
 
-	snprintf(log_prefix, sizeof(log_prefix), "%s %s Client", "ZeroConf", "IPTV");
-	logmessage(log_prefix, "starting on %s ...", man_ifname);
+	snprintf(log_prefix, sizeof(log_prefix), "%s 用戶端（%s）", "ZeroConf", "IPTV");
+	logmessage(log_prefix, "在 %s 上啟動…", man_ifname);
 
 	return eval("/sbin/zcip", "-q", man_ifname, SCRIPT_ZCIP_VIPTV);
 }

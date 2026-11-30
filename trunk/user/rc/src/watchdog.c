@@ -187,7 +187,7 @@ refresh_ntp(void)
 
 	result = eval("/usr/sbin/ntpd", "-qt", "-S", NTPC_DONE_SCRIPT, "-p", ntp_server);
 
-	logmessage("NTP Client", "Synchronizing time to %s.", ntp_server);
+	logmessage("NTP 校時", "正在向 %s 校正時間", ntp_server);
 	return result;
 }
 
@@ -607,7 +607,7 @@ ntpc_updated_main(int argc, char *argv[])
 		/* update current system time to RTC chip */
 		system("hwclock -w");
 #endif
-		logmessage("NTP Client", "System time changed, offset: %ss", offset);
+		logmessage("NTP 校時", "系統時間已校正，差 %s 秒", offset);
 		sleep(5);
 		nvram_set_int("ntp_ready", 1);
 	}

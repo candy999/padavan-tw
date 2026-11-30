@@ -77,7 +77,7 @@ func_save()
 {
 	local fsz
 
-	logger -t "Storage save" "Save storage files to MTD partition \"$mtd_part_dev\""
+	logger -t "設定存檔" "寫入 Flash 分區 \"$mtd_part_dev\""
 	echo "Save storage files to MTD partition \"$mtd_part_dev\""
 	rm -f $tbz
 	md5sum -c -s $hsh 2>/dev/null
@@ -93,16 +93,16 @@ func_save()
 		mtd_write write $tbz $mtd_part_name
 		if [ $? -eq 0 ] ; then
 			echo "Done."
-			logger -t "Storage save" "Done."
+			logger -t "設定存檔" "完成"
 		else
 			result=1
 			echo "Error! MTD write FAILED"
-			logger -t "Storage save" "Error write to MTD partition: $mtd_part_dev"
+			logger -t "設定存檔" "寫入 Flash 分區失敗：$mtd_part_dev"
 		fi
 	else
 		result=1
 		echo "Error! Invalid storage final data size: $fsz"
-		logger -t "Storage save" "Invalid storage final data size: $fsz"
+		logger -t "設定存檔" "存檔大小不對：$fsz"
 	fi
 	rm -f $tmp
 	rm -f $tbz

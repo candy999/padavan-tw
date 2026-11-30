@@ -1852,7 +1852,7 @@ evacuate_step(long now)
 				g_btm_busy[bidx(g_evac_band)] = now + 6;
 				memcpy(g_evac_sent[g_evac_n++], c->mac, 6);
 				left--;
-				roam_log("每日選頻：%s 要重新啟動，請 %s 先移到 %s", band_str(g_evac_band), name, band_str(to->band));
+				roam_log("每日選頻：%s 要換頻道或重新啟動，請 %s 先移到 %s", band_str(g_evac_band), name, band_str(to->band));
 			} else {
 				memcpy(g_evac_sent[g_evac_n++], c->mac, 6);
 				g_evac_skip++;

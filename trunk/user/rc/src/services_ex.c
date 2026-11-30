@@ -373,7 +373,6 @@ start_dns_dhcpd(int is_ap_mode)
 		return errno;
 
 	fprintf(fp, "user=%s\n"
-		    "resolv-file=%s\n"
 		    "no-poll\n"
 		    "bogus-priv\n"
 		    "no-negcache\n"
@@ -381,8 +380,12 @@ start_dns_dhcpd(int is_ap_mode)
 		    "bind-dynamic\n"
 		    "interface=%s\n",
 		    SYS_USER_NOBODY,
-		    DNS_RESOLV_CONF,
 		    IFNAME_BR);
+#if defined (APP_KUROSHIO)
+	/* padavan-tw：黑潮開著時下面會寫 no-resolv，resolv-file 不會被用到，寫了 dnsmasq 每次啟動都警告一次 */
+	if (is_ap_mode || !is_kuroshio_on())
+#endif
+	fprintf(fp, "resolv-file=%s\n", DNS_RESOLV_CONF);
 
 	if (!is_ap_mode) {
 		/* listen DNS queries from clients of VPN server */

@@ -578,17 +578,17 @@ is_hwnat_allow(void)
 static void
 hwnat_configure(void)
 {
-	const char *hwnat_status = "Disabled";
+	const char *hwnat_status = "關閉";
 
 	if (!is_module_loaded("hw_nat")) {
-		logmessage(LOGNAME, "%s: %s", "Hardware NAT/Routing", hwnat_status);
+		logmessage(LOGNAME, "%s：%s", "硬體 NAT", hwnat_status);
 		return;
 	}
 
 	module_param_set_int("hw_nat", "wan_vid", get_vlan_vid_wan());
 
-	hwnat_status = "Enabled, IPoE/PPPoE offload [WAN]<->[LAN/WLAN]";
-	logmessage(LOGNAME, "%s: %s", "Hardware NAT/Routing", hwnat_status);
+	hwnat_status = (nvram_get_int("hw_nat_mode") == 1) ? "開啟，卸載網際網路↔有線與 Wi-Fi（IPoE／PPPoE）" : "開啟，卸載網際網路↔有線（IPoE／PPPoE），Wi-Fi 走 CPU";
+	logmessage(LOGNAME, "%s：%s", "硬體 NAT", hwnat_status);
 }
 #endif /* USE_HW_NAT */
 
