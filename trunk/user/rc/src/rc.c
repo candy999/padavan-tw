@@ -503,6 +503,13 @@ flash_firmware(void)
 
 	kill_services(svcs, 6, 1);
 
+	/* padavan-tw：寫入約 70 秒，比硬體看門狗最長逾時還久，寫到一半被重開會變磚；確定看門狗停了才寫 */
+	if (tw_wdt_disarm_for_flash() != 0) {
+		start_watchdog();
+		start_watchdog_cpu();
+		return;
+	}
+
 	/* save storage (if changed) */
 	storage_save_time(60);
 	write_storage_to_mtd();
@@ -516,6 +523,7 @@ flash_firmware(void)
 	 * 寫完直接 sync＋reboot()：核心的關機流程會讓 SPI Flash 回到 3-byte 模式，Breed 讀得到新韌體 */
 	if (eval("/tmp/mtd_write", "write", FW_IMG_NAME, FW_MTD_NAME) != 0) {
 		start_watchdog();
+		start_watchdog_cpu();
 		return;
 	}
 	sync();
@@ -1505,6 +1513,7 @@ static const applet_rc_t applets_rc[] = {
 	{ "tw-mtu-probe",	tw_mtu_probe_main	},
 	{ "tw-roamd",		tw_roamd_main		},
 	{ "tw-stats",		tw_stats_main		},
+	{ "tw-wdt",		tw_wdt_main		},
 	{ "ip-down",		ipdown_main		},
 #if defined (USE_IPV6)
 	{ "ipv6-up",		ipv6up_main		},

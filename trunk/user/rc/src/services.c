@@ -756,20 +756,20 @@ stop_logger(void)
 	kill_services(svcs, 3, 1);
 }
 
+/* padavan-tw：「CPU 看門狗」原本載入 rt_timer_wdg 模組，這版核心沒有這個模組，改用晶片的硬體看門狗（tw_wdt.c） */
 void
 start_watchdog_cpu(void)
 {
-	if (nvram_get_int("watchdog_cpu") != 0)
-		module_smart_load("rt_timer_wdg", NULL);
+	start_tw_wdt();
 }
 
 void
 restart_watchdog_cpu(void)
 {
 	if (nvram_get_int("watchdog_cpu") == 0)
-		module_smart_unload("rt_timer_wdg", 0);
+		stop_tw_wdt();
 	else
-		module_smart_load("rt_timer_wdg", NULL);
+		start_tw_wdt();
 }
 
 int

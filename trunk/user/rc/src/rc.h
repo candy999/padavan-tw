@@ -194,6 +194,14 @@ void tw_migrate_log(void);
 
 /* tw_pause.c */
 void tw_pause_check(void);
+
+/* tw_wdt.c */
+int tw_wdt_main(int argc, char *argv[]);
+int is_tw_wdt_run(void);
+void start_tw_wdt(void);
+void stop_tw_wdt(void);
+void tw_wdt_check(void);
+int tw_wdt_disarm_for_flash(void);
 void tw_stp_timers(void);
 int rand_seed_by_time(void);
 void set_pagecache_reclaim(void);
