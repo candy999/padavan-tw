@@ -5,7 +5,7 @@
 #nvram set ntp_ready=0
 
 mkdir -p /tmp/dnsmasq.dom
-logger -t "防止 DNSmasq 启动失败，创建/tmp/dnsmasq.dom/"
+logger -t "自動啟動" "建立 /tmp/dnsmasq.dom/（避免 dnsmasq 啟動失敗）"
 
 # ap relay monitor [simonchen]
 if [ ! -x /etc/storage/sh_ezscript.sh ]; then
@@ -21,7 +21,7 @@ dnsmasq_Conf="/etc/storage/dnsmasq/dnsmasq.conf"
 smartdns_Ini="/etc/storage/smartdns_conf.ini"
 sdns_port=$(nvram get sdns_port)
 
-logger -t "自动启动" "正在检查路由是否已连接互联网..."
+logger -t "自動啟動" "正在檢查是否已連上網際網路…"
 count=0
 while :
 do
@@ -47,17 +47,17 @@ fi
 
 if [ $(nvram get sqm_enable) = 1 ] ; then
 sleep 10
-logger -t "自动启动" "正在启动 SQM QOS..."
+logger -t "自動啟動" "正在啟動 SQM QOS..."
 /usr/lib/sqm/run.sh
 fi
 
 if [ $(nvram get adbyby_enable) = 1 ] ; then
-logger -t "自动启动" "正在启动 Adbyby plus..."
+logger -t "自動啟動" "正在啟動 Adbyby plus..."
 /usr/bin/adbyby.sh start
 fi
 
 if [ $(nvram get adg_enable) = 1 ] ; then
-logger -t "自动启动" "正在启动 adguardhome..."
+logger -t "自動啟動" "正在啟動 adguardhome..."
 /usr/bin/adguardhome.sh start
 fi
 
@@ -82,7 +82,7 @@ if [ -x /usr/bin/smartdns.sh ] && [ "$(nvram get sdns_enable)" = 1 ] ; then
        sed -i '/port=0/d' "$dnsmasq_Conf"
        rm  -f "$smartdns_Ini"
    fi
-logger -t "自动启动" "正在启动 SmartDNS..."
+logger -t "自動啟動" "正在啟動 SmartDNS..."
 /usr/bin/smartdns.sh start
 fi
 
@@ -92,7 +92,7 @@ logger -t "自动启动" "正在启动阿里 ddns..."
 fi
 
 if [ $(nvram get ddnsto_enable) = 1 ] ; then
-logger -t "自动启动" "正在启动 ddnsto..."
+logger -t "自動啟動" "正在啟動 ddnsto..."
 /usr/bin/ddnsto.sh start
 fi
 
@@ -102,16 +102,16 @@ logger -t "自动启动" "正在启动阿里云盘..."
 fi
 
 if [ $(nvram get zerotier_enable) = 1 ] ; then
-logger -t "自动启动" "正在启动 zerotier..."
+logger -t "自動啟動" "正在啟動 zerotier..."
 /usr/bin/zerotier.sh start
 fi
 
 if [ "$(nvram get wireguard_enable)" = 1 ] || [ "$(nvram get wgs_enable)" = 1 ] ; then
-logger -t "自动启动" "正在启动 wireguard..."
+logger -t "自動啟動" "正在啟動 wireguard..."
 /usr/bin/wireguard.sh start
 fi
 
 if [ $(nvram get frpc_enable) = 1 ] ; then
-logger -t "自动启动" "正在启动 frp client..."
+logger -t "自動啟動" "正在啟動 frp client..."
 /usr/bin/frp.sh start
 fi

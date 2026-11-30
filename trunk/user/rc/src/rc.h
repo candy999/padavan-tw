@@ -189,7 +189,7 @@ void tw_wifi_bpdu_check(void);
 /* tw_mod.c */
 void tw_mod_check(void);
 /* tw_migrate.c */
-int tw_migrate_defaults(int had_ver);
+int tw_migrate_defaults(int old_ver);
 void tw_migrate_log(void);
 
 /* tw_pause.c */

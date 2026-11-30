@@ -47,7 +47,7 @@ start_syslogd(void)
 	char *syslogd_argv[] = {
 		"/sbin/syslogd",
 		log_rot,			/* max size before rotation */
-		"-b0",				/* purge on rotate */
+		"-b1",				/* padavan-tw：輪替時保留一份 syslog.log.0（原本 -b0 滿了就整份清掉，連開機記錄一起不見） */
 		"-S",				/* smaller output */
 		"-D",				/* drop duplicates */
 		"-O", "/tmp/syslog.log",	/* syslog file */
