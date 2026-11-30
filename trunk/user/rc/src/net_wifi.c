@@ -38,8 +38,12 @@ wif_control(const char *wifname, int is_up)
 	int ret;
 	ret = doSystem("ifconfig %s %s 2>/dev/null", wifname, (is_up) ? "up" : "down");
 #if defined (USE_MT7615_AP) || defined (USE_MT7915_AP) || defined (USE_MT76X2_AP)
+	/* padavan-tw：照 hw_nat_mode 設定，不再一律註冊。原本只要 hw_nat 有載入就設 1；而且驅動打開介面時
+	 * 也會自己註冊（RT_MOD_HNAT_REG）。所以模式 2（只卸載有線）在開機、換頻道、開關頻段等 Wi-Fi 重啟之後，
+	 * Wi-Fi 又會被卸載，下載到 Wi-Fi 裝置照樣卡住（2026-12-01 D3 實測：v2026.12.01 模式 2 下手機仍卡 14～34 秒）。
+	 * iwpriv 這個設定會套用到同一顆晶片的所有介面（含訪客網路），每次介面啟動後都明確設一次 */
 	if (is_up && is_module_loaded("hw_nat")) {
-		doSystem("iwpriv %s set hw_nat_register=%d", wifname, 1);
+		doSystem("iwpriv %s set hw_nat_register=%d", wifname, (nvram_get_int("hw_nat_mode") == 1) ? 1 : 0);
 	}
 #endif
 	return ret;
