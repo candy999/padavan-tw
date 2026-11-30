@@ -10,6 +10,11 @@
  *              收到 SIGTERM／SIGINT／SIGHUP：寫入「V」再關閉（magic close），看門狗停止，不會重開。
  *              被 SIGKILL 或當掉：看門狗繼續倒數，到時間重開（這正是要的行為）。
  *
+ * 大於 16 MB 的 SPI NOR Flash（Newifi D3 的 W25Q256）不啟動：核心把這種 Flash 切到 4-byte 位址模式，
+ *   只有正常關機（spi_nor_restore）才切回 3-byte。看門狗重開只重設 CPU、不經過關機流程，Flash 還停在 4-byte，
+ *   Breed 讀不到韌體就卡住，要拔電才會好（2026-12-01 D3 實測：看門狗 59 秒觸發重開，之後卡住沒開回來）。
+ *   等核心改成用 4-byte 專用指令、Flash 不再切模式之後，才能在這種機型啟用。
+ *
  * 刷機（rc.c flash_firmware）：寫入約 70 秒，比最長逾時 65 秒還久，而且寫到一半重開就會變磚。
  *   所以寫入前呼叫 tw_wdt_disarm_for_flash()：停掉 tw-wdt，再自己開一次 /dev/watchdog 寫「V」關閉，
  *   確定看門狗已停才寫入；確定不了就不刷（回傳 -1）。
@@ -34,6 +39,35 @@
 #define TW_WDT_LOG	"看門狗"
 
 static volatile sig_atomic_t tw_wdt_stop;
+
+/* 有大於 16 MB 的 SPI NOR 分割區（看 /sys/class/mtd/mtdN/type、size）就回傳 1 */
+static int
+tw_wdt_flash_unsafe(void)
+{
+	char path[64], type[16];
+	unsigned long long size;
+	FILE *fp;
+	int i, unsafe = 0;
+
+	for (i = 0; i < 32 && !unsafe; i++) {
+		snprintf(path, sizeof(path), "/sys/class/mtd/mtd%d/type", i);
+		if (!(fp = fopen(path, "r")))
+			continue;
+		type[0] = 0;
+		if (!fgets(type, sizeof(type), fp))
+			type[0] = 0;
+		fclose(fp);
+		if (strncmp(type, "nor", 3) != 0)
+			continue;
+		snprintf(path, sizeof(path), "/sys/class/mtd/mtd%d/size", i);
+		if (!(fp = fopen(path, "r")))
+			continue;
+		if (fscanf(fp, "%llu", &size) == 1 && size > 0x1000000ULL)
+			unsafe = 1;
+		fclose(fp);
+	}
+	return unsafe;
+}
 
 static void
 tw_wdt_on_signal(int sig)
@@ -123,6 +157,10 @@ start_tw_wdt(void)
 {
 	if (nvram_get_int("watchdog_cpu") == 0 || is_tw_wdt_run())
 		return;
+	if (tw_wdt_flash_unsafe()) {
+		logmessage(TW_WDT_LOG, "這台的 Flash 是大於 16 MB 的 SPI NOR，看門狗重開後開機程式會讀不到韌體而卡住，所以不啟動硬體看門狗");
+		return;
+	}
 	eval("/sbin/tw-wdt");
 }
 
@@ -142,7 +180,7 @@ stop_tw_wdt(void)
 void
 tw_wdt_check(void)
 {
-	if (nvram_get_int("watchdog_cpu") != 0 && !is_tw_wdt_run())
+	if (nvram_get_int("watchdog_cpu") != 0 && !is_tw_wdt_run() && !tw_wdt_flash_unsafe())
 		eval("/sbin/tw-wdt");
 }
 
