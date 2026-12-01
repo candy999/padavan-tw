@@ -34,6 +34,9 @@
 
 #include "rc.h"
 
+/* padavan-tw：dnsmasq 啟動中的標記（start_dns_dhcpd 放、restart_dns 等它消失才送 SIGHUP） */
+#define DNSMASQ_STARTING	"/tmp/dnsmasq.starting"
+
 #define DHCPD_STATIC_MAX	64
 #define DHCPD_MULTIMAC_MAX	8
 #define DHCPD_RANGE_DEF_TAG	"lan"
@@ -605,10 +608,14 @@ start_dns_dhcpd(int is_ap_mode)
 		/* padavan-tw：開機時黑潮 DNS 接管後的 restart_dhcpd 偶爾起不來（2026-11-22、23 兩次開機都是，
 		 * 要等 watchdog 約 16 秒後補啟動，這段時間區網沒有 DNS／DHCP）。dnsmasq 在綁定埠或讀設定失敗時
 		 * 會在背景化之前以非 0 結束：記下結束碼與設定檢查結果，1 秒後再試一次 */
-		/* 2026-12-01：每次開機都是黑潮 DNS 接管後那一次 restart_dhcpd 結束碼 1（設定錯誤），1 秒後 --test 又正常，
-		 * 錯誤訊息只寫到 stderr 沒留下來；改成把 stderr 收進檔案、失敗時寫進系統記錄，才看得到是哪一行 */
+		/* 2026-12-01 找到原因：開機時黑潮 DNS 的 restart_dhcpd 剛把 dnsmasq 叫起來，接著「接管 DNS」的 restart_dns
+		 * 就送 SIGHUP；dnsmasq 還沒裝好訊號處理就被 SIGHUP 結束，_eval 回傳原始狀態 1（訊號 1，不是結束碼），
+		 * 所以沒有任何錯誤訊息。啟動期間放一個標記檔，restart_dns 等它啟動完才送 SIGHUP（見 restart_dns）。
+		 * stderr 仍收進檔案，真的是設定錯誤時寫進系統記錄 */
 		char *dnsmasq_argv[] = { "/usr/sbin/dnsmasq", NULL };
-		int ret = _eval(dnsmasq_argv, ">/tmp/dnsmasq.start.err", 0, NULL);
+		int ret;
+		doSystem("echo $$ > %s", DNSMASQ_STARTING);
+		ret = _eval(dnsmasq_argv, ">/tmp/dnsmasq.start.err", 0, NULL);
 		if (ret != 0) {
 			logmessage("dnsmasq", "啟動失敗（結束碼 %d），1 秒後再試", ret);
 			doSystem("logger -t dnsmasq < /tmp/dnsmasq.start.err");
@@ -618,6 +625,7 @@ start_dns_dhcpd(int is_ap_mode)
 			if (ret != 0)
 				logmessage("dnsmasq", "再試一次還是失敗（結束碼 %d），交給 watchdog", ret);
 		}
+		unlink(DNSMASQ_STARTING);
 		return ret;
 	}
 
@@ -644,6 +652,13 @@ restart_dhcpd(void)
 int
 restart_dns(void)
 {
+	int i;
+
+	/* dnsmasq 正在啟動（start_dns_dhcpd 放的標記）：等它啟動完再送 SIGHUP，最多 5 秒。
+	 * 啟動中的 dnsmasq 還沒裝訊號處理，SIGHUP 會直接把它結束（2026-12-01 開機時每次都這樣） */
+	for (i = 0; i < 50 && check_if_file_exist(DNSMASQ_STARTING); i++)
+		usleep(100000);
+
 	if (!is_dns_dhcpd_run())
 		return -1;
 
