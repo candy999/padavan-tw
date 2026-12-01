@@ -42,6 +42,8 @@ static const struct tw_mig tw_mig_v3[] = {
 	 * 表改成 4K 並鎖死後，D3 Wi-Fi 卸載開著 30 分鐘 165 次＋25 分鐘 294 次下載 0 次卡住（2026-12-01，docs/WIFI-STABILITY.md）。
 	 * 預設以效能為準（使用者決定）；分不出刻意選 2 和 v2026.12.01 改的，一律改回 1 */
 	{ "hw_nat_mode", "2", "1", "硬體 NAT 改回卸載有線與 Wi-Fi（Wi-Fi 下載卡住的根本原因已修正）" },
+	/* 2.4G 改成 40 MHz：使用者決定（都很壅擠，硬擠還是比較快）。舊預設 20 MHz 一律換掉 */
+	{ "rt_HT_BW", "0", "1", "2.4G 頻寬改成 40 MHz" },
 	{ NULL, NULL, NULL, NULL }
 };
 

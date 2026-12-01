@@ -303,7 +303,7 @@ struct nvram_pair router_defaults[] = {
 	{ "rt_macmode", "disabled" },
 	{ "rt_mrate", "2" },
 	{ "rt_mode", "ap" },
-	{ "rt_HT_BW", "0" },		/* padavan-tw：2.4G 預設 20 MHz（台灣住宅密集，40 MHz 會互相干擾、反而變慢） */
+	{ "rt_HT_BW", "1" },		/* padavan-tw：2.4G 預設 40 MHz（使用者決定 2026-12-01：都很壅擠，硬擠還是比較快；共存偵測關閉，不會自動退回 20 MHz） */
 	{ "rt_HT_EXTCHA", "1" },
 	{ "rt_HT_OpMode", "0" },	/* padavan-tw：Greenfield 關（跟 5G 的實測結論一致；預設 g/n 模式下驅動本來就寫 0，只有改成純 N 才有差） */
 	{ "rt_wme", "1" },
