@@ -747,6 +747,28 @@ module_param(tw_ka_dup_wlan, ulong, 0444);
 module_param(tw_ka_uc, ulong, 0444);
 module_param(tw_ka_mc, ulong, 0444);
 
+/* padavan-tw：追蹤記錄（預設關）。echo 1 > /sys/module/hw_nat/parameters/tw_trace 打開：
+ * 443 埠連線綁定時、以及交回 CPU 卻不是送往 Wi-Fi 時，各印一行（TWHNAT 開頭） */
+static int tw_trace;
+module_param(tw_trace, int, 0644);
+
+static void tw_trace_entry(const char *what, u32 idx, struct foe_entry *entry, struct sk_buff *skb, int gmac_no)
+{
+	u32 sip, dip, nsip, ndip;
+
+	if (!IS_IPV4_HNAPT(entry))
+		return;
+	sip = entry->ipv4_hnapt.sip;
+	dip = entry->ipv4_hnapt.dip;
+	nsip = entry->ipv4_hnapt.new_sip;
+	ndip = entry->ipv4_hnapt.new_dip;
+	pr_info("TWHNAT %s #%u gmac%d dev=%s act_dp=%u %pI4h:%u>%pI4h:%u new %pI4h:%u>%pI4h:%u ai=0x%x\n",
+		what, idx, gmac_no, skb->dev ? skb->dev->name : "-", entry->ipv4_hnapt.act_dp,
+		&sip, entry->ipv4_hnapt.sport, &dip, entry->ipv4_hnapt.dport,
+		&nsip, entry->ipv4_hnapt.new_sport, &ndip, entry->ipv4_hnapt.new_dport,
+		FOE_AI(skb));
+}
+
 uint32_t ppe_extif_rx_handler(struct sk_buff *skb)
 {
 #if defined(CONFIG_RA_HW_NAT_WIFI) || defined(CONFIG_RA_HW_NAT_NIC_USB)
@@ -1205,6 +1227,8 @@ int hitbind_force_to_cpu_handler(struct sk_buff *skb, struct foe_entry *entry)
 	}
 	if (skb->dev != dst_port[DP_GMAC1])
 		tw_force_cpu_wlan++;
+	else if (tw_trace && net_ratelimit())
+		tw_trace_entry("fcpu-nonwlan", (u32)(entry - ppe_foe_base), entry, skb, -1);
 	if (!netif_running(skb->dev) || !netif_carrier_ok(skb->dev))
 		tw_force_cpu_down++;
 	skb_set_network_header(skb, 0);
@@ -3158,6 +3182,9 @@ int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
 			memset(FOE_INFO_START_ADDR(skb), 0, FOE_INFO_LEN);
 			return 1;
 		}
+		if (tw_trace && IS_IPV4_HNAPT(entry) &&
+		    (entry->ipv4_hnapt.sport == 443 || entry->ipv4_hnapt.dport == 443))
+			tw_trace_entry("bind", FOE_ENTRY_NUM(skb), entry, skb, gmac_no);
 #if defined(CONFIG_RAETH_QDMA) && defined(CONFIG_PPE_MCAST)
 		if (ppe_parse_result.is_mcast) {
 			foe_mcast_entry_qid(ppe_parse_result.vlan1,
