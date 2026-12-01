@@ -10,11 +10,12 @@
 	compatible = "mediatek,mt7621-soc";
 	model = "NEWIFI3";
 
-	/* padavan-tw：保留 0x1BE00000 起 1 MB 給 ramoops（pstore）：看門狗或當機重開不斷電，下次開機還讀得到上一次的核心訊息，
+	/* padavan-tw：保留 0x0FE00000 起 1 MB 給 ramoops（pstore）：看門狗或當機重開不斷電，下次開機還讀得到上一次的核心訊息，
 	 * 用來判斷上次重開機的原因（tw_wdt.c）。MIPS 不處理 DTS 的 /memreserve/，所以用 memmap=…$…（BOOT_MEM_RESERVED）；
-	 * 區段要整個落在 max_low_pfn（0x1C000000）以內才會被保留；mem_type=1 用不經快取的寫入，看門狗重開時才不會有還在快取裡的訊息。斷電後這段記憶體的內容是亂的，ramoops 認不出簽章就當沒有 */
+	 * 區段要整個落在低端記憶體（max_low_pfn）以內才會被保留：D3 開了 HIGHMEM，低端只有前 256 MB（0x10000000），
+	 * 256 MB 以上是高端記憶體，memmap 的保留不會生效（2026-12-01 第一版放在 0x1BE00000，沒保留到，核心照樣拿去用、跟 ramoops 互相蓋掉，D3 開機後當掉）；mem_type=1 用不經快取的寫入，看門狗重開時才不會有還在快取裡的訊息。斷電後這段記憶體的內容是亂的，ramoops 認不出簽章就當沒有 */
 	chosen {
-		bootargs = "console=ttyS0,115200 memmap=1M$0x1BE00000 ramoops.mem_address=0x1BE00000 ramoops.mem_size=0x100000 ramoops.console_size=0x80000 ramoops.record_size=0x20000 ramoops.mem_type=1";
+		bootargs = "console=ttyS0,115200 memmap=1M$0x0FE00000 ramoops.mem_address=0x0FE00000 ramoops.mem_size=0x100000 ramoops.console_size=0x80000 ramoops.record_size=0x20000 ramoops.mem_type=1";
 	};
 
 	leds {
