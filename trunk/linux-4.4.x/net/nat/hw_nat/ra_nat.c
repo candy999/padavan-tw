@@ -719,6 +719,34 @@ int bridge_short_cut_rx(struct sk_buff *skb)
 }
 
 /* push different VID for WiFi pseudo interface or USB external NIC */
+/* padavan-tw：Wi-Fi 卸載路徑各段的累計次數，用來找「Wi-Fi 下載卡住」掉封包的位置（2026-12-01）。
+ * 唯讀參數：/sys/module/hw_nat/parameters/tw_*
+ *   tw_wlan_to_ppe／_err      Wi-Fi 收到的封包送進 PPE（ping-pong 去程）成功／dev_queue_xmit 失敗
+ *   tw_pingpong／_unknown     從 PPE 回來（ping-pong 回程）／找不到原本的 Wi-Fi 介面
+ *   tw_force_cpu              已綁定的連線被 PPE 交回 CPU（送往 Wi-Fi 的下行）
+ *   tw_force_cpu_wlan         其中目的地是 Wi-Fi 介面的
+ *   tw_force_cpu_nodev        目的地介面不存在（act_dp 指到空的 dst_port）而丟掉
+ *   tw_force_cpu_down         目的地介面沒在運作
+ *   tw_force_cpu_err          dev_queue_xmit 失敗（被佇列或驅動丟掉）
+ *   tw_ka_dup／_wlan          保活（複製舊標頭）封包／其中來自 Wi-Fi ping-pong 的
+ *   tw_ka_uc、tw_ka_mc         其他保活模式（照設定不該出現） */
+static unsigned long tw_wlan_to_ppe, tw_wlan_to_ppe_err, tw_pingpong, tw_pingpong_unknown;
+static unsigned long tw_force_cpu, tw_force_cpu_wlan, tw_force_cpu_nodev, tw_force_cpu_down, tw_force_cpu_err;
+static unsigned long tw_ka_dup, tw_ka_dup_wlan, tw_ka_uc, tw_ka_mc;
+module_param(tw_wlan_to_ppe, ulong, 0444);
+module_param(tw_wlan_to_ppe_err, ulong, 0444);
+module_param(tw_pingpong, ulong, 0444);
+module_param(tw_pingpong_unknown, ulong, 0444);
+module_param(tw_force_cpu, ulong, 0444);
+module_param(tw_force_cpu_wlan, ulong, 0444);
+module_param(tw_force_cpu_nodev, ulong, 0444);
+module_param(tw_force_cpu_down, ulong, 0444);
+module_param(tw_force_cpu_err, ulong, 0444);
+module_param(tw_ka_dup, ulong, 0444);
+module_param(tw_ka_dup_wlan, ulong, 0444);
+module_param(tw_ka_uc, ulong, 0444);
+module_param(tw_ka_mc, ulong, 0444);
+
 uint32_t ppe_extif_rx_handler(struct sk_buff *skb)
 {
 #if defined(CONFIG_RA_HW_NAT_WIFI) || defined(CONFIG_RA_HW_NAT_NIC_USB)
@@ -927,7 +955,14 @@ defined(CONFIG_MT7610_AP_MESH)
 #endif
 	}
 #endif
-	dev_queue_xmit(skb);
+	{
+		int rc = dev_queue_xmit(skb);
+
+		if (rc < 0 || rc == NET_XMIT_DROP)
+			tw_wlan_to_ppe_err++;
+		else
+			tw_wlan_to_ppe++;
+	}
 	return 0;
 #else
 
@@ -947,12 +982,14 @@ uint32_t ppe_extif_pingpong_handler(struct sk_buff *skb)
 	u16 vir_if_idx = 0;
 	struct net_device *dev;
 
+	tw_pingpong++;
 	vir_if_idx = remove_vlan_tag(skb);
 
 	/* recover to right incoming interface */
 	if (vir_if_idx < MAX_IF_NUM && dst_port[vir_if_idx]) {
 		skb->dev = dst_port[vir_if_idx];
 	} else {
+		tw_pingpong_unknown++;
 		if (debug_level >= 1)
 			pr_info("%s : HNAT: unknown interface (vir_if_idx=%d)\n", __func__, vir_if_idx);
 		return 1;
@@ -1127,13 +1164,17 @@ uint32_t keep_alive_old_pkt_handler(struct sk_buff *skb)
 
 int hitbind_force_to_cpu_handler(struct sk_buff *skb, struct foe_entry *entry)
 {
+	int rc;
 #if defined(CONFIG_RAETH_QDMA)
 	u16 vir_if_idx = 0;
+
+	tw_force_cpu++;
 	vir_if_idx = remove_vlan_tag(skb);
 	if (vir_if_idx != 65535) {
 		if (vir_if_idx >= FOE_4TB_SIZ) {
 			pr_info("%s, entry_index error(%u)\n", __func__, vir_if_idx);
 			vir_if_idx = FOE_ENTRY_NUM(skb);
+			tw_force_cpu_nodev++;
 			kfree_skb(skb);
 			return 0;
 		}
@@ -1156,14 +1197,21 @@ int hitbind_force_to_cpu_handler(struct sk_buff *skb, struct foe_entry *entry)
 #endif
 	/* interface is unknown */
 	if (!skb->dev) {
+		tw_force_cpu_nodev++;
 		if (debug_level >= 1)
 			pr_info("%s, interface is unknown\n", __func__);
 		kfree_skb(skb);
 		return 0;
 	}
+	if (skb->dev != dst_port[DP_GMAC1])
+		tw_force_cpu_wlan++;
+	if (!netif_running(skb->dev) || !netif_carrier_ok(skb->dev))
+		tw_force_cpu_down++;
 	skb_set_network_header(skb, 0);
 	skb_push(skb, ETH_HLEN);	/* pointer to layer2 header */
-	dev_queue_xmit(skb);
+	rc = dev_queue_xmit(skb);
+	if (rc < 0 || rc == NET_XMIT_DROP)
+		tw_force_cpu_err++;
 	return 0;
 }
 
@@ -1388,6 +1436,7 @@ defined(CONFIG_ARCH_MT7622) || (CONFIG_ARCH_MT7623)
 #endif
 		return ppe_extif_pingpong_handler(skb);
 	} else if (FOE_AI(skb) == HIT_BIND_KEEPALIVE_UC_OLD_HDR) {
+		tw_ka_uc++;
 		if (debug_level >= 3)
 			pr_info("Got HIT_BIND_KEEPALIVE_UC_OLD_HDR packet (hash index=%d)\n",
 				 FOE_ENTRY_NUM(skb));
@@ -1402,6 +1451,7 @@ defined(CONFIG_ARCH_MT7622) || (CONFIG_ARCH_MT7623)
 		   FOE_AI(skb) == HIT_BIND_MULTICAST_TO_GMAC_CPU) {
 		return hitbind_force_mcast_to_wifi_handler(skb);
 	} else if (FOE_AI(skb) == HIT_BIND_KEEPALIVE_MC_NEW_HDR) {
+		tw_ka_mc++;
 		if (debug_level >= 3) {
 			pr_info("Got HIT_BIND_KEEPALIVE_MC_NEW_HDR packet (hash index=%d)\n",
 				 FOE_ENTRY_NUM(skb));
@@ -1409,6 +1459,9 @@ defined(CONFIG_ARCH_MT7622) || (CONFIG_ARCH_MT7623)
 		if (keep_alive_handler(skb, entry))
 			return 1;
 	} else if (FOE_AI(skb) == HIT_BIND_KEEPALIVE_DUP_OLD_HDR) {
+		tw_ka_dup++;
+		if ((FOE_SP(skb) == 0) || (FOE_SP(skb) == 5))
+			tw_ka_dup_wlan++;
 		if (debug_level >= 3)
 			pr_info("RxGot HIT_BIND_KEEPALIVE_DUP_OLD_HDR packe (hash index=%d)\n",
 				FOE_ENTRY_NUM(skb));
