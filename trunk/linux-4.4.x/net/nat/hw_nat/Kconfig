@@ -38,13 +38,18 @@ choice
 	help
 	Number of entries in FoE Table
 
+	padavan-tw：開了 Wi-Fi 卸載新架構（RA_HW_NAT_WIFI_NEW_ARCH）就只能選 4K。
+	交回 CPU 的特殊標記只帶 12 位元條目編號，表比 4K 大會把 Wi-Fi 下行封包
+	送到錯的介面（docs/WIFI-STABILITY.md）；比 4K 小沒有測過。
+	選了別的大小，foe_fdb.h 會讓編譯直接失敗。
+
 config  RA_HW_NAT_TBL_1K
         bool "1K"
-	depends on RA_HW_NAT
+	depends on RA_HW_NAT && !RA_HW_NAT_WIFI_NEW_ARCH
 
 config  RA_HW_NAT_TBL_2K
         bool "2K"
-	depends on RA_HW_NAT
+	depends on RA_HW_NAT && !RA_HW_NAT_WIFI_NEW_ARCH
 
 config  RA_HW_NAT_TBL_4K
         bool "4K"
@@ -52,11 +57,11 @@ config  RA_HW_NAT_TBL_4K
 
 config  RA_HW_NAT_TBL_8K
         bool "8K"
-	depends on RA_HW_NAT
+	depends on RA_HW_NAT && !RA_HW_NAT_WIFI_NEW_ARCH
 
 config  RA_HW_NAT_TBL_16K
         bool "16K"
-	depends on RA_HW_NAT
+	depends on RA_HW_NAT && !RA_HW_NAT_WIFI_NEW_ARCH
 endchoice
 
 config  HNAT_V2

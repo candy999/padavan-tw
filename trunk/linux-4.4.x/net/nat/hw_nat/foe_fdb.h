@@ -49,6 +49,13 @@ extern struct ps_entry *ppe_ps_base;
 #define FOE_4TB_BIT             14
 #endif
 
+/* padavan-tw：Wi-Fi 卸載（新架構）一律鎖在 4K 表。PPE 把下行封包交回 CPU 時，條目編號放在特殊標記
+ * （TPID 0x5678）裡只有 12 位元；表比 4K 大，編號 4096 以上會查到錯的條目、送到錯的介面
+ * （D3 實測下載卡 14～34 秒，docs/WIFI-STABILITY.md）。比 4K 小沒有測過。不是 4K 就直接編譯失敗 */
+#if defined (CONFIG_RA_HW_NAT_WIFI_NEW_ARCH) && !defined (CONFIG_RA_HW_NAT_TBL_4K)
+#error "padavan-tw：開了 Wi-Fi 卸載新架構，硬體 NAT 表只能是 4K（CONFIG_RA_HW_NAT_TBL_4K）"
+#endif
+
 #define FOE_ENTRY_SIZ		128	/* for ipv6 backward compatible */
 
 #define IP_FORMAT3(addr) (((unsigned char *)&addr)[3])
