@@ -298,7 +298,38 @@
         "trials": 5,
         "v6dropped": 1,
         "verifyFail": 1,
-        "verifyOk": 26
+        "verifyOk": 26,
+        "aaaaSuppressed": 1284,
+        "aaaaKeptBusy": 37
+      },
+      "twFirst": {
+        "enabled": true,
+        "ttl": 60,
+        "slowerFuse": false,
+        "providers": [
+          {
+            "provider": "cloudflare",
+            "busy": false,
+            "reason": null,
+            "text": "",
+            "since": null,
+            "v4MedianMs": 6,
+            "v6MedianMs": 8,
+            "usualMs": 6,
+            "at": "2026-12-01T09:30:00Z"
+          },
+          {
+            "provider": "cloudfront",
+            "busy": true,
+            "reason": "loss",
+            "text": "這一輪 3／12 個節點連不上",
+            "since": "2026-12-01T09:00:00Z",
+            "v4MedianMs": 14,
+            "v6MedianMs": 9,
+            "usualMs": 7,
+            "at": "2026-12-01T09:30:00Z"
+          }
+        ]
       }
     },
     "chain": {

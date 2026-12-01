@@ -1,6 +1,6 @@
 /*
  * padavan-tw：黑潮 DNS 子頁組（docs/HANDOFF-UI.md 第 13 節）
- * 移植自黑潮 DNS 的 LuCI 介面（openwrt/luci-app-kuroshio，GPL-3.0-or-later）：3.2.0 起移植，跟到 3.5.1
+ * 移植自黑潮 DNS 的 LuCI 介面（openwrt/luci-app-kuroshio，GPL-3.0-or-later）：3.2.0 起移植，跟到 3.5.2
  *
  * 這支是共用框架：
  * - KURO.api()：/kuroshio_api.cgi（13.3）
@@ -770,7 +770,7 @@ var KURO = (function () {
 				['核心', esc((a.name || '黑潮 DNS') + ' ' + (a._none ? '未回應' : 'v' + a.version))],
 				['程式語言 / 平台', esc([a.language, a.target].filter(Boolean).join(' · '))],
 				a.features ? ['編入的功能', esc([].concat(a.features).map(function (f) { return FEAT[f] || f; }).join(' · '))] : null,
-				['後台介面', 'padavan-tw（移植自 luci-app-kuroshio，跟到 3.5.1）'],
+				['後台介面', 'padavan-tw（移植自 luci-app-kuroshio，跟到 3.5.2）'],
 				['授權', '<a href="' + esc(lic) + '" target="_blank" rel="noopener noreferrer">' + esc(a.license || 'GPL-3.0-or-later') + '</a>'],
 				['原始碼', '<a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + esc(src) + '</a>']
 			]) + '<p class="tw-small tw-muted">黑潮 DNS 是開放原始碼軟體，採用 GPL-3.0-or-later 授權：可以自由使用、修改與分享；如果把修改過的版本散布給別人，必須用同樣的授權一併提供原始碼。</p></div>' + qr + '</div>';
@@ -981,8 +981,20 @@ var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = f
 		/* CDN 驗證節流與網域資料的磁碟用量（3.5.0 F12、F8，ui-core.js 的 paceView、cdnStoreText）：舊版核心沒有這些欄位時不顯示 */
 		var pv = C('paceView') && api.cdn ? window.KuroshioUiCore.paceView(api.cdn.pace) : null;
 		var store = C('cdnStoreText') && api.cdn ? window.KuroshioUiCore.cdnStoreText(api.cdn) : null;
-		if (pv || store) h += K.card('CDN 驗證與資料', (pv ? (pv.warn ? K.note(s(pv.text), 'warn') : '<p>' + s(pv.text) + '</p>') : '') +
-			(store ? '<p class="tw-small tw-muted">' + s(store) + '</p>' : ''), { id: 'kuroshio-cdn-info' });
+		/* 積極台灣節點（3.5.2）：開著時一句話＋各家 IPv4 台灣節點塞不塞；舊版核心沒有 cdn.twFirst 時不顯示 */
+		var tw1 = api.cdn && api.cdn.twFirst, tw1h = '';
+		if (tw1) {
+			var cs = api.cdn.stats || {}, busy = (tw1.providers || []).filter(function (x) { return x.busy; });
+			tw1h = tw1.enabled === false ? '<p class="tw-small tw-muted">積極台灣節點：關閉（IPv6 照上游回答，跟 3.5.1 一樣）</p>' :
+				'<p>積極台灣節點：IPv6 換不到台灣時先不回、讓裝置走 IPv4 的台灣節點，啟動後 ' + K.fmtNum(cs.aaaaSuppressed || 0) + ' 次' +
+				(cs.aaaaKeptBusy ? '；IPv4 很塞或還沒量過、照常回 IPv6 ' + K.fmtNum(cs.aaaaKeptBusy) + ' 次' : '') + '</p>' +
+				(tw1.slowerFuse ? K.note('「比原本慢」的保險絲跳了：所有 CDN 都照常回 IPv6，直到恢復。', 'warn') : '') +
+				(busy.length ? '<p class="tw-small tw-muted">IPv4 台灣節點很塞、照常回 IPv6：' + busy.map(function (x) {
+					return esc(x.provider) + (x.text ? '（' + esc(x.text) + '）' : '');
+				}).join('、') + '</p>' : '');
+		}
+		if (pv || store || tw1h) h += K.card('CDN 驗證與資料', (pv ? (pv.warn ? K.note(s(pv.text), 'warn') : '<p>' + s(pv.text) + '</p>') : '') +
+			tw1h + (store ? '<p class="tw-small tw-muted">' + s(store) + '</p>' : ''), { id: 'kuroshio-cdn-info' });
 
 		/* 3.4.0 串接：前面有另一台黑潮（例如主路由器）時自動串接，共用它的評測結果與 CDN 節點 */
 		var ch = api.chain;

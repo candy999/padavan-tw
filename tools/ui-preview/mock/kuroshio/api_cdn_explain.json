@@ -1,4 +1,5 @@
 {"ok":true,"result":{
+  "twFirst": { "decision": "v6-tw", "text": "積極台灣節點：IPv6 也是台灣節點，照常回" },
   "best": "cross",
   "c1": "map.fastly.net",
   "cname": "mlb-tls.map.fastly.net",

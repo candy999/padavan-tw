@@ -743,3 +743,11 @@ trim 把 CDN 冷資料移出記憶體（1.7 MB），RSS 只降 1 MB；評測後�
 - `kuroshio.sh`：`api_action` 白名單加 `/api/memory/trim`
 - 預覽：`tools/ui-preview/mock/kuroshio` 換成 D3 測試版的回應（公網位址換成文件用位址），新增 `api_querylog.json`、`api_cdn_explain.json`；用 `--kuroshio-data` 指向 3.5.1 套件的 `data/dashboard` 看。桌機／手機 × 淺色／深色共 24 張截圖：沒有橫向溢出、沒有 JS 錯誤
 - 還沒做：在 D3 對上真正的 3.5.1 正式版驗證（正式版發布後跟韌體升級一起做）
+
+### 13.18 黑潮 DNS 3.5.2：積極台灣節點（2026-12-01，本機預覽）
+- 3.5.2 新增 `cdn.twFirst`（UCI `config cdn` 的 `option tw_first`，不寫＝開）：CDN 網域的 IPv6 換不到台灣、IPv4 是台灣節點而且不塞時，AAAA 回空答案、HTTPS 記錄拿掉 `ipv6hint`
+- 設定（`tw_kuro_conf.js`）：CDN 台灣節點 →「節點置換」加「積極台灣節點」勾選框（預設照 `K.def('cdn.twFirst')`，沒有就當開），放在「沒有台灣 IPv6 節點時」下面，跟 LuCI cdn.js 同一個位置
+- 狀態（`tw_kuro.js`）：「CDN 驗證與資料」卡片加一句「先不回 IPv6 的次數（`cdn.stats.aaaaSuppressed`）、照常回的次數（`aaaaKeptBusy`）」，`cdn.twFirst.slowerFuse` 跳了時加提醒，`providers` 裡 `busy` 的列出「IPv4 台灣節點很塞」；舊版核心沒有 `cdn.twFirst` 時不顯示
+- 網域說明（`/api/cdn/explain`）：`twFirst.text` 沒有已經接在整體 `text` 後面時，另外列一行（`suppress`、`v4-busy` 3.5.2 已經接上）
+- `kuroshio.sh`：3.5.0～3.5.1 的預設設定檔（`2a3eed58…`）加進 `UCI_OLD_DEFAULTS`；3.5.2 的預設檔只多了 `tw_first` 的註解
+- 預覽：`api_status.json` 加 `cdn.twFirst` 與兩個統計、`api_cdn_explain.json` 加 `twFirst`

@@ -1,6 +1,6 @@
 /*
  * padavan-tw：黑潮 DNS 的設定類分頁（基本設定、連線來源、廣告過濾、CDN 台灣節點、進階）
- * 欄位名稱、合法值、預設值照黑潮 DNS 的 LuCI（settings.js、access.js、filter.js、cdn.js、advanced.js；3.2.0 起移植，跟到 3.5.1）
+ * 欄位名稱、合法值、預設值照黑潮 DNS 的 LuCI（settings.js、access.js、filter.js、cdn.js、advanced.js；3.2.0 起移植，跟到 3.5.2）
  * Padavan 不同的地方（docs/HANDOFF-UI.md 13.2、13.4）：
  * - 網域、Token、DDNS、DoT/DoQ/DoH、開放外網、來源模式、日誌等級用 nvram（KuroshioConf），不是 UCI
  * - DNS 接管方式、DNS 埠、管理 API 埠、資料目錄、憑證來源、IP 來源由 kuroshio.sh 決定，不顯示
@@ -591,7 +591,9 @@
 			h += K.card('節點置換', K.fields([
 				{ k: 'cdn.enabled', t: 'flag', l: '啟用 CDN 台灣節點置換', def: '1' },
 				{ k: 'cdn.trial_mode', t: 'select', l: '未驗證的網站', def: K.def('cdn.trialMode') || 'original', opts: [['original', '先回原始結果，驗證通過才換（推薦）'], ['alias', '先換台灣節點，驗證失敗再改回']], d: '還沒驗證過的網站要怎麼回答。「先回原始結果」最穩：驗證通過後下一次查詢才換台灣節點。' },
-				{ k: 'cdn.v6_policy', t: 'select', l: '沒有台灣 IPv6 節點時', def: K.def('cdn.v6Policy') || 'drop', opts: [['drop', '丟棄該 CDN 的 IPv6 位址（避免 IPv6 繞回國外，推薦）'], ['keep', '保留']] }
+				{ k: 'cdn.v6_policy', t: 'select', l: '沒有台灣 IPv6 節點時', def: K.def('cdn.v6Policy') || 'drop', opts: [['drop', '丟棄該 CDN 的 IPv6 位址（避免 IPv6 繞回國外，推薦）'], ['keep', '保留']] },
+				/* 3.5.2：積極台灣節點（cdn.twFirst；UCI option tw_first，不寫＝開） */
+				{ k: 'cdn.tw_first', t: 'flag', l: '積極台灣節點', def: K.def('cdn.twFirst') === false ? '0' : '1', d: '盡可能轉向台灣節點：CDN 網站的 IPv6 換不到台灣節點、IPv4 已經是驗證過的台灣節點時，先不回 IPv6 的位址（60 秒後重新判斷），讓手機、電腦改走 IPv4 的台灣節點；有 IPv6 的裝置會先走 IPv6，不這樣做會繞去國外。IPv4 也換不到台灣、還在驗證，或 IPv4 的台灣節點很塞時照常回 IPv6。只影響黑潮認得的 CDN 網域，只有 IPv6 的服務不受影響。關掉＝3.5.1 的行為。' }
 			]) + (pro ? '<h3 class="kr-h3">驗證</h3>' + K.fields([
 				n('trial_ttl', '未驗證時的 TTL（秒）', 'cdn.trialTtl'),
 				n('verify_ok_hours', '驗證通過有效時間（小時）', 'cdn.verifyOkHours', '熱門網域到期前會自動複驗。'),
@@ -669,8 +671,11 @@
 		var out = U.$('kr-cdn-out');
 		if (!r || r.ok === false) { out.innerHTML = K.badge((r && r.error) || '操作失敗', 'err'); return; }
 		/* explain 之類有整句說明（text）的，先把那句放在最前面，下面才是完整內容 */
-		var x = r.result || {};
-		out.innerHTML = (typeof x.text === 'string' && x.text ? '<p>' + (x.decision ? K.badge(x.decision, 'off') + ' ' : '') + esc(x.text) + '</p>' : '') + K.pre(JSON.stringify(x, null, 2));
+		var x = r.result || {}, tf = x.twFirst;
+		/* 3.5.2：積極台灣節點的判斷（suppress、v4-busy 的說明 3.5.2 已經接在整體 text 後面，其他的在這裡另外列一行） */
+		var tfp = tf && typeof tf.text === 'string' && tf.text && !(typeof x.text === 'string' && x.text.indexOf(tf.text) >= 0) ?
+			'<p class="tw-small">' + (tf.decision ? K.badge(tf.decision, 'off') + ' ' : '') + esc(tf.text) + '</p>' : '';
+		out.innerHTML = (typeof x.text === 'string' && x.text ? '<p>' + (x.decision ? K.badge(x.decision, 'off') + ' ' : '') + esc(x.text) + '</p>' : '') + tfp + K.pre(JSON.stringify(x, null, 2));
 	}
 
 	/* =====================================================================
