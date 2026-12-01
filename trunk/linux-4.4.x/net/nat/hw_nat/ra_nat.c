@@ -1166,8 +1166,11 @@ uint32_t keep_alive_old_pkt_handler(struct sk_buff *skb)
 
 	eth = (struct ethhdr *)skb_mac_header(skb);
 
+	/* padavan-tw：ether_addr_equal() 相同時回傳 true（舊的 compare_ether_addr() 才是相同回傳 0）。
+	 * 原本寫成「== 0」整個反過來：廣播被當成多播，單播只要目的位址跟第一個介面不同就當成「給本機」。
+	 * 改成跟 eth_type_trans() 一樣的判斷（2026-12-01） */
 	if (eth->h_dest[0] & 1) {
-		if (ether_addr_equal(eth->h_dest, skb->dev->broadcast) == 0)
+		if (ether_addr_equal(eth->h_dest, skb->dev->broadcast))
 			skb->pkt_type = PACKET_BROADCAST;
 		else
 			skb->pkt_type = PACKET_MULTICAST;
@@ -1175,7 +1178,7 @@ uint32_t keep_alive_old_pkt_handler(struct sk_buff *skb)
 		skb->pkt_type = PACKET_OTHERHOST;
 		for (vir_if_idx = 0; vir_if_idx < MAX_IF_NUM; vir_if_idx++) {
 			dev = dst_port[vir_if_idx];
-			if (dev && ether_addr_equal(eth->h_dest, dev->dev_addr) == 0) {
+			if (dev && ether_addr_equal(eth->h_dest, dev->dev_addr)) {
 				skb->pkt_type = PACKET_HOST;
 				break;
 			}

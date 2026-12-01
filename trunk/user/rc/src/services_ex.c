@@ -605,9 +605,13 @@ start_dns_dhcpd(int is_ap_mode)
 		/* padavan-tw：開機時黑潮 DNS 接管後的 restart_dhcpd 偶爾起不來（2026-11-22、23 兩次開機都是，
 		 * 要等 watchdog 約 16 秒後補啟動，這段時間區網沒有 DNS／DHCP）。dnsmasq 在綁定埠或讀設定失敗時
 		 * 會在背景化之前以非 0 結束：記下結束碼與設定檢查結果，1 秒後再試一次 */
-		int ret = eval("/usr/sbin/dnsmasq");
+		/* 2026-12-01：每次開機都是黑潮 DNS 接管後那一次 restart_dhcpd 結束碼 1（設定錯誤），1 秒後 --test 又正常，
+		 * 錯誤訊息只寫到 stderr 沒留下來；改成把 stderr 收進檔案、失敗時寫進系統記錄，才看得到是哪一行 */
+		char *dnsmasq_argv[] = { "/usr/sbin/dnsmasq", NULL };
+		int ret = _eval(dnsmasq_argv, ">/tmp/dnsmasq.start.err", 0, NULL);
 		if (ret != 0) {
 			logmessage("dnsmasq", "啟動失敗（結束碼 %d），1 秒後再試", ret);
+			doSystem("logger -t dnsmasq < /tmp/dnsmasq.start.err");
 			doSystem("/usr/sbin/dnsmasq --test 2>&1 | logger -t dnsmasq");
 			sleep(1);
 			ret = eval("/usr/sbin/dnsmasq");

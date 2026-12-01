@@ -68,12 +68,14 @@
 #define TWR_EVENTS_FILE		"/tmp/tw-roamd.events"
 #define TWR_EVAC_REQ		"/tmp/tw-roamd.evacuate"	/* tw-wifi-acs 要重啟某個頻段前寫：內容「2」或「5」 */
 #define TWR_EVAC_DONE		"/tmp/tw-roamd.evacuated"	/* 結果：done 送出 N 不支援 N 未送 N */
+#define TWR_RETURN_REQ		"/tmp/tw-roamd.return"	/* tw-wifi-acs 換好頻道後寫：內容「5」，把剛才請走的裝置請回 5G */
 #define TWR_PID_FILE		"/var/run/tw-roamd.pid"
 #else
 #define TWR_STATUS_FILE		"tw-roamd.status"	/* 測試：寫在目前目錄 */
 #define TWR_EVENTS_FILE		"tw-roamd.events"
 #define TWR_EVAC_REQ		"tw-roamd.evacuate"
 #define TWR_EVAC_DONE		"tw-roamd.evacuated"
+#define TWR_RETURN_REQ		"tw-roamd.return"
 #define TWR_PID_FILE		"tw-roamd.pid"
 #endif
 
@@ -1791,6 +1793,9 @@ static int g_evac_band;
 static long g_evac_until;
 static unsigned char g_evac_sent[TWR_MAX_LOCAL][6];
 static int g_evac_n, g_evac_skip;
+/* 真的送出、請走的裝置（請回來用）：觀察模式不會做平常的「回 5G」，請走的就要自己請回來 */
+static unsigned char g_evac_moved[TWR_MAX_LOCAL][6];
+static int g_evac_moved_n, g_evac_moved_band;
 
 static void
 evacuate_step(long now)
@@ -1815,6 +1820,8 @@ evacuate_step(long now)
 		g_evac_band = band;
 		g_evac_until = now + 60;
 		g_evac_n = g_evac_skip = 0;
+		g_evac_moved_n = 0;
+		g_evac_moved_band = band;
 	}
 	from = own_radio(g_evac_band);
 	to = own_radio(g_evac_band == 5 ? 2 : 5);
@@ -1851,6 +1858,7 @@ evacuate_step(long now)
 			if (j == 0) {
 				g_btm_busy[bidx(g_evac_band)] = now + 6;
 				memcpy(g_evac_sent[g_evac_n++], c->mac, 6);
+				memcpy(g_evac_moved[g_evac_moved_n++], c->mac, 6);
 				left--;
 				roam_log("每日選頻：%s 要換頻道或重新啟動，請 %s 先移到 %s", band_str(g_evac_band), name, band_str(to->band));
 			} else {
@@ -1868,6 +1876,77 @@ evacuate_step(long now)
 		fclose(fp);
 	}
 	g_evac_band = 0;
+}
+
+/*
+ * 每日自動選頻把 5G 換好頻道（或重新啟動完）後（tw-wifi-acs 寫 TWR_RETURN_REQ），把剛才 evacuate_step 請到 2.4G
+ * 的裝置請回 5G。平常的「回 5G」只在建議模式做，觀察模式（出廠預設）下被請走的裝置會一直留在 2.4G
+ * （2026-12-01 D3：每天 04:01 之後手機、電腦都停在 2.4G）。不論模式都做，因為是我們自己請走的；
+ * 只送給還在 2.4G 的，最多 90 秒，每台只送一次；裝置不理會也不再追。
+ */
+static int g_ret_on;
+static long g_ret_until;
+static unsigned char g_ret_done[TWR_MAX_LOCAL];
+
+static void
+return_step(long now)
+{
+	const struct twr_radio *r2, *r5;
+	struct twr_nbr cand;
+	char name[64];
+	FILE *fp;
+	int i, left = 0;
+
+	if (!g_ret_on) {
+		int band = 0;
+		if (!(fp = fopen(TWR_RETURN_REQ, "r")))
+			return;
+		if (fscanf(fp, "%d", &band) != 1)
+			band = 0;
+		fclose(fp);
+		unlink(TWR_RETURN_REQ);
+		if (band != 5 || g_evac_moved_band != 5 || g_evac_moved_n == 0)
+			return;
+		g_ret_on = 1;
+		g_ret_until = now + 90;
+		memset(g_ret_done, 0, sizeof(g_ret_done));
+		update_radios();	/* 5G 剛換頻道，建議裡要帶新的頻道 */
+	}
+	r2 = own_radio(2);
+	r5 = own_radio(5);
+	if (r2 && r5 && r2->ssid_hash == r5->ssid_hash && g_caps.btm[bidx(2)] && now < g_ret_until) {
+		for (i = 0; i < g_evac_moved_n; i++) {
+			struct twr_local *c;
+			if (g_ret_done[i])
+				continue;
+			c = local_find(g_evac_moved[i], 0);
+			if (!c || !c->used || c->band != 2) {
+				g_ret_done[i] = 1;	/* 已經回 5G、或已經離開 */
+				continue;
+			}
+			left++;
+			if (now < g_btm_busy[bidx(2)])
+				continue;
+			memset(&cand, 0, sizeof(cand));
+			memcpy(cand.bssid, r5->bssid, 6);
+			cand.band = r5->band;
+			cand.ch = r5->ch;
+			cand.bw = r5->bw;
+			cand.pref = 255;
+			cand.ft = strchr(r2->cap, 'r') && strchr(r5->cap, 'r');
+			client_name(c->mac, name, sizeof(name));
+			if (twr_drv_btm_req(2, c->mac, &cand, 1, next_token()) == 0) {
+				g_btm_busy[bidx(2)] = now + 6;
+				roam_log("每日選頻：5G 換好頻道了（%d），請 %s 回 5G", r5->ch, name);
+			}
+			g_ret_done[i] = 1;
+			left--;
+		}
+		if (left > 0)
+			return;
+	}
+	g_ret_on = 0;
+	g_evac_moved_n = 0;
 }
 
 static void
@@ -2421,6 +2500,7 @@ tw_roamd_main(int argc, char **argv)
 			if (g_nradio) {
 				decide_all(now);
 				evacuate_step(now);
+				return_step(now);
 			}
 			next_poll = now + TWR_POLL_SEC;
 		}

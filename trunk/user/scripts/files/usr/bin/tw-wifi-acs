@@ -12,7 +12,8 @@
 # 2026-11-23 起改成「不斷線優先」，依 5G → 2.4G 的順序：
 #   1. 先量測：被動掃描鄰居，跟目前的頻道比分數；沒有明顯更乾淨的頻道就什麼都不做（多數晚上停在這裡，不斷線）
 #   2. 要換頻道：先請漫遊中控用 11v 把這個頻段上的裝置請到另一個頻段（tw-roamd 的 /tmp/tw-roamd.evacuate，
-#      只對同名的主網路、支援 11v 的裝置有效；之後由「回 5G」請回來），再 iwpriv set Channel 直接換，不重新啟動 Wi-Fi。
+#      只對同名的主網路、支援 11v 的裝置有效），再 iwpriv set Channel 直接換，不重新啟動 Wi-Fi。
+#      換好後寫 /tmp/tw-roamd.return，tw-roamd 把剛才請到 2.4G 的裝置請回 5G（不論漫遊模式；2026-12-01 起）
 #      這顆驅動換頻道沒有 CSA，留在這個頻段的裝置（不支援 11v、IoT 網路）會斷線幾秒後自己連回來
 #   3. 換不過去（頻道沒變）才重新啟動那個頻段
 # 以前（到 2026-11-22）每天直接重新啟動兩個頻段讓驅動重選，頻道沒變也會讓所有裝置斷線幾秒。
@@ -28,7 +29,8 @@
 # （同分選頻道號小的），其餘情況都照驅動的選擇。可選的頻道跟驅動一樣只有 36–48、149–165
 # （40／80 MHz 不選 165），DFS 頻道永遠不會選；驅動量到干擾（False CCA 超過 100）的頻段也不選。
 # 改頻道只在執行當下生效（iwpriv set Channel），不寫設定；下次重啟 Wi-Fi 由驅動重新選、隔天再檢查。
-# 2.4 GHz 不做：驅動已經會把鄰居左右各 4 個頻道算進干擾（1／6／11 的重疊）。
+# 2.4 GHz 的鄰頻：驅動已經會把鄰居左右各 4 個頻道算進干擾（1／6／11 的重疊），這裡不另外做。
+# 2.4 GHz 的每日重選：20 MHz 比 1／6／11，40 MHz 比 1（1–5）／7（7–11）（2026-12-01 起；以前 40 MHz 不換）。
 # DBDC 機型（MT7915）的掃描與換頻道指令還沒在實機驗證，先不做。
 # nvram tw_acs_adj=0：每日檢查不掃描、不換頻道（2026-11-23 起兩個頻段都是；以前是「只用驅動重選」）。出廠預設 1（2026-11-21 D3 實機驗證：掃描期間換頻道表 13 次都正常換回、
 # 整夜 11 次掃描的判斷都沒有來回換、80 MHz 下 iwpriv set Channel 換頻道正常）。
@@ -295,10 +297,16 @@ dirty2() {
 	} END { for (c in d) print c, d[c] }' > "$TMP.dirty2"
 }
 
-# 2.4G 評分（只在 20 MHz 時做）：$1＝目前頻道；候選 1／6／11 加上目前的頻道
-# 每個鄰居的強度分＝dBm＋100；頻道距離 d（0～4）的重疊比例＝(5－d)/5，乘 2（同頻滿分）
+# 2.4G 評分：$1＝目前頻道，$2＝頻寬（20 或 40）
+#   20 MHz：候選 1／6／11 加上目前的頻道
+#   40 MHz（2026-12-01 起出廠預設）：候選 1（1＋5）、7（7＋11）加上目前的頻道。我們佔的範圍照驅動的規則：
+#     主頻道 1～7 延伸頻道在上面（主＋4），8 以上在下面（主－4）（ralink.c 的 HT_EXTCHA；台灣 2.4G 只到 11）
+# 每個鄰居的強度分＝dBm＋100；兩邊範圍的距離 d（0～4，重疊算 0）的重疊比例＝(5－d)/5，乘 2（同頻滿分）
 pick2() {
-	awk -v cur="$1" -v margin="$MARGIN2" -v dfile="$TMP.dirty2" '
+	awk -v cur="$1" -v bw="${2:-20}" -v margin="$MARGIN2" -v dfile="$TMP.dirty2" '
+	function lo(c) { return (bw == 40 && c > 7) ? c - 4 : c }
+	function hi(c) { return (bw == 40 && c <= 7) ? c + 4 : c }
+	function lbl(c) { return (bw == 40) ? c "（" lo(c) "–" hi(c) "）" : c "" }
 	function dbm(p) {
 		if (p >= 100) return -50
 		if (p >= 24) return int((p - 24) * 10 / 26) - 80
@@ -307,7 +315,7 @@ pick2() {
 	function score(c,   k, d, w, s) {
 		s = 0; nn = 0
 		for (k = 1; k <= n; k++) {
-			d = (c < nlo[k]) ? nlo[k] - c : ((c > nhi[k]) ? c - nhi[k] : 0)
+			d = (hi(c) < nlo[k]) ? nlo[k] - hi(c) : ((lo(c) > nhi[k]) ? lo(c) - nhi[k] : 0)
 			if (d > 4) continue
 			w = dbm(pct[k]) + 100
 			if (w < 1) w = 1
@@ -338,14 +346,16 @@ pick2() {
 		cur += 0
 		scur = score(cur); ncur = nn
 		best = 0; sbest = 0
-		m = split("1 6 11", cl, " ")
-		if (cur != 1 && cur != 6 && cur != 11) cl[++m] = cur
+		m = split((bw == 40) ? "1 7" : "1 6 11", cl, " ")
+		known = 0
+		for (i = 1; i <= m; i++) if (cl[i] + 0 == cur) known = 1
+		if (!known) cl[++m] = cur
 		for (i = 1; i <= m; i++) {
 			c = cl[i] + 0; s = score(c)
-			print "表 頻道 " c "：分數 " s "（" nn " 個鄰居）" ((c == cur) ? "，目前的" : "")
+			print "表 頻道 " lbl(c) "：分數 " s "（" nn " 個鄰居）" ((c == cur) ? "，目前的" : "")
 			if (!best || s < sbest || (s == sbest && c == cur)) { best = c; sbest = s }
 		}
-		head = "目前 " cur " 分數 " scur "（" ncur " 個鄰居）"
+		head = "目前 " lbl(cur) " 分數 " scur "（" ncur " 個鄰居）"
 		if (best == cur || scur - sbest < margin) {
 			print "keep	" cur "	" head "" ((best != cur) ? "；最好的 " best " 分數 " sbest "，差距不到 " margin "，維持" : "；目前的頻道就是最乾淨的，維持")
 			exit
@@ -355,7 +365,7 @@ pick2() {
 			print "keep	" cur "	" head "；鄰居訊號看起來 " best " 比較好（分數 " sbest "），但驅動量到的忙碌程度 " best " 是 " dirty[best] "、目前 " dirty[cur] "，維持"
 			exit
 		}
-		print "switch	" best "	" head "；改用 " best "，分數 " sbest "" ((best in dirty) ? "（驅動量到的忙碌程度 " dirty[best] " 對目前 " dirty[cur] "）" : "")
+		print "switch	" best "	" head "；改用 " lbl(best) "，分數 " sbest "" ((best in dirty) ? "（驅動量到的忙碌程度 " dirty[best] " 對目前 " dirty[cur] "）" : "")
 	}' "$TMP.dirty2" "$TMP.scan"
 }
 
@@ -374,6 +384,14 @@ evacuate() {
 	rm -f /tmp/tw-roamd.evacuate /tmp/tw-roamd.evacuated
 }
 
+# 換好頻道後請剛才移走的裝置回來（只有 5G：移到 5G 的 2.4G 裝置留在 5G 比較好）。
+# tw-roamd 在觀察模式（出廠預設）不會做平常的「回 5G」，請走的要自己請回來
+bring_back() {
+	[ "$1" = 5 ] || return 0
+	pidof tw-roamd >/dev/null 2>&1 || return 0
+	echo 5 > /tmp/tw-roamd.return
+}
+
 # 量測 → 換頻道（不重啟）→ 換不過去才重啟；$1＝2 或 5。輸出「頻道 → 頻道」
 retune() {
 	band=$1
@@ -387,10 +405,10 @@ retune() {
 		cca5
 		pick5 "$(bw5)" "$cur" > "$TMP.pick"
 	else
-		case "$(nvram get rt_HT_BW)" in ""|0) ;; *) echo "$cur（40 MHz，不自動換）"; return ;; esac
+		case "$(nvram get rt_HT_BW)" in ""|0) bw2=20 ;; *) bw2=40 ;; esac
 		if ! survey2; then log "$lbl：掃描失敗，維持頻道 $cur"; echo "$cur（掃描失敗）"; return; fi
 		dirty2
-		pick2 "$cur" > "$TMP.pick"
+		pick2 "$cur" $bw2 > "$TMP.pick"
 	fi
 	[ -t 1 ] && sed -n 's/^表 /  /p' "$TMP.pick" >&2
 	line=$(grep -v '^表 ' "$TMP.pick" | head -n 1)
@@ -409,6 +427,7 @@ retune() {
 	sleep 5
 	now=$(channel_of "$ifn")
 	if [ "$now" = "$ch" ]; then
+		bring_back "$band"
 		echo "$cur → $now（直接換）"
 		return
 	fi
@@ -416,6 +435,7 @@ retune() {
 	log "$lbl：直接換頻道沒有成功（還是 $now），重新啟動這個頻段"
 	if [ "$band" = 5 ]; then restart_radio radio5_restart; else restart_radio radio2_restart; fi
 	sleep 20
+	bring_back "$band"
 	echo "$cur → $(channel_of "$ifn")（重新啟動）"
 }
 
