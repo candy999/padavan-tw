@@ -28,6 +28,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <signal.h>
+#include <dirent.h>
+#include <sys/mount.h>
 #include <sys/ioctl.h>
 #include <linux/watchdog.h>
 
@@ -101,6 +103,105 @@ tw_wdt_magic_close(void)
 	return 0;
 }
 
+/*
+ * 上次重開機的原因（2026-12-01）。D3 的開機程式（Breed）會清掉晶片的重開原因暫存器，WDIOF_CARDRESET 永遠不會出現；
+ * 改看 pstore／ramoops（核心設定與 DTS 保留 1 MB 記憶體，目前只有 NEWIFI3）：
+ *   dmesg-ramoops-*（核心當機時寫的）       → 核心當機
+ *   console-ramoops 有「Restarting system」等 → 正常重開機
+ *   console-ramoops 沒有                      → 看門狗重開（或其他沒有經過正常關機的重開）
+ *   都沒有                                    → 斷電後開機（記憶體斷電後內容是亂的，ramoops 認不出簽章）
+ * 上一次的核心訊息存到 /tmp/kernel-last.log，讀完就刪掉 pstore 裡的紀錄。每次開機只做一次（tw-wdt 可能被重新啟動）
+ */
+#define TW_PSTORE_DIR		"/sys/fs/pstore"
+#define TW_BOOT_CAUSE_DONE	"/tmp/.tw-boot-cause"
+#define TW_LAST_KLOG		"/tmp/kernel-last.log"
+
+static int
+tw_copy_append(const char *src, FILE *out, const char *needle1, const char *needle2, const char *needle3)
+{
+	char line[512];
+	int found = 0;
+	FILE *in = fopen(src, "r");
+
+	if (!in)
+		return 0;
+	while (fgets(line, sizeof(line), in)) {
+		if (out)
+			fputs(line, out);
+		if ((needle1 && strstr(line, needle1)) || (needle2 && strstr(line, needle2)) || (needle3 && strstr(line, needle3)))
+			found = 1;
+	}
+	fclose(in);
+	return found;
+}
+
+static void
+tw_boot_cause(int t)
+{
+	char path[300];
+	struct dirent *e;
+	DIR *d;
+	FILE *out, *fp;
+	int console = 0, clean = 0, panic = 0, oops = 0;
+
+	if (access(TW_BOOT_CAUSE_DONE, F_OK) == 0)
+		return;
+	if ((fp = fopen(TW_BOOT_CAUSE_DONE, "w")))
+		fclose(fp);
+	if (access(TW_PSTORE_DIR, F_OK) != 0)
+		return;		/* 核心沒有 pstore（其他機型） */
+	mount("pstore", TW_PSTORE_DIR, "pstore", 0, NULL);	/* 已經掛好會回 EBUSY，沒關係 */
+	if (!(d = opendir(TW_PSTORE_DIR)))
+		return;
+	out = fopen(TW_LAST_KLOG, "w");
+	/* 先讀當機紀錄，再讀主控台訊息 */
+	while ((e = readdir(d)) != NULL) {
+		if (strncmp(e->d_name, "dmesg-", 6) != 0)
+			continue;
+		snprintf(path, sizeof(path), "%s/%s", TW_PSTORE_DIR, e->d_name);
+		if (out)
+			fprintf(out, "===== %s =====\n", e->d_name);
+		if (tw_copy_append(path, out, "Panic", "Kernel panic", NULL))
+			panic = 1;
+		else
+			oops = 1;
+	}
+	rewinddir(d);
+	while ((e = readdir(d)) != NULL) {
+		if (strncmp(e->d_name, "console-", 8) != 0)
+			continue;
+		snprintf(path, sizeof(path), "%s/%s", TW_PSTORE_DIR, e->d_name);
+		if (out)
+			fprintf(out, "===== %s =====\n", e->d_name);
+		console = 1;
+		if (tw_copy_append(path, out, "Restarting system", "System halted", "Power down"))
+			clean = 1;
+	}
+	/* 讀完就刪（ramoops 會清掉那一段記憶體），下次開機只看到這一次的 */
+	rewinddir(d);
+	while ((e = readdir(d)) != NULL) {
+		if (e->d_name[0] == '.')
+			continue;
+		snprintf(path, sizeof(path), "%s/%s", TW_PSTORE_DIR, e->d_name);
+		unlink(path);
+	}
+	closedir(d);
+	if (out)
+		fclose(out);
+
+	if (panic)
+		logmessage(TW_WDT_LOG, "上次重開機原因：核心當機（panic）。當機前的核心訊息存在 %s", TW_LAST_KLOG);
+	else if (console && !clean)
+		logmessage(TW_WDT_LOG, "上次重開機原因：硬體看門狗（系統卡住超過 %d 秒，沒有經過正常關機）%s。最後的核心訊息存在 %s",
+			   t, oops ? "；之前還有核心錯誤（oops）" : "", TW_LAST_KLOG);
+	else if (console)
+		logmessage(TW_WDT_LOG, "上次重開機原因：正常重開機%s", oops ? "（之前有核心錯誤 oops，訊息存在 " TW_LAST_KLOG "）" : "");
+	else {
+		unlink(TW_LAST_KLOG);
+		logmessage(TW_WDT_LOG, "上次重開機原因：斷電後開機（或第一次開機）");
+	}
+}
+
 int
 tw_wdt_main(int argc, char *argv[])
 {
@@ -140,6 +241,7 @@ tw_wdt_main(int argc, char *argv[])
 	ioctl(fd, WDIOC_GETTIMEOUT, &t);
 	if (ioctl(fd, WDIOC_GETBOOTSTATUS, &bootstatus) == 0 && (bootstatus & WDIOF_CARDRESET))
 		logmessage(TW_WDT_LOG, "上次重開機是硬體看門狗觸發的（系統曾經卡住超過 %d 秒）", t);
+	tw_boot_cause(t);
 	logmessage(TW_WDT_LOG, "硬體看門狗已啟動：系統卡住超過 %d 秒會自動重開機", t);
 
 	while (!tw_wdt_stop) {
