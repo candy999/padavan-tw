@@ -695,7 +695,15 @@ VOID RRM_BeaconReportHandler(
 		DBGPRINT(RT_DEBUG_WARN, ("%s():BcnReq->BSSID not equal ie_list->Bssid!\n", __FUNCTION__));
 	}
 #ifdef AP_SCAN_SUPPORT
-	Idx = BssTableSetEntry(pAd, &pAd->ScanTab, ie_list, Rssi, LenVIE, pVIE);
+	/*
+	 * padavan-tw：報告裡沒有附 AP 的 beacon 內容（沒有子元素 1，或 ReportFrameType 不是 0）時 pVIE 是 NULL，
+	 * 原本照樣寫進掃描表，BssEntrySet 走訪 pVIE 讀 Len 就讀到位址 1 → 核心當機
+	 * （2026-12-01 23:22 D3 實機：RRM_BeaconReportHandler → BssTableSetEntry → BssEntrySet+0x3e0）。
+	 * 照 2.4G（mt76x3）較新版驅動的做法：沒有 beacon 內容就不寫進掃描表。
+	 * tw-roamd 用的是上面 RRM_PeerMeasureRepAction 送的事件，不受影響。
+	 */
+	if (pVIE != NULL)
+		Idx = BssTableSetEntry(pAd, &pAd->ScanTab, ie_list, Rssi, LenVIE, pVIE);
 	if (Idx != BSS_NOT_FOUND)
 	{
 		BSS_ENTRY *pBssEntry = &pAd->ScanTab.BssEntry[Idx];
