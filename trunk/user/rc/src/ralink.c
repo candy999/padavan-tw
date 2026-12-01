@@ -826,8 +826,14 @@ gen_ralink_config(int is_soc_ap, int is_aband, int disable_autoscan)
 
 	//AutoChannelSkipList
 	if (!is_aband) {
+		if (nvram_wlan_get_int(0, "HT_BW") >= 1)
+			/* padavan-tw：2.4G 40 MHz 只選頻段中間的 3＋7、4＋8、5＋9（主頻道 3～5，延伸頻道在上面），
+			 * 不選靠近頻段邊緣的組合（1＋5、2＋6 貼著 2400 MHz 下緣，6＋10 以上靠近上緣），
+			 * 邊緣的組合比較容易被頻譜遮罩限制、有些晶片會降功率（2026-12-01 使用者決定）。
+			 * 主頻道 1～4 驅動一定往上延伸，5～7 照 HT_EXTCHA（出廠 1＝往上） */
+			sprintf(list, "%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", 1, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14);
 		/* padavan-tw：台灣 2.4G 開放 1-13，但 12、13 有些裝置（美規）掃不到，自動選頻不選 */
-		if (strcasecmp(nvram_wlan_get(0, "country_code"), "TW") == 0)
+		else if (strcasecmp(nvram_wlan_get(0, "country_code"), "TW") == 0)
 			sprintf(list, "%d;%d;%d", 12, 13, 14);
 		else
 			sprintf(list, "%d", 14);
