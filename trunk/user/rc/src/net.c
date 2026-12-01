@@ -790,6 +790,9 @@ set_nf_conntrack(void)
 #endif
 
 	i_nf_val = nvram_safe_get_int("nf_max_conn", 16384, 4096, i_nf_lim);
+	/* padavan-tw：鎖定只能調高（rc.h 的 TW_NF_CONN_MIN，跟出廠值一致） */
+	if (i_nf_val < TW_NF_CONN_MIN && TW_NF_CONN_MIN <= i_nf_lim)
+		i_nf_val = TW_NF_CONN_MIN;
 	fput_int("/proc/sys/net/nf_conntrack_max", i_nf_val);
 }
 

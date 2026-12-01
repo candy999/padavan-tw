@@ -44,16 +44,15 @@ function initial(){
 
 	var o = document.form.nf_max_conn;
 	var maxc = support_max_conn();
-	if (maxc < 327680)
-		o.remove(6);
-	if (maxc < 262144)
-		o.remove(5);
-	if (maxc < 131072)
-		o.remove(4);
-	if (maxc < 65536)
-		o.remove(3);
-	if (maxc < 32768)
-		o.remove(2);
+	/* padavan-tw：連線追蹤上限鎖定只能調高，最低是出廠值（跟 rc.h 的 TW_NF_CONN_MIN 一致：
+	 * 256 MB 以上 65536、64～128 MB 16384、32 MB 8192；support_max_conn() 是 rc 的 i_nf_lim） */
+	var minc = (maxc >= 327680) ? 65536 : ((maxc >= 65536) ? 16384 : 8192);
+	for (var i = o.options.length - 1; i >= 0; i--) {
+		var v = parseInt(o.options[i].value);
+		if (v > maxc || v < minc)
+			o.remove(i);
+	}
+	$("nf_min").innerHTML = '為了穩定，最低 ' + minc + '（只能調高）';
 
 	change_nat_enable();
 
@@ -184,6 +183,7 @@ function done_validating(action){
                                                     <option value="327680" <% nvram_match_x("","nf_max_conn", "327680", "selected"); %>>327680 (Slow)</option>
                                                 </select>
                                                 &nbsp;&nbsp;<span class="label label-info" style="padding: 6px 7px 8px 7px;" id="nf_count"></span>
+                                                <div id="nf_min" style="margin-top: 4px; font-size: 12px; opacity: .75;"></div>
                                             </td>
                                         </tr>
                                         <tr id="row_nat_type">

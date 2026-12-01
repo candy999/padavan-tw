@@ -190,7 +190,19 @@ void tw_wifi_bpdu_check(void);
 void tw_mod_check(void);
 /* tw_migrate.c */
 int tw_migrate_defaults(int old_ver);
+int tw_lock_apply(void);
 void tw_migrate_log(void);
+
+/* padavan-tw：連線追蹤上限的下限（鎖定；跟 defaults.c 的 nf_max_conn 出廠值一致，只能調高不能調低） */
+#if (BOARD_RAM_SIZE >= 256)
+#define TW_NF_CONN_MIN		65536
+#elif (BOARD_RAM_SIZE > 128)
+#define TW_NF_CONN_MIN		32768
+#elif (BOARD_RAM_SIZE > 32)
+#define TW_NF_CONN_MIN		16384
+#else
+#define TW_NF_CONN_MIN		8192
+#endif
 
 /* tw_pause.c */
 void tw_pause_check(void);

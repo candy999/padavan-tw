@@ -78,6 +78,61 @@ tw_migrate_defaults(int old_ver)
 	return n + 1;	/* 版本號也改了，要存進 Flash */
 }
 
+/*
+ * padavan-tw：鎖定的穩定性設定（2026-12-01 使用者決定）。每次開機都套用，後台不給改；
+ * 用 SSH 或還原舊設定檔改掉的，下次開機改回來。讀設定的程式也直接用鎖定值（ralink.c、tw_wdt.c、net.c），
+ * 所以開機前就算被改掉也不會生效。
+ */
+static const struct {
+	const char *name;
+	const char *val;
+	const char *why;
+} tw_lock_tab[] = {
+	/* D3 兩晚 15 輪：5G 開 Greenfield 5 輪 1 次斷線、關閉 5 輪 0 次（docs/WIFI-STABILITY.md） */
+	{ "wl_HT_OpMode", "0", "5G Greenfield 鎖定關閉" },
+	{ "rt_HT_OpMode", "0", "2.4G Greenfield 鎖定關閉" },
+	/* 系統卡死 60 秒自動重開（tw_wdt.c）；刷機時由刷機流程自己停 */
+	{ "watchdog_cpu", "1", "硬體看門狗鎖定開啟" },
+	{ NULL, NULL, NULL }
+};
+
+static char g_lockmsg[8][128];
+static int g_nlock;
+
+static void
+tw_lock_note(const char *why, const char *name, const char *old_val, const char *new_val)
+{
+	if (g_nlock < (int)(sizeof(g_lockmsg) / sizeof(g_lockmsg[0])))
+		snprintf(g_lockmsg[g_nlock++], sizeof(g_lockmsg[0]), "%s（%s %s→%s）", why, name, old_val, new_val);
+}
+
+/* 回傳改了幾項（有改就要 commit） */
+int
+tw_lock_apply(void)
+{
+	char buf[16];
+	const char *v;
+	int i, n = 0;
+
+	for (i = 0; tw_lock_tab[i].name; i++) {
+		if (nvram_match((char *)tw_lock_tab[i].name, (char *)tw_lock_tab[i].val))
+			continue;
+		v = nvram_safe_get((char *)tw_lock_tab[i].name);
+		tw_lock_note(tw_lock_tab[i].why, tw_lock_tab[i].name, (*v) ? v : "（空）", tw_lock_tab[i].val);
+		nvram_set(tw_lock_tab[i].name, tw_lock_tab[i].val);
+		n++;
+	}
+	/* 連線追蹤上限：只能調高。壓測時表滿了會整台卡住（v2026.11.27 的負載保護） */
+	if (nvram_get_int("nf_max_conn") < TW_NF_CONN_MIN) {
+		v = nvram_safe_get("nf_max_conn");
+		snprintf(buf, sizeof(buf), "%d", TW_NF_CONN_MIN);
+		tw_lock_note("連線追蹤上限不得低於出廠值", "nf_max_conn", (*v) ? v : "（空）", buf);
+		nvram_set("nf_max_conn", buf);
+		n++;
+	}
+	return n;
+}
+
 void
 tw_migrate_log(void)
 {
@@ -87,4 +142,7 @@ tw_migrate_log(void)
 		logmessage("padavan-tw", "升級：%s（%s %s→%s）", (char *)g_done[i]->why, (char *)g_done[i]->name,
 			(char *)g_done[i]->old_val, (char *)g_done[i]->new_val);
 	g_ndone = 0;
+	for (i = 0; i < g_nlock; i++)
+		logmessage("padavan-tw", "鎖定：%s", g_lockmsg[i]);
+	g_nlock = 0;
 }

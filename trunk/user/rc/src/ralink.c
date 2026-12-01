@@ -1218,15 +1218,8 @@ gen_ralink_config(int is_soc_ap, int is_aband, int disable_autoscan)
 	fprintf(fp, "HT_LinkAdapt=%d\n", 0);
 
 	//HT_OpMode
-	i_gfe = nvram_wlan_get_int(is_aband, "HT_OpMode");
-	if (i_gfe) i_gfe = 1;
-	if (!is_aband) {
-		if (i_phy_mode != PHY_11N)
-			i_gfe = 0; // GreenField only for N only
-	} else {
-		if (i_phy_mode != PHY_11N_5G && i_phy_mode != PHY_11VHT_N_MIXED)
-			i_gfe = 0; // GreenField only for N, N/AC only
-	}
+	/* padavan-tw：Greenfield 鎖定關閉（D3 實測開著會斷線；tw_migrate.c 的鎖定表），不看 nvram */
+	i_gfe = 0;
 	fprintf(fp, "HT_OpMode=%d;%d\n", i_gfe, i_gfe);
 
 	//HT_MpduDensity

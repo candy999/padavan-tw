@@ -98,6 +98,9 @@ nvram_restore_defaults(void)
 	/* padavan-tw：還是舊出廠預設值的穩定性設定換成新預設（tw_migrate.c） */
 	if (tw_migrate_defaults(old_ver))
 		restore_defaults |= 2;	/* 只用來讓 init_router 存進 Flash */
+	/* padavan-tw：鎖定的穩定性設定，每次開機都套用（tw_migrate.c）；有改就一樣存進 Flash */
+	if (tw_lock_apply())
+		restore_defaults |= 2;
 
 	/* load static values */
 	nvram_modem_type = nvram_get_int("modem_type");

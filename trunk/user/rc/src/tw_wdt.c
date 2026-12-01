@@ -165,7 +165,8 @@ is_tw_wdt_run(void)
 void
 start_tw_wdt(void)
 {
-	if (nvram_get_int("watchdog_cpu") == 0 || is_tw_wdt_run())
+	/* 鎖定開啟（tw_migrate.c 的鎖定表），不看 watchdog_cpu */
+	if (is_tw_wdt_run())
 		return;
 	if (tw_wdt_flash_unsafe()) {
 		logmessage(TW_WDT_LOG, "這台的 SPI Flash 使用 4-byte 位址模式，看門狗重開後開機程式會讀不到韌體而卡住，所以不啟動硬體看門狗");
@@ -190,7 +191,7 @@ stop_tw_wdt(void)
 void
 tw_wdt_check(void)
 {
-	if (nvram_get_int("watchdog_cpu") != 0 && !is_tw_wdt_run() && !tw_wdt_flash_unsafe())
+	if (!is_tw_wdt_run() && !tw_wdt_flash_unsafe())
 		eval("/sbin/tw-wdt");
 }
 

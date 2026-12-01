@@ -420,10 +420,8 @@ function done_validating(action){
                                         <tr id="row_greenfield">
                                             <th><a class="help_tooltip" href="javascript:void(0);" onmouseover="openTooltip(this, 3, 19);"><#WLANConfig11b_x_HT_OpMode_itemname#></a></th>
                                             <td>
-                                                <select class="input" id="rt_HT_OpMode" name="rt_HT_OpMode" onChange="return change_common_rt(this, 'WLANConfig11b', 'rt_HT_OpMode')">
-                                                    <option value="0" <% nvram_match_x("","rt_HT_OpMode", "0","selected"); %>><#btn_Disable#> (*)</option>
-                                                    <option value="1" <% nvram_match_x("","rt_HT_OpMode", "1","selected"); %>><#btn_Enable#></option>
-                                                </select>
+                                                <!-- padavan-tw：Greenfield 鎖定關閉（rc 的 tw_migrate.c 鎖定表；D3 實測開著會斷線） -->
+                                                <span><#btn_Disable#>（為了穩定固定關閉：D3 實測開著會斷線）</span>
                                             </td>
                                         </tr>
                                         <tr>

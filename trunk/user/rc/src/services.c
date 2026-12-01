@@ -763,13 +763,11 @@ start_watchdog_cpu(void)
 	start_tw_wdt();
 }
 
+/* padavan-tw：看門狗鎖定開啟（tw_migrate.c 的鎖定表），後台改不到；這裡只負責確定它在跑 */
 void
 restart_watchdog_cpu(void)
 {
-	if (nvram_get_int("watchdog_cpu") == 0)
-		stop_tw_wdt();
-	else
-		start_tw_wdt();
+	start_tw_wdt();
 }
 
 int

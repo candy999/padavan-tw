@@ -32,7 +32,6 @@ $j(document).ready(function() {
 	init_itoggle('ttyd_enable', change_ttyd_enabled);
 	init_itoggle('vlmcsd_enable');
 	init_itoggle('iperf3_enable');
-	init_itoggle('watchdog_cpu');
 });
 
 </script>
@@ -622,15 +621,8 @@ function on_ttyd_link(){
                                         <tr>
                                             <th width="50%"><a class="help_tooltip" href="javascript:void(0);" onmouseover="openTooltip(this,23,1);"><#TweaksWdg#></a></th>
                                             <td>
-                                                <div class="main_itoggle">
-                                                    <div id="watchdog_cpu_on_of">
-                                                        <input type="checkbox" id="watchdog_cpu_fake" <% nvram_match_x("", "watchdog_cpu", "1", "value=1 checked"); %><% nvram_match_x("", "watchdog_cpu", "0", "value=0"); %>>
-                                                    </div>
-                                                </div>
-                                                <div style="position: absolute; margin-left: -10000px;">
-                                                    <input type="radio" name="watchdog_cpu" id="watchdog_cpu_1" class="input" value="1" <% nvram_match_x("", "watchdog_cpu", "1", "checked"); %>/><#checkbox_Yes#>
-                                                    <input type="radio" name="watchdog_cpu" id="watchdog_cpu_0" class="input" value="0" <% nvram_match_x("", "watchdog_cpu", "0", "checked"); %>/><#checkbox_No#>
-                                                </div>
+                                                <!-- padavan-tw：硬體看門狗鎖定開啟（rc 的 tw_migrate.c 鎖定表） -->
+                                                <span>固定開啟（為了穩定不開放關閉；刷機時會自動暫停）</span>
                                             </td>
                                         </tr>
                                     </table>
