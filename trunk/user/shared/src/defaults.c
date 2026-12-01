@@ -1014,7 +1014,7 @@ struct nvram_pair router_defaults[] = {
 	{ "di_port4", "53" },
 	{ "di_port5", "53" },
 	{ "tw_wan_watch", "1" },			/* padavan-tw：連外中斷自動重新連線 WAN（tw_stats.c） */
-	{ "tw_defaults_ver", "2" },			/* padavan-tw：出廠預設值的版本（新機器直接是最新；舊機器升級時由 tw_migrate.c 換掉舊預設值） */
+	{ "tw_defaults_ver", "3" },			/* padavan-tw：出廠預設值的版本（新機器直接是最新；舊機器升級時由 tw_migrate.c 換掉舊預設值） */
 	{ "tw_pause_until", "" },			/* padavan-tw：暫停上網的定時恢復「MAC=到期 Unix 秒」（tw_pause.c） */
 	{ "tw_wan_watch_sec", "30" },			/* padavan-tw：連外中斷幾秒後重新連線（30～600） */
 
@@ -1091,7 +1091,7 @@ struct nvram_pair router_defaults[] = {
 	{ "ether_flow_lan7", "0" },
 #endif
 #endif
-	{ "hw_nat_mode", "2" },	/* padavan-tw：只卸載有線；Wi-Fi 卸載（1）會讓下載到 Wi-Fi 裝置時掉封包、卡 28～60 秒（docs/WIFI-STABILITY.md） */
+	{ "hw_nat_mode", "1" },	/* padavan-tw：有線與 Wi-Fi 都卸載（效能最佳）。Wi-Fi 下載卡住的根本原因（硬體 NAT 表 16K）已改成 4K 並鎖死（docs/WIFI-STABILITY.md） */
 	{ "sw_nat_mode", "0" },
 	/* padavan-tw：每天自動重選頻道（只在頻道設為自動、Wi-Fi 閒置時；預設凌晨 4 點） */
 	{ "tw_acs_daily", "1" },

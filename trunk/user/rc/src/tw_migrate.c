@@ -11,7 +11,7 @@
 
 #include "rc.h"
 
-#define TW_DEFAULTS_VER_NOW	2	/* 跟 defaults.c 的 tw_defaults_ver 一致 */
+#define TW_DEFAULTS_VER_NOW	3	/* 跟 defaults.c 的 tw_defaults_ver 一致 */
 
 struct tw_mig {
 	const char *name;
@@ -29,12 +29,19 @@ static const struct tw_mig tw_mig_v1[] = {
 };
 
 static const struct tw_mig tw_mig_v2[] = {
-	/* 硬體 NAT 只卸載有線：Wi-Fi 卸載時，網際網路下載到 Wi-Fi 裝置會掉封包，100 kB 卡 28～60 秒；
-	 * D3 實測開／關／開對照：開著約一半卡住、關掉 12 次 0 次（2026-12-01，docs/WIFI-STABILITY.md） */
-	{ "hw_nat_mode", "1", "2", "硬體 NAT 改成只卸載有線（Wi-Fi 卸載會讓下載卡住）" },
+	/* 原本這裡把 hw_nat_mode 1→2（只卸載有線，繞開 Wi-Fi 下載卡住）。根本原因找到並修好之後（硬體 NAT 表 4K），
+	 * 第 3 版改回 1；這裡拿掉，免得從更舊的版本升級時先改成 2 又改回 1 */
 	/* 上游留下的 NTP 預設（中國阿里雲、HE 的 IPv6 位址）換成台灣國家時間與頻率標準實驗室 */
 	{ "ntp_server0", "ntp1.aliyun.com", DEF_NTP_SERVER0, "NTP 伺服器換成台灣的 time.stdtime.gov.tw" },
 	{ "ntp_server1", "2001:470:0:50::2", DEF_NTP_SERVER1, "第二台 NTP 伺服器換成 tock.stdtime.gov.tw" },
+	{ NULL, NULL, NULL, NULL }
+};
+
+static const struct tw_mig tw_mig_v3[] = {
+	/* 硬體 NAT 改回有線與 Wi-Fi 都卸載：Wi-Fi 下載卡住的根本原因是硬體 NAT 表 16K、交回 CPU 的條目編號只有 12 位元，
+	 * 表改成 4K 並鎖死後，D3 Wi-Fi 卸載開著 30 分鐘 165 次＋25 分鐘 294 次下載 0 次卡住（2026-12-01，docs/WIFI-STABILITY.md）。
+	 * 預設以效能為準（使用者決定）；分不出刻意選 2 和 v2026.12.01 改的，一律改回 1 */
+	{ "hw_nat_mode", "2", "1", "硬體 NAT 改回卸載有線與 Wi-Fi（Wi-Fi 下載卡住的根本原因已修正）" },
 	{ NULL, NULL, NULL, NULL }
 };
 
@@ -44,6 +51,7 @@ static const struct {
 } tw_mig_all[] = {
 	{ 1, tw_mig_v1 },
 	{ 2, tw_mig_v2 },
+	{ 3, tw_mig_v3 },
 };
 
 /* 這時 syslogd 還沒啟動，先記下來，start_logger() 之後由 tw_migrate_log() 寫進系統記錄 */
