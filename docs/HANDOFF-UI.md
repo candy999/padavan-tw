@@ -751,3 +751,32 @@ trim 把 CDN 冷資料移出記憶體（1.7 MB），RSS 只降 1 MB；評測後�
 - 網域說明（`/api/cdn/explain`）：`twFirst.text` 沒有已經接在整體 `text` 後面時，另外列一行（`suppress`、`v4-busy` 3.5.2 已經接上）
 - `kuroshio.sh`：3.5.0～3.5.1 的預設設定檔（`2a3eed58…`）加進 `UCI_OLD_DEFAULTS`；3.5.2 的預設檔只多了 `tw_first` 的註解
 - 預覽：`api_status.json` 加 `cdn.twFirst` 與兩個統計、`api_cdn_explain.json` 加 `twFirst`
+
+### 13.19 黑潮 DNS 3.5.3：安全修正版（2026-12-01，本機預覽；韌體仍是 3.5.2，`Makefile` 等正式版再改）
+- 3.5.3 只有安全修正、沒有新設定欄位：管理介面外來文字一律當純文字、公開頁對外開放時詳細頁改用隨機網址、匯入備份分成兩個入口、串接時上游黑潮的金鑰換了要使用者確認。對照 `v3.5.2...v3.5.3` 的 LuCI 介面（`ui.js`、`status.js`、`advanced.js`、`community.js` 等）、`ui-core.js`、`rpcd.sh` 與 `docs/integration.md` 移植
+- 狀態（`tw_kuro.js`）
+  - 串接卡片：`reason` 是 `key-unconfirmed` 時標籤是「金鑰換了，等你確認」；`chain.pendingKey` 有值時多一列「等待確認的新指紋」（新舊指紋、出現時間）與「接受新的金鑰」按鈕（確認對話框列出新舊指紋 → `POST /api/chain/accept-key?fp=…`，指紋要跟等待確認的相同）；`upstream.hint`（經攔截綁定、沒設 chain_pin 的提醒）列在「提醒」。padavan 的串接卡片是自己寫的（沒有用 `ui-core.js` 的 `chainView`），所以照 `chainView` 3.5.3 的規則手動補
+  - 新卡片「公開頁的詳細頁」（`/api/status` 的 `site`，放在串接後面、上游前面，同 LuCI）：完整網址、是不是隨機路徑；`detailGuessable` 時用提醒樣式；`detailRandom` 時有「重新產生網址」（`POST /api/site/regenerate-detail`，確認後送出）。公開頁關著（`site` 是 `null`）或舊版核心沒有這欄時不顯示。路由器上公開頁預設關閉，平常看不到這張卡
+- 進階（`tw_kuro_conf.js`）「備份與分享」：「匯入 .kuroshio 檔…」換成「匯入分享資料…」與「還原完整備份…」兩個按鈕，說明照 LuCI；還原前先確認；回應的 `preview.restore.text`（會改到哪幾類）接在「已收到…」後面
+  - 還原的上傳網址是 `/kuroshio_import.cgi-restore`：httpd 的 POST 不解析網址查詢字串，所以入口放在路徑。`web_ex.c` 的 `do_kuroshio_import_cgi` 看網址決定呼叫 `kuroshio.sh import-upload restore` 或 `share`（同一個 mime handler `kuroshio_import.cgi*`，上傳檢查不變）
+  - `kuroshio.sh import_upload [share|restore]`：送給黑潮的 `/api/backup/import?mode=…`（同 rpcd.sh 的 `backup_import mode`）。3.5.2 以前的黑潮不看 `mode`，照檔案的種類合併
+- `kuroshio.sh`
+  - `api_action` 白名單加 `/api/chain/accept-key`、`/api/site/regenerate-detail`（同 rpcd.sh）
+  - **開機匯入每日備份**（記憶體模式、剛換到 RWFS）：3.5.3 起 `kuroshio import` 預設只收分享檔，完整備份要加 `--restore`，不加會被拒絕（學習資料每次開機都不見）。`import_restore_flag` 看 `kuroshio import --help` 有沒有 `--restore`，有才加，3.5.2 照舊
+- 外來文字的跳脫（3.5.3「管理介面把外來文字當純文字顯示」）：padavan 三個檔本來幾乎都已經 `esc()`，逐一檢查後補的：
+  - `K.time()`（`tw_kuro.js`）：看不懂的時間原樣回傳時拿掉 `< > & " '`。很多地方把 `K.time()` 的結果直接接進 HTML（串接卡片、排程工作、社群的自我檢查、好友的自動封鎖時間、邀請碼建立時間、DDNS 上次檢查等），在這裡統一處理
+  - 上游表格的平均延遲（`avgMs`）、串接的層數（`depth`）與連續失敗（`failures`）原本直接接字串，改成 `esc()`
+  - 社群頁的確認按鈕：參數用「|」分隔，確認句裡有對方的網域與新指紋（外來文字），先把「|」換成全形，免得錯位成別的路徑或參數（顯示時本來就 `esc()`）
+  - 預覽時把 `/api/status` 換成在串接、上游、詳細頁、錯誤紀錄、提醒放 `<img onerror>` 的資料：頁面顯示原文字、沒有執行（`window.__xss` 是 0），確認對話框也是
+- 沒有移植的
+  - `BUILD = '3.5.3'`（LuCI 的快取版本）、`ui.js` 新增的 `text()`／`esc()`、`T()` 取代 `E()` 的改法：LuCI 專用，padavan 自己用字串組 HTML＋`esc()`
+  - 網路路徑卡片的 `T()`：padavan 的狀態頁沒有「網路路徑」卡片（路徑的提醒在 `warnings`，本來就 `esc()`）
+  - `fields.json` 的 `site.detailPath` 說明：只有 Windows／Linux 設定頁有這欄，LuCI 沒有，padavan 照 LuCI 不放
+  - 公開頁的 `detail.html`（`{{DETAIL_HIDE}}`）、IIS、`kuroshio chain accept-key` 指令：核心與公開頁的事，跟著套件更新
+  - `ui-core.js` 的 `chainView` 多了 `pending`：padavan 沒用 `chainView`（見上面），不用改偵測
+- 預覽：`api_status.json` 的 `chain` 改成「金鑰換了、等確認」（`state: released`、`reason: key-unconfirmed`、`pendingKey`、`trustedKeys`），加 `site`（對外開放、隨機路徑），看得到兩個新按鈕
+- 還沒做／要注意
+  - D3 實機：3.5.3 正式版發布、改 `Makefile` 之後，確認兩個匯入入口（分享檔用「還原完整備份」、完整備份用「匯入分享資料」都要被拒絕，訊息照黑潮的原因顯示）、記憶體模式開機匯入有加 `--restore`、`accept-key` 與 `regenerate-detail` 經 `kuroshio_api.cgi` 送得到
+  - httpd 改了 `web_ex.c`（上面那一行），要編譯才驗證得到
+  - 隨機詳細頁路徑存在黑潮的快照目錄：記憶體模式重新開機後是不是沿用（每日備份有沒有帶到）沒有確認；路由器上公開頁預設關閉，影響不大
+  - 同類問題、這次沒動：`tw_kuroshio.asp` 用 `<xmp>` 放自訂規則與 UCI 原文，內容裡有 `</xmp>` 會提早結束（自訂規則可能來自還原的完整備份）。要改 httpd 的輸出（`nvram_dump`）或改成 JSON 字串，另外處理

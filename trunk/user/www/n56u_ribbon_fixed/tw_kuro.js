@@ -1,6 +1,7 @@
 /*
  * padavan-tw：黑潮 DNS 子頁組（docs/HANDOFF-UI.md 第 13 節）
- * 移植自黑潮 DNS 的 LuCI 介面（openwrt/luci-app-kuroshio，GPL-3.0-or-later）：3.2.0 起移植，跟到 3.5.2
+ * 移植自黑潮 DNS 的 LuCI 介面（openwrt/luci-app-kuroshio，GPL-3.0-or-later）：3.2.0 起移植，跟到 3.5.3
+ * 3.5.3（安全修正）：黑潮 API 回來的外來文字（好友、上游、網路上的版本文字、錯誤原因…）放進 innerHTML 前一律 esc()
  *
  * 這支是共用框架：
  * - KURO.api()：/kuroshio_api.cgi（13.3）
@@ -573,7 +574,8 @@ var KURO = (function () {
 	function time(t, mode) {
 		if (t == null || t === '' || t === 0) return '-';
 		var d = new Date(typeof t === 'number' || /^\d+$/.test(t) ? Number(t) : t);
-		if (isNaN(d)) return String(t);
+		/* 3.5.3：看不懂的時間原樣顯示，但很多地方直接把結果接進 HTML，先拿掉會被當成標籤的字元（文字顯示也不受影響） */
+		if (isNaN(d)) return String(t).replace(/[<>&"']/g, '');
 		var date = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
 		var hm = p2(d.getHours()) + ':' + p2(d.getMinutes()), sec = ':' + p2(d.getSeconds());
 		return mode === 'date' ? date : mode === 'time' ? hm : mode === 'timesec' ? hm + sec : date + ' ' + hm + (mode === 'sec' ? sec : '');
@@ -770,7 +772,7 @@ var KURO = (function () {
 				['核心', esc((a.name || '黑潮 DNS') + ' ' + (a._none ? '未回應' : 'v' + a.version))],
 				['程式語言 / 平台', esc([a.language, a.target].filter(Boolean).join(' · '))],
 				a.features ? ['編入的功能', esc([].concat(a.features).map(function (f) { return FEAT[f] || f; }).join(' · '))] : null,
-				['後台介面', 'padavan-tw（移植自 luci-app-kuroshio，跟到 3.5.2）'],
+				['後台介面', 'padavan-tw（移植自 luci-app-kuroshio，跟到 3.5.3）'],
 				['授權', '<a href="' + esc(lic) + '" target="_blank" rel="noopener noreferrer">' + esc(a.license || 'GPL-3.0-or-later') + '</a>'],
 				['原始碼', '<a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + esc(src) + '</a>']
 			]) + '<p class="tw-small tw-muted">黑潮 DNS 是開放原始碼軟體，採用 GPL-3.0-or-later 授權：可以自由使用、修改與分享；如果把修改過的版本散布給別人，必須用同樣的授權一併提供原始碼。</p></div>' + qr + '</div>';
@@ -999,6 +1001,9 @@ var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = f
 		/* 3.4.0 串接：前面有另一台黑潮（例如主路由器）時自動串接，共用它的評測結果與 CDN 節點 */
 		var ch = api.chain;
 		if (ch && (ch.state !== 'none' || (ch.serving && (ch.serving.downstreams || []).length))) h += chainCard(ch);
+		else chainPending = null;
+		/* 3.5.3：公開頁的詳細頁（照 LuCI status.js 放在串接後面、上游前面） */
+		if (api.site && api.site.detailPath) h += siteCard(api.site);
 		/* 上游（照 LuCI status.js）：角色後面括號放選上的原因與地區（3.5.0：國別是 IP 的註冊地，「鄰近（註冊地 GB）」）；
 		 * 最後一欄：從未成功先不用、暫停中、路徑不通、經由攔截者，以及 SERVFAIL 與來不及回答（3.5.0 F4，成功率照舊用成功 ÷（成功＋失敗）） */
 		var au = api.autoUpstreams, region = C('regionLabel'), extra = C('upstreamExtra');
@@ -1016,7 +1021,7 @@ var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = f
 				var more = extra ? extra.upstreamExtra(u) : '';
 				if (more) note.push('<span class="tw-small tw-muted">' + s(more) + '</span>');
 				return ['<span class="kr-break">' + esc(u.id) + '</span>', s(role) + (why ? '<div class="tw-small tw-muted">' + s(why) + '</div>' : ''),
-					K.fmtNum(u.ok), K.fmtNum(u.fail), u.avgMs != null ? u.avgMs + ' ms' : '-', note.join(' ')];
+					K.fmtNum(u.ok), K.fmtNum(u.fail), u.avgMs != null ? esc(u.avgMs + ' ms') : '-', note.join(' ')];	/* 3.5.3：延遲也跳脫 */
 			}), '沒有上游', [2, 3, 4]) +
 			(bench.scope ? '<p class="tw-small tw-muted" id="kuroshio-bench-scope">' + s(bench.scope) + '</p>' : '') +
 			(bench.ctl ? '<p class="tw-small tw-muted" id="kuroshio-control">' + s(bench.ctl) + '（有過濾的大型 DNS，用來確認評測判得出過濾；永遠不選）</p>' : ''), { id: 'kuroshio-upstreams' });
@@ -1062,23 +1067,34 @@ var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = f
 		if (c.enabled === false) b = ['已關閉', 'off'];
 		else if (c.state === 'chained') b = c.backupActive ? ['串接中（暫時用自己的上游）', 'warn'] : ['串接中', 'ok'];
 		else if (c.state === 'detected' || c.state === 'verifying') b = ['驗證中', 'warn'];
+		/* 3.5.3：上游黑潮的金鑰換了、沒設 chain_pin：先暫停串接（用自己的加密上游），等使用者確認 */
+		else if (c.state === 'released' && c.reason === 'key-unconfirmed') b = ['金鑰換了，等你確認', 'warn'];
 		else if (c.state === 'released') b = ['沒有串接', CHAIN_CALM[c.reason] ? 'off' : 'warn'];
 		else b = ['沒有偵測到', 'off'];
-		var warn = b[1] === 'warn' || keyChanged || /重複/.test(c.text || '');
+		/* 3.5.3：等待確認的新金鑰 { fingerprint, previousFingerprint, at }（沒有是 null） */
+		var pk = c.pendingKey && c.pendingKey.fingerprint ? c.pendingKey : null;
+		var warn = b[1] === 'warn' || keyChanged || !!pk || /重複/.test(c.text || '');
 		if (u) {
 			row('上游', u.address ? esc(u.address) + (u.via === 'intercept' ? '（經攔截）' : '') + (u.proto ? ' · ' + esc(String(u.proto).toUpperCase()) : '') + (u.version ? ' · 黑潮 ' + esc(u.version) : '') : null);
 			row2('上游指紋', u.fingerprint ? '<code>' + esc(u.fingerprint) + '</code>' : null);
 			if (keyChanged) row('換過的舊指紋', '<code>' + esc(u.previousFingerprint || '?') + '</code>（' + K.time(u.keyChangedAt) + ' 換過）');
 			if (c.state === 'chained') {
-				row2('串接層數', (u.depth || 2) + ' 層（上限 4 層）' + (u.viaNat ? ' · 經 NAT' : ''));
+				row2('串接層數', esc((u.depth || 2) + ' 層（上限 4 層）') + (u.viaNat ? ' · 經 NAT' : ''));	/* 3.5.3：數字也跳脫 */
 				row2('串接開始', u.since ? K.time(u.since) : null);
 				row('上游最後確認（心跳）', u.lastOkAt ? K.time(u.lastOkAt, 'sec') : null);
 			}
-			if (u.failures) row('連續失敗', u.failures + ' 次');
+			if (u.failures) row('連續失敗', esc(u.failures + ' 次'));	/* 3.5.3 */
 			/* 3.4.4：鎖定的指紋（chain_pin）不符時不會向上游登記 */
 			var r = u.registered;
 			if (r) row('向上游登記', r.ok ? '已登記 ' + K.fmtNum(r.names || 0) + ' 個主機名稱，到期 ' + K.time(r.expiresAt) : '登記失敗' + (r.error ? '：' + esc(r.error) : ''));
+			/* 3.5.3：經攔截綁定、沒設 chain_pin 時的提醒（建議鎖定指紋或改成直連），整句照 API 顯示 */
+			if (u.hint) row('提醒', esc(u.hint));
 		}
+		/* 3.5.3：等待確認的新指紋（同 ui-core.js chainView 的「等待確認的新指紋」） */
+		if (pk) {
+			chainPending = { fp: String(pk.fingerprint), prev: pk.previousFingerprint ? String(pk.previousFingerprint) : '?' };
+			row('等待確認的新指紋', '<code>' + esc(chainPending.fp) + '</code>（' + K.time(pk.at) + ' 出現；之前的 <code>' + esc(chainPending.prev) + '</code>）');
+		} else chainPending = null;
 		if (c.backupActive) row('目前的上游', '暫時用自己的加密上游');
 		if (c.retryAt) row('下次重試', K.time(c.retryAt, 'sec'));
 		if (sh) {
@@ -1096,8 +1112,20 @@ var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = f
 		return K.card('串接', '<p>' + K.badge(b[0], b[1]) + '</p>' + (warn ? K.note(text, 'warn') : '<p>' + text + '</p>') + (rows.length ? K.kv(rows) : '') +
 			(more.length ? '<details class="kr-more"' + (KR_MORE_CH ? ' open' : '') + ' ontoggle="KR_MORE_CH=this.open"><summary>更多細節</summary>' + K.kv(more) + '</details>' : '') +
 			(sv.text ? '<p class="tw-small tw-muted">' + esc(sv.text) + (ds.length ? '：' + ds.map(function (d) { return esc(d.address || d.ip || d.nodeId || ''); }).join('、') : '') + '</p>' : '') +
-			/* 3.5.0：立刻重新偵測上游黑潮（跟路徑檢查後的重新偵測一樣），不改任何設定 */
-			'<div class="tw-actions" style="margin-top:8px">' + K.btn('重新檢查上游黑潮', 'chainRecheck', { id: 'kuroshio-chain-recheck' }) + '</div>', { id: 'kuroshio-chain' });
+			/* 3.5.0：立刻重新偵測上游黑潮（跟路徑檢查後的重新偵測一樣），不改任何設定。
+			 * 3.5.3：上游黑潮的金鑰換了時多一個「接受新的金鑰」（串接唯一要按的按鈕；指紋放在 data-arg，送出時要跟等待確認的相同） */
+			'<div class="tw-actions" style="margin-top:8px">' + (chainPending ? K.btn('接受新的金鑰', 'chainAccept', { primary: true, id: 'kuroshio-chain-accept', arg: chainPending.fp }) : '') +
+			K.btn('重新檢查上游黑潮', 'chainRecheck', { id: 'kuroshio-chain-recheck' }) + '</div>', { id: 'kuroshio-chain' });
+	}
+	var chainPending = null;
+	/* 公開頁的詳細頁（3.5.3）：公開頁對外開放（公開頁、DoH 都開、有網域）時，預設的 /detail 換成自動產生的隨機路徑，
+	 * 這裡顯示完整網址，可以「重新產生網址」（舊的立刻失效）。公開頁關著（site 是 null）、舊版核心沒有 site 時不顯示 */
+	function siteCard(site) {
+		var url = site.detailUrl || (site.detailPath + '/');
+		var line = esc((site.public ? '對外開放，' : '只在區網，') + '詳細頁（不出現在首頁的連結，只靠網址保護，請勿轉傳）：') + '<code class="kr-break">' + esc(url) + '</code>' +
+			esc(site.detailRandom ? '（自動產生的隨機路徑）' : site.detailGuessable ? '（路徑很容易猜到，建議改成不好猜的路徑，或改回 /detail 讓黑潮自動換成隨機路徑）' : '');
+		return K.card('公開頁的詳細頁', (site.detailGuessable ? K.note(line, 'warn') : '<p id="kuroshio-site-detail">' + line + '</p>') +
+			(site.detailRandom ? '<div class="tw-actions">' + K.btn('重新產生網址', 'siteRegen', { id: 'kuroshio-site-regen' }) + '</div>' : ''), { id: 'kuroshio-site' });
 	}
 	function listenerTable(detail) {
 		var P = { doh: 'DoH（TCP）', doh3: 'DoH3（UDP）', dot: 'DoT（TCP）', doq: 'DoQ（UDP）' };
@@ -1133,6 +1161,23 @@ var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = f
 			updateLists: function () { return K.updateLists(); },
 			ddns: function () { return K.action('/api/ddns/update').then(function (r) { K.done(r, 'DDNS 已更新'); }); },
 			chainRecheck: function () { return K.action('/api/chain/recheck').then(function (r) { if (K.done(r, '已重新檢查上游黑潮，幾秒後就看得到結果')) setTimeout(draw, 3000); }); },
+			/* 3.5.3：接受上游黑潮換過的金鑰（POST /api/chain/accept-key?fp=…；指紋要跟等待確認的相同，不同時黑潮回 400） */
+			chainAccept: function (fp) {
+				var prev = chainPending && chainPending.fp === fp ? chainPending.prev : '?';
+				return U.dialog({ title: '接受上游黑潮的新金鑰？', ok: '接受新的金鑰',
+					body: '<p>確定上游黑潮的新金鑰是你自己換的（重灌、換機器）嗎？</p><p>新指紋：<code class="kr-break">' + esc(fp) + '</code><br>之前的指紋：<code class="kr-break">' + esc(prev) + '</code></p>' +
+						'<p class="tw-small tw-muted">不確定的話請先不要接受（這段時間用自己的加密上游，什麼都不會壞），或在「進階」填「只串接這個指紋的上游」（chain_pin）。</p>' }).then(function (y) {
+					if (!y) return;
+					return K.action('/api/chain/accept-key', { fp: fp }).then(function (r) { if (K.done(r, '已接受新的金鑰，重新串接中；幾秒後就看得到結果')) setTimeout(draw, 3000); });
+				});
+			},
+			/* 3.5.3：重新產生詳細頁的隨機路徑（舊網址立刻失效，黑潮重新載入設定後生效） */
+			siteRegen: function () {
+				return U.dialog({ title: '重新產生詳細頁的網址？', ok: '重新產生', danger: true, body: '<p>重新產生後，舊的詳細頁網址立刻失效（黑潮 DNS 會重新載入設定，幾秒）。</p>' }).then(function (y) {
+					if (!y) return;
+					return K.action('/api/site/regenerate-detail').then(function (r) { if (K.done(r, '已重新產生，幾秒後就看得到新的網址')) setTimeout(draw, 4000); });
+				});
+			},
 			/* 3.2.0：立即儲存學習資料（POST /api/persist/flush），顯示時間、寫了幾份、多大 */
 			persist: function () {
 				return K.action('/api/persist/flush').then(function (r) {

@@ -4506,13 +4506,18 @@ out:
 	init_cgi(NULL);
 }
 
-/* 上傳的學習資料備份（do_kuroshio_import_post 收下、檢查過開頭）：交給黑潮 DNS 合併，之後刪除 */
+/*
+ * 上傳的學習資料備份（do_kuroshio_import_post 收下、檢查過開頭）：交給黑潮 DNS 合併，之後刪除
+ * 黑潮 3.5.3 起分兩個入口（同 OpenWrt rpcd.sh 的 backup_import mode）：kuroshio_import.cgi-restore＝還原完整備份，
+ * 其他（kuroshio_import.cgi）＝匯入分享資料。POST 的網址查詢字串這裡讀不到，所以放在路徑
+ */
 static void
 do_kuroshio_import_cgi(const char *url, FILE *stream)
 {
 	char buf[1024];
 	FILE *fp;
 	size_t len;
+	int restore = (url && strcmp(url, "kuroshio_import.cgi-restore") == 0);
 
 	if (kuroshio_cross_site())
 		fputs("{\"ok\":false,\"error\":\"請從路由器後台的頁面操作（不是後台頁面送的請求；剛更新韌體的話請重新整理頁面）\"}", stream);
@@ -4522,7 +4527,7 @@ do_kuroshio_import_cgi(const char *url, FILE *stream)
 		fputs("{\"ok\":false,\"error\":\"這個操作只能從區網或 VPN 登入後使用\"}", stream);
 	else if (!kuroshio_same_origin())
 		fputs("{\"ok\":false,\"error\":\"請從路由器後台的頁面操作（來源網頁不符）\"}", stream);
-	else if ((fp = popen("/usr/bin/kuroshio.sh import-upload", "r")) != NULL) {
+	else if ((fp = popen(restore ? "/usr/bin/kuroshio.sh import-upload restore" : "/usr/bin/kuroshio.sh import-upload share", "r")) != NULL) {
 		while ((len = fread(buf, 1, sizeof(buf), fp)) > 0)
 			fwrite(buf, 1, len, stream);
 		pclose(fp);

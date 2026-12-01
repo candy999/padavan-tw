@@ -60,6 +60,8 @@
 		var d = p.domain, info = p.info || {}, st = p.stats || {}, acts = [];
 		var b = function (label, path, params, kind, ok, confirmText) {
 			var arg = path + '|' + params + '|' + ok;
+			/* 3.5.3：確認句裡有對方的網域與指紋（外來文字）：拿掉分隔用的「|」，免得錯位成別的路徑或參數（顯示時另外 esc） */
+			if (confirmText) confirmText = String(confirmText).replace(/\|/g, '｜');
 			return confirmText ? K.btn(label, 'confirm', { arg: label + '|' + confirmText + '|' + arg, danger: kind == 'danger' }) : K.btn(label, 'act', { arg: arg, primary: kind == 'primary', danger: kind == 'danger' });
 		};
 		var dq = 'domain=' + encodeURIComponent(d);

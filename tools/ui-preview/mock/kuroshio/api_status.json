@@ -345,7 +345,12 @@
       },
       "backupActive": false,
       "enabled": true,
-      "reason": null,
+      "pendingKey": {
+        "at": 1795744000000,
+        "fingerprint": "77AA-0B1C-2D3E-4F50-6172-8394-A5B6-C7D8",
+        "previousFingerprint": "3F2A-91C0-77B1-0C4E-5D21-9A60-E3F8-12AB"
+      },
+      "reason": "key-unconfirmed",
       "retryAt": null,
       "self": {
         "depth": 1,
@@ -378,8 +383,9 @@
         "text": "提供資料給下游黑潮：目前沒有下游連上來"
       },
       "shared": null,
-      "state": "none",
-      "text": "沒有偵測到上游黑潮",
+      "state": "released",
+      "text": "暫停串接：上游黑潮的金鑰換了（舊指紋 3F2A-91C0-77B1-0C4E-5D21-9A60-E3F8-12AB，新指紋 77AA-0B1C-2D3E-4F50-6172-8394-A5B6-C7D8），確認是你換的才接受；在那之前用自己的加密上游",
+      "trustedKeys": 1,
       "upstream": null
     },
     "clock": {
@@ -967,6 +973,13 @@
       "at": null,
       "error": null,
       "usingPrevious": false
+    },
+    "site": {
+      "detailGuessable": false,
+      "detailPath": "/d-3f9c27a1b8e4",
+      "detailRandom": true,
+      "detailUrl": "https://dns.example.com/d-3f9c27a1b8e4/",
+      "public": true
     },
     "stale": {
       "rate15m": 0.2403,

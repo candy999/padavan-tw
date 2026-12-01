@@ -1,6 +1,6 @@
 /*
  * padavan-tw：黑潮 DNS 的設定類分頁（基本設定、連線來源、廣告過濾、CDN 台灣節點、進階）
- * 欄位名稱、合法值、預設值照黑潮 DNS 的 LuCI（settings.js、access.js、filter.js、cdn.js、advanced.js；3.2.0 起移植，跟到 3.5.2）
+ * 欄位名稱、合法值、預設值照黑潮 DNS 的 LuCI（settings.js、access.js、filter.js、cdn.js、advanced.js；3.2.0 起移植，跟到 3.5.3）
  * Padavan 不同的地方（docs/HANDOFF-UI.md 13.2、13.4）：
  * - 網域、Token、DDNS、DoT/DoQ/DoH、開放外網、來源模式、日誌等級用 nvram（KuroshioConf），不是 UCI
  * - DNS 接管方式、DNS 埠、管理 API 埠、資料目錄、憑證來源、IP 來源由 kuroshio.sh 決定，不顯示
@@ -687,12 +687,14 @@
 		['dotlist.txt', 'DoT 候選名單', '一行一個 tls://主機[:埠]。'], ['doqlist.txt', 'DoQ 候選名單', '一行一個 quic://主機[:埠]。'],
 		['web.txt', '評測用網域', '用來判斷各 DNS 速度、汙染、封殺的網域。'], ['blacklist.txt', '自己加的淘汰名單', '不想讓評測使用的 DNS，一行一個。']];
 	function backupCard() {
-		return K.card('備份與分享', '<p class="tw-lead">換路由器時把累積的學習資料帶過去，或分享給朋友手動匯入。</p><ul class="kr-ul">' +
+		/* 3.5.3：匯入分成兩個入口（照 LuCI advanced.js）。由使用者按的入口決定怎麼合併，不照檔案自己寫的種類：
+		 * 「匯入分享資料」只收分享檔，「還原完整備份」只收完整備份（還原前確認）。檔案種類跟入口不合時黑潮拒絕並說明原因 */
+		return K.card('備份與分享', '<p class="tw-lead">換路由器時把累積的學習資料帶過去，或分享給朋友手動匯入。匯入是「合併」：本機比較新的資料會留著，不會被蓋掉。朋友給的分享檔用「匯入分享資料」；自己的完整備份用「還原完整備份」（兩個入口各自只收對應的檔案）。</p><ul class="kr-ul">' +
 			'<li><b>完整備份</b>：全部學習資料、自訂規則、社群身分與好友。含私鑰，請自己保管，不要給別人。</li>' +
-			'<li><b>分享給朋友</b>：CDN 網域驗證紀錄（只有網域名稱與驗證結果）、台灣節點池（匯入的一方只當候選，本機驗證通過才使用）。沒有身分、金鑰、統計與自訂規則。</li></ul>' +
+			'<li><b>分享給朋友</b>：CDN 網域驗證紀錄（只有網域名稱與驗證結果，不含查詢次數與時間）、台灣節點池（匯入的一方只當候選，本機驗證通過才使用）。上游評測與黑名單由每台機器自己判定，不放進分享檔。沒有身分、金鑰、統計與自訂規則。</li></ul>' +
 			'<div class="tw-actions">' + K.btn('下載完整備份', 'export', { primary: true, arg: 'full' }) + K.btn('下載分享檔', 'export', { arg: 'share' }) +
-			K.btn('匯入 .kuroshio 檔…', 'import') + '</div>' +
-			'<p class="tw-small tw-muted">匯入是合併：本機已經有的資料以本機為準，不會被舊備份蓋掉；朋友的分享檔只當候選。匯入時黑潮 DNS 會重新載入一次（幾秒，不改用業者 DNS）。</p>' +
+			K.btn('匯入分享資料…', 'import', { arg: 'share', id: 'kuroshio-import-share' }) + K.btn('還原完整備份…', 'import', { arg: 'restore', id: 'kuroshio-import-restore' }) + '</div>' +
+			'<p class="tw-small tw-muted">匯入分享資料只當候選，本機驗證通過才使用；還原完整備份會改到上游評測結果、汙染 DNS 黑名單、自訂過濾規則與社群身分（本機比較新的資料保留）。匯入時黑潮 DNS 會重新載入一次（幾秒，不改用業者 DNS）。黑潮 3.5.2 以前不分入口，照檔案的種類合併。</p>' +
 			'<div id="kr-export-out" class="kr-out" role="status"></div>', { id: 'kuroshio-backup' }) +
 			K.card('直接編輯設定檔', '<p class="tw-lead">熟悉 UCI 格式的話，可以在舊版頁面直接編輯整份設定檔（CR6608 的 RWFS 資料區也在那裡啟用）。網域、Token、DDNS、DoT／DoQ／DoH、對外開放、來源模式以這裡的表單為準，在設定檔裡改不會生效。</p>' +
 				'<div class="tw-actions">' + U.button('開啟舊版頁面', { small: true, href: 'Advanced_kuroshio.asp' }) + '</div>');
@@ -815,49 +817,59 @@
 			 * 匯入：上傳到 /kuroshio_import.cgi（httpd 檢查開頭是 zstd、最大 16 MB）→ kuroshio.sh 交給黑潮的
 			 * /api/backup/import → 黑潮重新載入時合併，結果在 /api/backup/last-import（importedAt 跟送出前不同就是這次）
 			 */
-			'import': function () {
-				var out = U.$('kr-export-out'), inp = document.createElement('input');
-				inp.type = 'file'; inp.accept = '.kuroshio'; inp.style.display = 'none';
-				document.body.appendChild(inp);
-				inp.addEventListener('change', function () {
-					var f = inp.files && inp.files[0];
-					inp.remove();
-					if (!f) return;
-					if (f.size > 16 * 1048576) { U.toast('檔案太大（超過 16 MB）', 'bad'); return; }
-					var prev = null, fd = new FormData();
-					fd.append('file', f, f.name);
-					out.textContent = '上傳中…（' + Math.ceil(f.size / 1024) + ' KB）';
-					/* 先記下上一次匯入的時間（路由器與電腦的時鐘可能不同，不拿電腦的時間比） */
-					K.view('/api/backup/last-import').then(function (li) { prev = (li && li.importedAt) || 0; })
-						.then(function () { return fetch('/kuroshio_import.cgi', { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'X-TW-Request': '1' }, body: fd }); })
-						.then(function (r) { return r.text(); })
-						.then(function (t) { try { return JSON.parse(t); } catch (e) { return { ok: false, error: '回應格式錯誤' }; } },
-							function (e) { return { ok: false, error: '連不到路由器：' + (e && e.message || e) }; })
-						.then(function (r) {
-							var res = r && r.ok && r.result;
-							if (!res || res.ok === false) { out.textContent = ''; U.toast('匯入失敗：' + ((r && r.error) || (res && res.error) || ''), 'bad'); return; }
-							var label = (res.preview && res.preview.kindLabel) || '備份';
-							out.textContent = '已收到' + label + '，黑潮 DNS 重新載入後合併…';
-							var tries = 0;
-							(function wait() {
-								K.view('/api/backup/last-import').then(function (li) {
-									if (li && li.importedAt && li.importedAt !== prev) {
-										var items = (li.items || []).map(function (i) {
-											var n = [['added', '新增'], ['updated', '更新'], ['kept', '保留本機'], ['skipped', '略過']]
-												.filter(function (k) { return i[k[0]]; }).map(function (k) { return k[1] + ' ' + K.fmtNum(i[k[0]]); });
-											return (i.label || i.file) + (i.error ? '：失敗（' + i.error + '）' : (n.length ? '：' + n.join('、') : ''));
-										});
-										out.textContent = (li.ok === false ? '匯入有部分失敗：' : '匯入完成：') + (items.join('；') || label);
-										U.toast(li.ok === false ? '匯入有部分失敗，詳細在下方' : '匯入完成', li.ok === false ? 'bad' : 'ok');
-										return;
-									}
-									if (++tries > 30) { out.textContent = '已送出，但 60 秒內沒看到合併結果，請稍後看「日誌」'; return; }
-									setTimeout(wait, 2000);
-								});
-							})();
-						});
-				});
-				inp.click();
+			'import': function (mode) {
+				/* 3.5.3：mode 是使用者按的入口（share／restore）。還原完整備份先確認，再上傳到 /kuroshio_import.cgi-restore
+				 * （httpd 依網址帶 mode=restore 給黑潮；POST 的網址查詢字串 httpd 不解析，所以放在路徑），其他一律是 share */
+				mode = mode === 'restore' ? 'restore' : 'share';
+				if (mode === 'restore') return U.dialog({ title: '還原完整備份', ok: '選擇檔案並還原', danger: true,
+					body: '<p>完整還原會改到上游評測結果、汙染 DNS 黑名單、自訂過濾規則與社群身分（本機比較新的資料保留）。</p><p>只還原你自己匯出的完整備份；別人給的檔案請用「匯入分享資料」。</p>' }).then(function (y) { if (y) pick(); });
+				pick();
+				function pick() {
+					var out = U.$('kr-export-out'), inp = document.createElement('input');
+					inp.type = 'file'; inp.accept = '.kuroshio'; inp.style.display = 'none';
+					document.body.appendChild(inp);
+					inp.addEventListener('change', function () {
+						var f = inp.files && inp.files[0];
+						inp.remove();
+						if (!f) return;
+						if (f.size > 16 * 1048576) { U.toast('檔案太大（超過 16 MB）', 'bad'); return; }
+						var prev = null, fd = new FormData();
+						fd.append('file', f, f.name);
+						out.textContent = '上傳中…（' + Math.ceil(f.size / 1024) + ' KB）';
+						/* 先記下上一次匯入的時間（路由器與電腦的時鐘可能不同，不拿電腦的時間比） */
+						K.view('/api/backup/last-import').then(function (li) { prev = (li && li.importedAt) || 0; })
+							.then(function () { return fetch(mode === 'restore' ? '/kuroshio_import.cgi-restore' : '/kuroshio_import.cgi', { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'X-TW-Request': '1' }, body: fd }); })
+							.then(function (r) { return r.text(); })
+							.then(function (t) { try { return JSON.parse(t); } catch (e) { return { ok: false, error: '回應格式錯誤' }; } },
+								function (e) { return { ok: false, error: '連不到路由器：' + (e && e.message || e) }; })
+							.then(function (r) {
+								var res = r && r.ok && r.result;
+								if (!res || res.ok === false) { out.textContent = ''; U.toast('匯入失敗：' + ((r && r.error) || (res && res.error) || ''), 'bad'); return; }
+								var label = (res.preview && res.preview.kindLabel) || '備份';
+								/* 3.5.3：完整還原會改到哪幾類（preview.restore.text，純文字） */
+								var rs = res.preview && res.preview.restore && typeof res.preview.restore.text === 'string' ? res.preview.restore.text : '';
+								out.textContent = '已收到' + label + '，黑潮 DNS 重新載入後合併…' + (rs ? '（' + rs + '）' : '');
+								var tries = 0;
+								(function wait() {
+									K.view('/api/backup/last-import').then(function (li) {
+										if (li && li.importedAt && li.importedAt !== prev) {
+											var items = (li.items || []).map(function (i) {
+												var n = [['added', '新增'], ['updated', '更新'], ['kept', '保留本機'], ['skipped', '略過']]
+													.filter(function (k) { return i[k[0]]; }).map(function (k) { return k[1] + ' ' + K.fmtNum(i[k[0]]); });
+												return (i.label || i.file) + (i.error ? '：失敗（' + i.error + '）' : (n.length ? '：' + n.join('、') : ''));
+											});
+											out.textContent = (li.ok === false ? '匯入有部分失敗：' : '匯入完成：') + (items.join('；') || label);
+											U.toast(li.ok === false ? '匯入有部分失敗，詳細在下方' : '匯入完成', li.ok === false ? 'bad' : 'ok');
+											return;
+										}
+										if (++tries > 30) { out.textContent = '已送出，但 60 秒內沒看到合併結果，請稍後看「日誌」'; return; }
+										setTimeout(wait, 2000);
+									});
+								})();
+							});
+					});
+					inp.click();
+				}
 			}
 		} }
 	});

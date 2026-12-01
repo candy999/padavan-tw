@@ -14,6 +14,7 @@
 #   kuroshio.sh api <路徑> [參數]      查看類管理 API（白名單）
 #   kuroshio.sh action <路徑> [參數]   會改變狀態的管理 API（白名單，httpd 只在 POST 時呼叫）
 #   kuroshio.sh status-json | defaults | about | dnr | log [行數] | backup-export [share]
+#   kuroshio.sh import-upload [share|restore]   後台上傳的備份交給黑潮合併（httpd 的 kuroshio_import.cgi 呼叫；3.5.3 起分兩個入口）
 #
 # 架構（跟 OpenWrt 版的 dnsmasq-upstream 模式相同）：
 # - dnsmasq 照常佔 53 埠與 DHCP，查詢轉給黑潮 DNS（127.0.0.1:5335）；dnsmasq 設定由 rc 產生
@@ -497,6 +498,11 @@ probe() {
 
 # 健康檢查：kuroshio health（3.1.0 起的穩定介面；問黑潮自己回答的 _dns.resolver.arpa，不經過上游，
 # WAN 斷線不會誤判）。結束碼 0＝有回答
+# 這版的 kuroshio import 有沒有 --restore（3.5.3 起）：有就印出 --restore
+import_restore_flag() {
+	$BIN import --help 2>/dev/null | grep -q -- '--restore' && echo --restore
+}
+
 alive() {
 	main_pid >/dev/null || return 1
 	probe health --timeout 800 >/dev/null 2>&1
@@ -523,7 +529,9 @@ start() {
 	if [ -f "$BACKUP" ] && [ ! -f "$RUN/imported" ] && \
 	   { [ "$mode" = ram ] || [ -z "$(ls -A "$sdir" 2>/dev/null)" ]; }; then
 		# 3.3.2 起有項目寫入失敗時結束碼是 1：這次開機下一次啟動再試
-		if $BIN import "$BACKUP" --uci >/dev/null 2>&1; then
+		# 3.5.3 起 kuroshio import 預設只收分享檔，還原自己的完整備份（每日備份就是）要加 --restore；
+		# 3.5.2 以前不認得 --restore（會當成錯誤），看說明有沒有這個選項再加
+		if $BIN import $(import_restore_flag) "$BACKUP" --uci >/dev/null 2>&1; then
 			log "已匯入學習資料備份"
 			: > "$RUN/imported"
 		else
@@ -861,6 +869,7 @@ api_fetch() {
 # 白名單以 OpenWrt 版（openwrt/kuroshio/files/rpcd.sh）為準：黑潮 3.5.0 的 docs/integration.md「給整合者的建議」
 # 列的路徑都開（/api/chain、/api/cdn/domain、/api/cdn/cross、/api/cdn/explain、/api/querylog、/api/cdn/status、
 # /api/protocols、/api/backup/last-import；動作 /api/chain/recheck、/api/querylog/enable）。刻意不開：/api/memory/simulate（只給測試）。
+# 3.5.3 加動作 /api/chain/accept-key（接受上游黑潮換過的金鑰）、/api/site/regenerate-detail（重新產生詳細頁的隨機網址）。
 # 舊版黑潮沒有的路徑會回「找不到」，不影響。韌體少了 /api/memory/trim
 api_view() {
 	case "$1" in
@@ -893,6 +902,7 @@ api_action() {
 	/api/cache/flush|/api/filter/update|/api/jobs/run|/api/cdn/verify|/api/cdn/policy|/api/cdn/ecs|/api/ddns/update) ;;
 	/api/filter/reset-rules|/api/persist/flush|/api/memory/trim) ;;	# memory/trim：跟 OpenWrt 版 rpcd.sh 一樣開放（3.4.x 起）
 	/api/chain/recheck|/api/querylog/enable) ;;	# 黑潮 3.5.0（querylog/enable 最長 60 分鐘、只在記憶體）
+	/api/chain/accept-key|/api/site/regenerate-detail) ;;	# 黑潮 3.5.3（同 rpcd.sh）
 	/api/community/check|/api/community/add|/api/community/accept|/api/community/reject|/api/community/block|/api/community/unblock|/api/community/delete|/api/community/sync) ;;
 	/api/community/invite/refresh|/api/community/invite/use) ;;
 	/api/community/rotate|/api/community/accept-key|/api/community/channel) ;;
@@ -906,11 +916,14 @@ api_action() {
 
 # 後台上傳的學習資料備份（httpd 的 kuroshio_import.cgi 收下、檢查過是 zstd 檔）：交給黑潮 DNS 的
 # /api/backup/import。黑潮會先檢查內容、存成待匯入，接著重新載入時合併（結果在 /api/backup/last-import）
+# $1：使用者按的入口（3.5.3，同 rpcd.sh 的 backup_import mode）。restore＝還原完整備份（只收完整備份），
+# 其他一律 share＝匯入分享資料（只收分享檔）。3.5.2 以前的黑潮不看 mode，照檔案的種類合併
 import_upload() {
-	local f="$RUN/import.kuroshio"
+	local f="$RUN/import.kuroshio" mode=share
+	[ "$1" = restore ] && mode=restore
 	[ -s "$f" ] || { echo '{"ok":false,"error":"沒有收到檔案"}'; return 0; }
 	running || { rm -f "$f"; echo '{"ok":false,"error":"黑潮 DNS 沒有執行，請先啟用"}'; return 0; }
-	api_fetch /api/backup/import '' '' "$f"
+	api_fetch /api/backup/import "mode=$mode" '' "$f"
 	rm -f "$f"
 }
 
@@ -997,6 +1010,6 @@ about) json_or "$($BIN about --uci --qr 2>/dev/null)" "讀不到版本資訊" ;;
 dnr) json_or "$($BIN dnr --uci --lan "$(lan_ip)" 2>/dev/null)" "黑潮 DNS 沒有回應" ;;
 log) log_json "$2" ;;
 backup-export) backup_export "$2" ;;
-import-upload) import_upload ;;
+import-upload) import_upload "$2" ;;
 *) echo "用法：$0 start | stop | restart | reload | status | acme [force] | save | storage-save | notify wan-changed | notify trim [秒] | flush" ;;
 esac
