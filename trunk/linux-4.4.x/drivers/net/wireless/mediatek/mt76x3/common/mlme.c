@@ -3426,7 +3426,8 @@ VOID BssEntrySet(
 #endif /* WSC_INCLUDED */
 
 		pEid = (PEID_STRUCT) pVIE;
-		while ((Length + 2 + (USHORT)pEid->Len) <= LengthVIE)    
+		/* padavan-tw：跟 mt76x2 一樣先確認 pVIE 不是 NULL、剩下的長度夠讀 Len，才讀 pEid->Len */
+		while (pEid != NULL && (Length + 2) <= LengthVIE && (Length + 2 + (USHORT)pEid->Len) <= LengthVIE)    
 		{
 #define WPS_AP		0x01
 			switch(pEid->Eid)

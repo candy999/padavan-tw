@@ -16,6 +16,9 @@
 #      換好後寫 /tmp/tw-roamd.return，tw-roamd 把剛才請到 2.4G 的裝置請回 5G（不論漫遊模式；2026-12-01 起）
 #      這顆驅動換頻道沒有 CSA，留在這個頻段的裝置（不支援 11v、IoT 網路）會斷線幾秒後自己連回來
 #   3. 換不過去（頻道沒變）才重新啟動那個頻段
+# 5G 掃描時 AP 要離開自己的頻道幾秒，有些手機會趁這時換到 2.4G（2026-12-02 D3：Mi-10T 在 -37 dBm 掉到 2.4G）。
+# 掃描前寫 /tmp/tw-roamd.scan5 通知 tw-roamd 記下這段時間掉到 2.4G 的裝置；5G 維持頻道時，掃完 15 秒也寫
+# /tmp/tw-roamd.return 請它們回 5G（換頻道的情況本來就會請回來，名單一起算）。2026-12-02 起。
 # 以前（到 2026-11-22）每天直接重新啟動兩個頻段讓驅動重選，頻道沒變也會讓所有裝置斷線幾秒。
 # DBDC 機型（MT7915）的掃描與換頻道指令還沒在實機驗證，維持舊做法（重新啟動）。
 #
@@ -120,6 +123,8 @@ bw5() {
 # 自動選頻時驅動的頻道表只有 36–64、149–165，看不到 DFS 頻段的鄰居；
 # 國家碼台灣時，掃描期間暫時換成含 100–144 的頻道表，掃完馬上換回 0（自動選頻用的表）
 survey5() {
+	# 通知 tw-roamd：掃描期間掉到 2.4G 的裝置記下來，掃完請回 5G
+	pidof tw-roamd >/dev/null 2>&1 && : > /tmp/tw-roamd.scan5
 	wide=0
 	if [ "$(nvram get wl_country_code)" = "TW" ] &&
 	   iwpriv "$if5" set CountryRegionABand=$WIDE_REGION >/dev/null 2>&1; then
@@ -401,6 +406,13 @@ bring_back() {
 	echo 5 > /tmp/tw-roamd.return
 }
 
+# 5G 掃描完、維持頻道時：等掃描時掉到 2.4G 的裝置連好、tw-roamd 讀到，再請它們回 5G（沒有掉下來的就什麼都不送）
+scan_return() {
+	pidof tw-roamd >/dev/null 2>&1 || return 0
+	sleep 15
+	bring_back 5
+}
+
 # 量測 → 換頻道（不重啟）→ 換不過去才重啟；$1＝2 或 5。輸出「頻道 → 頻道」
 retune() {
 	band=$1
@@ -424,6 +436,7 @@ retune() {
 	act=${line%%	*}; rest=${line#*	}; ch=${rest%%	*}; why=${rest#*	}
 	if [ "$act" != switch ]; then
 		[ -n "$why" ] && [ "$act" = keep ] && log "$lbl：$why"
+		[ "$band" = 5 ] && scan_return
 		echo "$cur（維持）"
 		return
 	fi

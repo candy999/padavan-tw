@@ -69,6 +69,7 @@
 #define TWR_EVAC_REQ		"/tmp/tw-roamd.evacuate"	/* tw-wifi-acs 要重啟某個頻段前寫：內容「2」或「5」 */
 #define TWR_EVAC_DONE		"/tmp/tw-roamd.evacuated"	/* 結果：done 送出 N 不支援 N 未送 N */
 #define TWR_RETURN_REQ		"/tmp/tw-roamd.return"	/* tw-wifi-acs 換好頻道後寫：內容「5」，把剛才請走的裝置請回 5G */
+#define TWR_SCAN5_REQ		"/tmp/tw-roamd.scan5"	/* tw-wifi-acs 開始掃描 5G 前寫：掃描期間掉到 2.4G 的裝置記下來，之後一起請回 5G */
 #define TWR_PID_FILE		"/var/run/tw-roamd.pid"
 #else
 #define TWR_STATUS_FILE		"tw-roamd.status"	/* 測試：寫在目前目錄 */
@@ -76,6 +77,7 @@
 #define TWR_EVAC_REQ		"tw-roamd.evacuate"
 #define TWR_EVAC_DONE		"tw-roamd.evacuated"
 #define TWR_RETURN_REQ		"tw-roamd.return"
+#define TWR_SCAN5_REQ		"tw-roamd.scan5"
 #define TWR_PID_FILE		"tw-roamd.pid"
 #endif
 
@@ -451,6 +453,46 @@ peer_had(const unsigned char *mac, long now, int *band, int *rssi)
 	return NULL;
 }
 
+/*
+ * 每日選頻要請回 5G 的裝置：真的送出、請走的（evacuate_step），以及 5G 掃描期間自己掉到 2.4G 的。
+ * 觀察模式（出廠預設）不會做平常的「回 5G」，這些要自己請回來（return_step）。
+ * 5G 掃描（SiteSurvey）時 AP 要離開自己的頻道幾秒，有些手機收不到 beacon 就換到 2.4G
+ * （2026-12-02 04:01:06 D3：Mi-10T 在 -37 dBm 的 5G 掃描那一秒換到 2.4G）。
+ */
+#define TWR_SCAN5_WINDOW	45	/* 5G 掃描開始後幾秒內掉到 2.4G 的，算掃描造成的 */
+static unsigned char g_evac_moved[TWR_MAX_LOCAL][6];
+static int g_evac_moved_n, g_evac_moved_band;
+static long g_scan5_at = -100000;	/* 最近一次 5G 掃描開始的時間 */
+
+/* tw-wifi-acs 要掃描 5G 了：記下時間；之前的名單是別的頻段的就清掉 */
+static void
+scan5_step(long now)
+{
+	if (access(TWR_SCAN5_REQ, F_OK) != 0)
+		return;
+	unlink(TWR_SCAN5_REQ);
+	if (g_evac_moved_band != 5 || now - g_scan5_at > 600)
+		g_evac_moved_n = 0;
+	g_evac_moved_band = 5;
+	g_scan5_at = now;
+}
+
+static void
+scan5_note_drop(const unsigned char *mac, const char *name, int rssi, long now)
+{
+	int i;
+
+	if (now - g_scan5_at > TWR_SCAN5_WINDOW || g_evac_moved_band != 5)
+		return;
+	for (i = 0; i < g_evac_moved_n; i++)
+		if (!memcmp(g_evac_moved[i], mac, 6))
+			return;
+	if (g_evac_moved_n >= TWR_MAX_LOCAL)
+		return;
+	memcpy(g_evac_moved[g_evac_moved_n++], mac, 6);
+	event(1, "5G 掃描時 %s 掉到 2.4G（%d dBm），掃完請它回 5G", name, rssi);
+}
+
 static void
 on_entry(const struct twr_mac_entry *e, int band, int guest, long now)
 {
@@ -489,6 +531,8 @@ on_entry(const struct twr_mac_entry *e, int band, int guest, long now)
 		event(1, "換頻段：%s %s → %s（%d dBm）",
 		      client_name(e->Addr, name, sizeof(name)), band_str(c->band), band_str(band), rssi);
 		roam_note(e->Addr, "band", band_str(c->band), band_str(band), c->ema, rssi);
+		if (c->band == 5 && band == 2 && !guest)
+			scan5_note_drop(e->Addr, name, rssi, now);
 		c->band = band;
 		c->band_since = now;
 		c->drop_rssi = rssi;
@@ -1793,9 +1837,7 @@ static int g_evac_band;
 static long g_evac_until;
 static unsigned char g_evac_sent[TWR_MAX_LOCAL][6];
 static int g_evac_n, g_evac_skip;
-/* 真的送出、請走的裝置（請回來用）：觀察模式不會做平常的「回 5G」，請走的就要自己請回來 */
-static unsigned char g_evac_moved[TWR_MAX_LOCAL][6];
-static int g_evac_moved_n, g_evac_moved_band;
+/* g_evac_moved：請回 5G 的名單（宣告在 on_entry 前面） */
 
 static void
 evacuate_step(long now)
@@ -1820,7 +1862,9 @@ evacuate_step(long now)
 		g_evac_band = band;
 		g_evac_until = now + 60;
 		g_evac_n = g_evac_skip = 0;
-		g_evac_moved_n = 0;
+		/* 同一輪 5G 掃描時掉到 2.4G 的已經在名單裡，保留（之後一起請回 5G） */
+		if (!(band == 5 && g_evac_moved_band == 5 && now - g_scan5_at <= 600))
+			g_evac_moved_n = 0;
 		g_evac_moved_band = band;
 	}
 	from = own_radio(g_evac_band);
@@ -2491,6 +2535,7 @@ tw_roamd_main(int argc, char **argv)
 			int before[TWR_MAX_LOCAL];
 			for (i = 0; i < TWR_MAX_LOCAL; i++)
 				before[i] = g_local[i].used;
+			scan5_step(now);
 			poll_local(now);
 			for (i = 0; i < TWR_MAX_LOCAL; i++)
 				if (before[i] && !g_local[i].used) {

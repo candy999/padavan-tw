@@ -67,3 +67,24 @@ if [ "$n" != 2 ]; then
 fi
 grep -q "換頻段.*5G → 2.4G" tw-roamd.events && grep -q "換頻段.*2.4G → 5G" tw-roamd.events || { echo "失敗：方向不對"; exit 1; }
 echo "通過：同一台兩個頻段都在表裡時只記真的換頻段（2 筆）"
+
+# 情境（2026-12-02 04:01 D3）：每日選頻掃描 5G 時，手機從 5G 掉到 2.4G。
+# 上面的換頻段沒有掃描通知，不能被當成掃描掉下來的；有 tw-roamd.scan5 通知之後掉下來的才算（掃完請回 5G）。
+if grep -q "5G 掃描時" tw-roamd.events; then
+	echo "失敗：沒有掃描通知的換頻段被當成掃描時掉下來的"; exit 1
+fi
+rm -f tw-roamd.events
+step "" "$M -40 0 3600
+" 0
+./tw-roamd > run2.log 2>&1 &
+PID=$!
+sleep 5
+: > tw-roamd.scan5
+sleep 3
+[ ! -e tw-roamd.scan5 ] || { echo "失敗：tw-roamd 沒有讀走掃描通知"; cat run2.log; exit 1; }
+step "$M -45 0 2
+" "" 8
+kill $PID; wait $PID 2>/dev/null || true; PID=
+echo "---- 事件（掃描） ----"; cat tw-roamd.events
+grep -q "5G 掃描時.*掉到 2.4G" tw-roamd.events || { echo "失敗：掃描期間掉到 2.4G 沒有記下來"; cat run2.log; exit 1; }
+echo "通過：5G 掃描期間掉到 2.4G 的裝置有記下來（掃完會請回 5G）；沒有掃描通知的不算"

@@ -657,6 +657,10 @@ VOID RRM_BeaconReportHandler(
 		PRRM_SUBFRAME_INFO pRrmSubFrame;
 		pRrmSubFrame = (PRRM_SUBFRAME_INFO)ptr;
 
+		/* padavan-tw：子元素長度超過剩下的長度（裝置送來的報告格式不對）就停，不讀到報告外面 */
+		if (RemainLen < 2 || ((LONG)pRrmSubFrame->Length + 2) > RemainLen)
+			break;
+
 		switch(pRrmSubFrame->SubId)
 		{
 			case 1:
@@ -666,13 +670,15 @@ VOID RRM_BeaconReportHandler(
 					pVIE = (PNDIS_802_11_VARIABLE_IEs) VarIE;
 					pVIE->Length = 0;
 
-					PeerBeaconAndProbeRspSanity(pAd,
+					/* padavan-tw：beacon 內容解析失敗就當作沒附（照 mt76x3 用回傳值），不把半套資料寫進掃描表 */
+					if (!PeerBeaconAndProbeRspSanity(pAd,
 								pRrmSubFrame->Oct,
 								pRrmSubFrame->Length,
 								pBcnRep->ChNumber,
 								ie_list,
 								&LenVIE,
-								pVIE);
+								pVIE))
+						pVIE = NULL;
 				}
 				break;
 
