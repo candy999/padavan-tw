@@ -236,7 +236,8 @@ var KURO = (function () {
 	/* ---------- nvram（13.4：這些設定用 nvram，改 UCI 檔沒用） ---------- */
 	var nv = { orig: {}, cur: {} };
 	function nvGet(k) { return nv.cur.hasOwnProperty(k) ? nv.cur[k] : nv.orig[k]; }
-	function nvSet(k, v) { if (String(v) === String(nv.orig[k] == null ? '' : nv.orig[k])) delete nv.cur[k]; else nv.cur[k] = String(v); }
+	/* Token 類不送到瀏覽器（nv.orig 沒有這一項）：清空輸入框等於沒改，不能變成字串 "undefined" */
+	function nvSet(k, v) { v = v == null ? '' : String(v); if (v === String(nv.orig[k] == null ? '' : nv.orig[k])) delete nv.cur[k]; else nv.cur[k] = v; }
 	function nvDirty() { return Object.keys(nv.cur); }
 
 	/* ---------- 模式（簡易／專業，記在瀏覽器，不改路由器） ---------- */
@@ -247,7 +248,7 @@ var KURO = (function () {
 	/*
 	 * 欄位描述：{ k: 'doh.port' 或 'nv:kuroshio_doh', t: 'flag|text|pass|select|radio|list|multi|area|html',
 	 *   l: 標題, d: 說明, ph: 提示, dp: 預設值路徑（op=defaults）, def: 沒設定時的值, v: 檢查（見 CHECK）,
-	 *   opts: [[值, 文字]…], pro: 專業模式才顯示, dep: { 'sec.opt': 值或[值…] }, html: 函式（t=html） }
+	 *   opts: [[值, 文字]…], pro: 專業模式才顯示, dep: { 'sec.opt': 值或[值…] } 或函式（回 true 才顯示）, html: 函式（t=html） }
 	 */
 	var FIELDS = {}, fseq = 0;
 	var CHECK = {
@@ -328,6 +329,7 @@ var KURO = (function () {
 	}
 	function depOk(f) {
 		if (!f.dep) return true;
+		if (typeof f.dep == 'function') return !!f.dep();
 		return Object.keys(f.dep).every(function (k) {
 			var want = [].concat(f.dep[k]), v = valueOfKey(k);
 			return want.indexOf(v == null ? '' : String(v)) >= 0;
@@ -497,6 +499,9 @@ var KURO = (function () {
 	function save() {
 		var fields = {}, impacts = [];
 		if (Object.keys(errors).length) { U.toast('有欄位格式不正確', 'bad'); return; }
+		/* 分頁自己的檢查（例如 DuckDNS 只能用 duckdns.org 底下的名稱）：回傳文字就擋下來 */
+		var why = pageHooks.beforeSave && pageHooks.beforeSave();
+		if (why) { U.toast(why, 'bad'); return; }
 		if (uci.dirty() && !noUci()) fields['kuroshio.kuroshio.uci'] = uci.text();
 		nvDirty().forEach(function (k) { fields[k] = nv.cur[k]; });
 		var restart = Object.keys(fields).length > 0;
@@ -724,7 +729,8 @@ var KURO = (function () {
 				function (e) { U.set('kr-body', U.stateBox('error', e.message)); });
 			return;
 		}
-		var need = p.needDefaults ? loadDefaults() : Promise.resolve();
+		/* needCore：先等 ui-core.js（黑潮附的共用文字，例如 DNS 業者的說明）；讀不到照樣畫，各頁自己退回簡短的文字 */
+		var need = Promise.all([p.needDefaults ? loadDefaults() : null, p.needCore ? core() : null]);
 		need.then(function () {
 			pageHooks = p.hooks || {};
 			try {
@@ -772,7 +778,7 @@ var KURO = (function () {
 				['核心', esc((a.name || '黑潮 DNS') + ' ' + (a._none ? '未回應' : 'v' + a.version))],
 				['程式語言 / 平台', esc([a.language, a.target].filter(Boolean).join(' · '))],
 				a.features ? ['編入的功能', esc([].concat(a.features).map(function (f) { return FEAT[f] || f; }).join(' · '))] : null,
-				['後台介面', 'padavan-tw（移植自 luci-app-kuroshio，跟到 3.5.3）'],
+				['後台介面', 'padavan-tw（移植自 luci-app-kuroshio，跟到 3.6.1）'],
 				['授權', '<a href="' + esc(lic) + '" target="_blank" rel="noopener noreferrer">' + esc(a.license || 'GPL-3.0-or-later') + '</a>'],
 				['原始碼', '<a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + esc(src) + '</a>']
 			]) + '<p class="tw-small tw-muted">黑潮 DNS 是開放原始碼軟體，採用 GPL-3.0-or-later 授權：可以自由使用、修改與分享；如果把修改過的版本散布給別人，必須用同樣的授權一併提供原始碼。</p></div>' + qr + '</div>';

@@ -1,8 +1,8 @@
 /*
  * padavan-tw：黑潮 DNS 的設定類分頁（基本設定、連線來源、廣告過濾、CDN 台灣節點、進階）
- * 欄位名稱、合法值、預設值照黑潮 DNS 的 LuCI（settings.js、access.js、filter.js、cdn.js、advanced.js；3.2.0 起移植，跟到 3.5.3）
+ * 欄位名稱、合法值、預設值照黑潮 DNS 的 LuCI（settings.js、access.js、filter.js、cdn.js、advanced.js；3.2.0 起移植，跟到 3.6.1）
  * Padavan 不同的地方（docs/HANDOFF-UI.md 13.2、13.4）：
- * - 網域、Token、DDNS、DoT/DoQ/DoH、開放外網、來源模式、日誌等級用 nvram（KuroshioConf），不是 UCI
+ * - 網域、DNS 業者與各家的 Token、DDNS、DoT/DoQ/DoH、開放外網、來源模式、日誌等級用 nvram（KuroshioConf），不是 UCI
  * - DNS 接管方式、DNS 埠、管理 API 埠、資料目錄、憑證來源、IP 來源由 kuroshio.sh 決定，不顯示
  * 注意：httpd 會處理 .js 裡的 ej 標記，這個檔案不能出現小於號接百分號或井號
  */
@@ -19,9 +19,78 @@
 	 * ===================================================================== */
 	var S = { paths: null, ddns: null, status: null, dnr: null };
 
+	/*
+	 * DNS 業者（黑潮 3.6.0 起：Cloudflare、DuckDNS、deSEC；3.6.1 加 Dynu；PORTING.md 的 Padavan 一節）。
+	 * 業者名稱、註冊步驟、能力不足的說明、名稱檢查都用 ui-core.js 的 dnsProvider／dnsNameHints（LuCI、Windows 設定頁同一份）；
+	 * ui-core.js 讀不到（服務沒裝好）時只退回下面的名稱。nvram：kuroshio_dns_provider（DDNS，空白 = cloudflare）、
+	 * kuroshio_acme_provider（憑證，空白 = 跟 DDNS 同一家），token 每家分開存（換業者不會蓋掉另一家的）
+	 */
+	var PROV_NAMES = { cloudflare: ['Cloudflare', 'Cloudflare（自己的網域）'], duckdns: ['DuckDNS', 'DuckDNS（免費 <名稱>.duckdns.org）'],
+		dynu: ['Dynu', 'Dynu（免費 <名稱>.freeddns.org 等）'], desec: ['deSEC', 'deSEC（免費 <名稱>.dedyn.io）'] };
+	var PROV_IDS = ['cloudflare', 'duckdns', 'dynu', 'desec'];
+	var TOKEN_NV = { cloudflare: 'kuroshio_cf_token', duckdns: 'kuroshio_duckdns_token', dynu: 'kuroshio_dynu_secret', desec: 'kuroshio_desec_token' };
+	function core(fn) { var c = window.KuroshioUiCore; return c && typeof c[fn] === 'function' ? c : null; }
+	function provInfo(id) { var c = core('dnsProvider'); return c ? c.dnsProvider(id) : null; }
+	function provOpts() {
+		var c = core('dnsProviders');
+		return c ? c.dnsProviders().map(function (p) { return [p.id, p.option]; }) : PROV_IDS.map(function (id) { return [id, PROV_NAMES[id][1]]; });
+	}
+	function provLabel(id) { var i = provInfo(id); return i ? i.label : (PROV_NAMES[id] ? PROV_NAMES[id][0] : id); }
+	function ddnsProv() { return K.nvGet('kuroshio_dns_provider') || 'cloudflare'; }
+	function acmeProv() { return K.nvGet('kuroshio_acme_provider') || ddnsProv(); }
+	function usesProv(id) { return ddnsProv() == id || acmeProv() == id; }
+	/* 這家的 token（Dynu 另外要 Client ID）有沒有填：這次輸入的，或之前已經存的（KURO_SET） */
+	function tokenOk(id) {
+		var set = window.KURO_SET || {}, k = TOKEN_NV[id];
+		if (!k) return false;
+		return !!(K.nvGet(k) || set[id] == '1') && (id != 'dynu' || !!K.nvGet('kuroshio_dynu_id'));
+	}
+	function tokenNames(id) { return id == 'dynu' ? 'Dynu Client ID 與 Secret' : (provInfo(id) || {}).tokenLabel || provLabel(id) + ' Token'; }
+	function setPh(id) { return (window.KURO_SET || {})[id] == '1' ? '已設定（留空表示不變）' : ''; }
+	/* token 只會是可見的 ASCII（貼上時多帶空白、換行很常見） */
+	function tokenCheck(v) { return /^[\x21-\x7e]+$/.test(v) || '只能有英文、數字與符號（不能有空白或中文），請確認是不是多貼了空白'; }
+	/* DDNS 要更新的名稱（空白 = 綁定網域）與憑證的網域，給 dnsNameHints 檢查 */
+	function ddnsNames() {
+		var r = [].concat(K.valueOfKey('ddns.record') || []).filter(Boolean);
+		return r.length ? r : [K.nvGet('kuroshio_domain')].filter(Boolean);
+	}
+	function nameHints() {
+		var c = core('dnsNameHints'), out = [], dom = K.nvGet('kuroshio_domain');
+		if (!c) return out;
+		if (K.nvGet('kuroshio_ddns') == '1') out = out.concat(c.dnsNameHints(ddnsProv(), ddnsNames(), 'ddns'));
+		if (dom && (acmeProv() != ddnsProv() || K.nvGet('kuroshio_ddns') != '1')) out = out.concat(c.dnsNameHints(acmeProv(), [dom], 'acme'));
+		else if (dom) out = out.concat(c.dnsNameHints(acmeProv(), [dom], 'acme').filter(function (h) { return h.block; }));
+		var seen = {};
+		return out.filter(function (h) { return seen[h.text] ? false : (seen[h.text] = true); });
+	}
+	/* 選了的業者怎麼申請、要注意什麼（ui-core.js 的文字一律當純文字） */
+	function provPanel() {
+		var id = ddnsProv(), i = provInfo(id), h = '';
+		if (!i) return '<em class="tw-muted">讀不到業者的說明（黑潮 DNS 的資料檔還沒載入）。</em>';
+		if (!i.known) return K.note(esc(i.notes.join(' ')), 'bad');
+		if (i.steps.length) h += '<ol class="tw-small" style="margin:0 0 6px 1.4em;padding:0">' + i.steps.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>';
+		if (i.site && /^https:\/\//.test(i.site)) h += '<p class="tw-small">網站：<a href="' + esc(i.site) + '" target="_blank" rel="noopener noreferrer">' + esc(i.siteText || i.site) + '</a></p>';
+		if (id == 'desec' && core('desecPausedNote')) h += K.note(esc(window.KuroshioUiCore.desecPausedNote()), 'warn');
+		i.notes.forEach(function (t) { h += '<p class="tw-small">' + esc(t) + '</p>'; });
+		if (i.limits.length) h += '<p class="tw-small tw-muted">這家沒有的功能：' + i.limits.map(function (l) { return esc(l.text); }).join('；') + '</p>';
+		if (acmeProv() != id) h += '<p class="tw-small tw-muted">憑證另外用 ' + esc(provLabel(acmeProv())) + ' 驗證（「憑證驗證用的業者」）。</p>';
+		return h;
+	}
+	/* 路由器內建的 DDNS 也開著：同一個名稱兩邊同時更新會互相蓋掉，對業者也是重複寫入 */
+	function fwDdnsPanel() {
+		var fw = window.KURO_FW_DDNS || {};
+		if (K.nvGet('kuroshio_ddns') != '1' || fw.on != '1') return '';
+		var mine = ddnsNames().map(function (n) { return String(n).toLowerCase(); });
+		var hosts = [].concat(fw.hosts || []).map(function (h) { return U.unent ? U.unent(h) : h; }).filter(Boolean);
+		var same = hosts.filter(function (h) { return mine.indexOf(String(h).toLowerCase()) >= 0; });
+		return K.note(same.length
+			? '路由器內建的 DDNS 也在更新 ' + esc(same.join('、')) + '：同一個名稱兩邊同時更新會互相蓋掉。請到 <a href="Advanced_DDNS_Content.asp">DDNS</a> 頁關掉，或這裡改回「固定網域」。'
+			: '路由器內建的 DDNS 也開著（' + esc(hosts.join('、') || '沒有名稱') + '）。跟黑潮更新不同的名稱沒有關係；同一個名稱請只留一邊（<a href="Advanced_DDNS_Content.asp">DDNS</a> 頁）。', same.length ? 'bad' : 'warn');
+	}
+
 	function certPanel() {
 		var t = S.paths && S.paths.tls, dom = K.nvGet('kuroshio_domain') || '', info = t && t.info, rows = [], state;
-		rows.push(['來源', '自動申請（Let’s Encrypt＋Cloudflare DNS 驗證，到期前 30 天自動續期）']);
+		rows.push(['來源', '自動申請（Let’s Encrypt＋' + esc(provLabel(acmeProv())) + ' DNS 驗證；剩下的天數少於效期的 1/3 就自動續期，90 天的憑證剩 30 天）']);
 		if (t) { rows.push(['憑證檔', '<code class="kr-break">' + esc(t.cert || '-') + '</code>']); rows.push(['私鑰檔', '<code class="kr-break">' + esc(t.key || '-') + '</code>']); }
 		if (!S.paths) state = K.badge('服務沒有執行，讀不到', 'off');
 		else if (t && !t.exists) state = K.badge('還沒有申請到憑證', 'err');
@@ -36,7 +105,7 @@
 			if (dom) rows.push(['綁定網域', covers(info, dom) ? K.badge('有涵蓋 ' + dom, 'ok') : K.badge('沒有涵蓋 ' + dom + '（用戶端會出現憑證錯誤）', 'err')]);
 		}
 		return K.kv(rows) + '<div class="tw-actions" style="margin-top:12px">' + K.btn('申請／更新憑證', 'acme', { primary: true }) + K.btn('強制重新申請', 'acme', { arg: 'force' }) + '</div>' +
-			'<div class="tw-help">請先「儲存並套用」網域與 Cloudflare API Token。申請約需 1～3 分鐘；同一份憑證也會給路由器後台的 HTTPS 用。</div>' + K.pre('', 'kr-acme-log').replace('class="kr-pre"', 'class="kr-pre" hidden');
+			'<div class="tw-help">請先「儲存並套用」網域、DNS 業者與它的 token。申請約需 1～3 分鐘（DuckDNS、Dynu、deSEC 要多等驗證記錄生效約 1 分鐘）；同一份憑證也會給路由器後台的 HTTPS 用。</div>' + K.pre('', 'kr-acme-log').replace('class="kr-pre"', 'class="kr-pre" hidden');
 	}
 	function covers(info, domain) {
 		var d = String(domain || '').replace(/\.$/, '').toLowerCase();
@@ -54,7 +123,12 @@
 		if (!st) return '<em class="tw-muted">服務沒有執行，無法讀取。</em>';
 		if (st.enabled === false) return '<em class="tw-muted">DDNS 沒有啟用（固定網域）：不會更新 DNS 記錄。</em>';
 		var bad = function (x) { return K.badge(DDNS_ACTION[x.action] || '失敗', x.action === 'skip' ? 'warn' : 'err') + '<div class="tw-small" style="color:var(--bad)">' + esc(x.error || '') + '</div>'; };
-		return (st.error ? K.note('上次更新有錯誤：' + esc(st.error), 'warn') : '') + '<p class="tw-small">上次檢查：' + K.time(st.lastRun) + '</p>' +
+		/* 3.6.0：業者、因為業者能力不足而略過的功能、業者限制請求頻率（ui-core.js 的 ddnsView；文字當純文字） */
+		var c = core('ddnsView'), v = c ? c.ddnsView(st) : null, extra = '';
+		if (v && v.provider) extra += '<p class="tw-small">DNS 業者：<b>' + esc(v.provider) + '</b>' + (st.provider && st.provider != ddnsProv() ? '（還沒套用新的業者）' : '') + '</p>';
+		if (v && v.throttled) extra += K.note(esc(v.throttled), 'warn');
+		if (v) v.skipped.forEach(function (x) { extra += '<p class="tw-small tw-muted">略過' + esc(x.label) + '：' + esc(x.note) + '</p>'; });
+		return (st.error ? K.note('上次更新有錯誤：' + esc(st.error), 'warn') : '') + extra + '<p class="tw-small">上次檢查：' + K.time(st.lastRun) + '</p>' +
 			K.table(['出口（網卡）', '類型', '偵測到的 IP', '狀態'], [].concat(st.sources || []).map(function (x) {
 				return [esc(x.interface || '自動（預設路由）'), 'IPv' + esc(x.family), esc(x.ip || '-'), x.ok ? K.badge('正常', 'ok') : bad(x)];
 			}), '還沒有偵測結果') +
@@ -94,15 +168,20 @@
 	}
 	function encWarn() {
 		var enc = ['kuroshio_dot', 'kuroshio_doq', 'kuroshio_doh'].some(function (k) { return K.nvGet(k) == '1'; }), dom = K.nvGet('kuroshio_domain');
-		var ddns = K.nvGet('kuroshio_ddns') == '1', tok = K.nvGet('kuroshio_cf_token') || (window.KURO_NV && window.KURO_NV.token_set == '1');
+		var ddns = K.nvGet('kuroshio_ddns') == '1';
 		var w = [];
 		if (enc && !dom) w.push('加密 DNS（DoT／DoQ／DoH）需要網域與憑證，請先填網域。');
-		if (ddns && (!dom || !tok)) w.push('DDNS 需要網域與 Cloudflare API Token。');
-		return w.length ? K.note(esc(w.join(' ')), 'warn') : '';
+		if (ddns && !dom && !ddnsNames().length) w.push('DDNS 需要網域（或在下面的「要更新的記錄」填名稱）。');
+		if (ddns && !tokenOk(ddnsProv())) w.push('DDNS 需要 ' + tokenNames(ddnsProv()) + '。');
+		if (dom && acmeProv() != ddnsProv() && !tokenOk(acmeProv())) w.push('申請憑證需要 ' + tokenNames(acmeProv()) + '。');
+		var hints = nameHints(), bad = hints.filter(function (h) { return h.block; }), soft = hints.filter(function (h) { return !h.block; });
+		return (bad.length ? K.note(esc(bad.map(function (h) { return h.text; }).join('；')), 'bad') : '') +
+			(w.length || soft.length ? K.note(esc(w.concat(soft.map(function (h) { return h.text; })).join(' ')), 'warn') : '');
 	}
 
 	K.page('settings', {
 		needDefaults: true,
+		needCore: true,
 		render: function () {
 			var h = '';
 			h += K.card('服務', K.fields([
@@ -126,9 +205,16 @@
 				{ k: 'system.oom_score_adj', t: 'text', l: 'OOM 分數調整', v: K.range(-1000, 1000), ph: '-500', d: '記憶體用完時核心挑誰停掉：負數 = 不優先挑本程式（DNS 停了等於斷網）。-1000 = 完全豁免（不建議）。' }
 			]) : '<p class="tw-small tw-muted">調整方式：自動（依系統可用記憶體與 CPU 核心數）。切換到「專業」可以調整保留量。</p>'));
 
-			h += K.card('網域與憑證', '<p class="tw-lead">DoH / DoT / DoQ、DDNS、社群共用同一個網域。網域要放在 Cloudflare 管理；只在家裡用過濾功能的話可以不填。</p>' + K.fields([
-				{ k: 'nv:kuroshio_domain', t: 'text', l: '綁定網域', v: 'domain', ph: 'dns.example.com', d: '固定網域或 DDNS 名稱。WireGuard 的連線位址也會用它。' },
-				{ k: 'nv:kuroshio_cf_token', t: 'pass', l: 'Cloudflare API Token', ph: window.KURO_NV && window.KURO_NV.token_set == '1' ? '已設定（留空表示不變）' : '', d: '到 Cloudflare 後台「我的設定檔 → API 權杖」建立，權限：區域 → DNS → 編輯、區域 → 區域 → 讀取。DDNS 與申請憑證共用。' },
+			h += K.card('網域與憑證', '<p class="tw-lead">DoH / DoT / DoQ、DDNS、社群共用同一個網域：可以用自己的網域（交給 Cloudflare 代管），或免費的 DuckDNS、Dynu、deSEC 名稱。只在家裡用過濾功能的話可以不填。</p>' + K.fields([
+				{ k: 'nv:kuroshio_domain', t: 'text', l: '綁定網域', v: 'domain', ph: 'dns.example.com', d: '固定網域或 DDNS 名稱（例如 <名稱>.duckdns.org）。WireGuard 的連線位址也會用它。' },
+				{ k: 'nv:kuroshio_dns_provider', t: 'select', l: 'DNS 業者', def: 'cloudflare', opts: provOpts(), d: 'DDNS 與申請憑證都透過這家業者改網域的 DNS 記錄。每家的 token 分開存，換業者不會清掉另一家的。' },
+				{ k: '_prov', t: 'html', l: '怎麼申請', html: function () { return '<div id="kr-provinfo">' + provPanel() + '</div>'; } },
+				{ k: 'nv:kuroshio_cf_token', t: 'pass', l: 'Cloudflare API Token', ph: setPh('cloudflare'), v: tokenCheck, dep: function () { return usesProv('cloudflare'); }, d: '到 Cloudflare 後台「我的設定檔 → API 權杖」建立，權限：區域 → DNS → 編輯、區域 → 區域 → 讀取。DDNS 與申請憑證共用。' },
+				{ k: 'nv:kuroshio_duckdns_token', t: 'pass', l: 'DuckDNS Token', ph: setPh('duckdns'), v: tokenCheck, dep: function () { return usesProv('duckdns'); }, d: 'duckdns.org 登入後，頁面上方的 token。' },
+				{ k: 'nv:kuroshio_dynu_id', t: 'text', l: 'Dynu Client ID', v: tokenCheck, dep: function () { return usesProv('dynu'); }, d: 'Dynu 控制台「API Credentials」的 OAuth2 Client ID（不是密碼，會照常顯示）。' },
+				{ k: 'nv:kuroshio_dynu_secret', t: 'pass', l: 'Dynu Secret', ph: setPh('dynu'), v: tokenCheck, dep: function () { return usesProv('dynu'); }, d: '同一頁的 OAuth2 Secret。' },
+				{ k: 'nv:kuroshio_desec_token', t: 'pass', l: 'deSEC Token', ph: setPh('desec'), v: tokenCheck, dep: function () { return usesProv('desec'); }, d: 'desec.io 登入後在「Token Management」建立。' },
+				{ k: 'nv:kuroshio_acme_provider', t: 'select', l: '憑證驗證用的業者', def: '', pro: 1, opts: [['', '跟 DDNS 同一家']].concat(provOpts()), d: '通常不用改。例如 DDNS 用 DuckDNS、憑證要涵蓋 Cloudflare 上的另一個網域時才分開選。' },
 				{ k: 'nv:kuroshio_acme_email', t: 'text', l: '憑證通知信箱（選填）', v: 'email', d: '憑證到期通知用，可留空。' },
 				{ k: '_cert', t: 'html', l: '目前憑證', html: function () { return '<div id="kr-cert">' + certPanel() + '</div>'; } }
 			]) + '<div id="kr-encwarn">' + encWarn() + '</div>');
@@ -150,16 +236,17 @@
 				{ k: '_listeners', t: 'html', l: '目前的監聽狀態', html: function () { return '<div id="kr-listeners">' + (S.status ? K.listenerTable(S.status.listenersDetail) : '<em class="tw-muted">服務沒有執行，無法讀取。</em>') + '</div>'; }, d: '實際綁定的位址（已套用的設定）；綁定失敗會列出原因。' }
 			]));
 
-			h += K.card('DDNS（網域的 IP 由誰更新）', '<p class="tw-lead">固定網域：IP 不會變，或已經由其他服務在更新。自動更新：公網 IP 變了就更新 Cloudflare 的 DNS 記錄；IP 來源由韌體依 WAN 自動決定（WAN 拿到公網 IP 就直接讀網卡，否則上網查）。</p>' + K.fields([
-				{ k: 'nv:kuroshio_ddns', t: 'select', l: '更新方式', def: '0', opts: [['0', '固定網域，不需要更新'], ['1', '由黑潮 DNS 自動更新（DDNS，Cloudflare）']] },
+			h += K.card('DDNS（網域的 IP 由誰更新）', '<p class="tw-lead">固定網域：IP 不會變，或已經由其他服務在更新。自動更新：公網 IP 變了就更新 DNS 業者（上面「網域與憑證」選的那一家）的記錄；IP 來源由韌體依 WAN 自動決定（WAN 拿到公網 IP 就直接讀網卡，否則上網查）。</p>' + K.fields([
+				{ k: 'nv:kuroshio_ddns', t: 'select', l: '更新方式', def: '0', opts: [['0', '固定網域，不需要更新'], ['1', '由黑潮 DNS 自動更新（DDNS）']] },
+				{ k: '_fwddns', t: 'html', l: '', dep: function () { return !!fwDdnsPanel(); }, html: function () { return '<div id="kr-fwddns">' + fwDdnsPanel() + '</div>'; } },
 				{ k: 'ddns.record', t: 'list', l: '要更新的記錄', v: 'hostname', dep: { 'nv:kuroshio_ddns': '1' }, d: '完整網域名稱，例如 home.example.com。空白 = 用綁定網域。記錄不存在會自動建立。' },
 				{ k: 'ddns.ipv4', t: 'flag', l: '發布 IPv4（A）', def: '1', dep: { 'nv:kuroshio_ddns': '1' } },
 				{ k: 'ddns.ipv6', t: 'flag', l: '發布 IPv6（AAAA）', def: '0', dep: { 'nv:kuroshio_ddns': '1' }, d: '預設關閉：不少線路（例如中華電信）會擋外面連進來的 IPv6，發布了別人反而連不上。確定外面連得進來再打開。' },
 				{ k: 'ddns.interval', t: 'text', l: '檢查間隔（分鐘）', v: K.range(1, 1440), ph: '5', dep: { 'nv:kuroshio_ddns': '1' } },
-				{ k: 'ddns.proxied', t: 'flag', l: '經過 Cloudflare 代理（橘色雲朵）', def: '0', pro: 1, dep: { 'nv:kuroshio_ddns': '1' }, d: 'DoT 不能經過代理，給 DoH / DoT 用的記錄請保持關閉。' },
-				{ k: 'ddns.ttl', t: 'text', l: 'TTL（秒）', v: 'uint', ph: '1', pro: 1, dep: { 'nv:kuroshio_ddns': '1' }, d: '1 = 自動' },
-				{ k: 'ddns.zone', t: 'text', l: 'Zone', v: 'hostname', pro: 1, dep: { 'nv:kuroshio_ddns': '1' }, d: '空白 = 從記錄名稱自動判斷' },
-				{ k: 'ddns.force_hours', t: 'text', l: '強制確認間隔（小時）', v: 'uint', ph: '24', pro: 1, dep: { 'nv:kuroshio_ddns': '1' }, d: 'IP 沒變時多久重新向 Cloudflare 確認一次記錄。' },
+				{ k: 'ddns.proxied', t: 'flag', l: '經過 Cloudflare 代理（橘色雲朵）', def: '0', pro: 1, dep: function () { return K.nvGet('kuroshio_ddns') == '1' && ddnsProv() == 'cloudflare'; }, d: 'DoT 不能經過代理，給 DoH / DoT 用的記錄請保持關閉。' },
+				{ k: 'ddns.ttl', t: 'text', l: 'TTL（秒）', v: 'uint', ph: '1', pro: 1, dep: function () { return K.nvGet('kuroshio_ddns') == '1' && ddnsProv() != 'duckdns'; }, d: '1 = 自動（deSEC 用網域的最小 TTL，Dynu 用網域上原本的 TTL）。DuckDNS 不能設定。' },
+				{ k: 'ddns.zone', t: 'text', l: 'Zone', v: 'hostname', pro: 1, dep: function () { return K.nvGet('kuroshio_ddns') == '1' && ddnsProv() == 'cloudflare'; }, d: '空白 = 從記錄名稱自動判斷' },
+				{ k: 'ddns.force_hours', t: 'text', l: '強制確認間隔（小時）', v: 'uint', ph: '24', pro: 1, dep: { 'nv:kuroshio_ddns': '1' }, d: 'IP 沒變時多久重新向 DNS 業者確認一次記錄。' },
 				{ k: 'ddns.url4', t: 'text', l: 'IPv4 查詢網址', v: 'url', ph: 'https://1.1.1.1/cdn-cgi/trace', pro: 1, dep: { 'nv:kuroshio_ddns': '1' } },
 				{ k: 'ddns.url6', t: 'text', l: 'IPv6 查詢網址', v: 'url', ph: 'https://[2606:4700:4700::1111]/cdn-cgi/trace', pro: 1, dep: { 'nv:kuroshio_ddns': '1' } },
 				{ k: '_ddns', t: 'html', l: '目前發布的結果', html: function () { return '<div id="kr-ddns">' + ddnsPanel() + '</div>'; } }
@@ -182,7 +269,17 @@
 			});
 		},
 		hooks: {
-			onchange: function () { panel('kr-encwarn', encWarn()); panel('kr-dnr', dnrPanel()); },
+			onchange: function () {
+				panel('kr-encwarn', encWarn()); panel('kr-dnr', dnrPanel()); panel('kr-fwddns', fwDdnsPanel());
+				/* 業者換了才重畫說明（每打一個字都重畫會讓連結閃爍） */
+				var pk = ddnsProv() + '|' + acmeProv(), box = U.$('kr-provinfo');
+				if (box && box.getAttribute('data-p') != pk) { box.innerHTML = provPanel(); box.setAttribute('data-p', pk); }
+			},
+			/* DuckDNS 只能用 duckdns.org 底下的名稱、同一張憑證不能同時申請名稱與萬用字元（ui-core.js 的 dnsNameHints，block = 一定做不到） */
+			beforeSave: function () {
+				var bad = nameHints().filter(function (h) { return h.block; });
+				return bad.length ? bad[0].text : '';
+			},
 			act: {
 				ddnsNow: function () {
 					return K.action('/api/ddns/update').then(function (r) {
@@ -195,7 +292,7 @@
 				},
 				acme: function (force) {
 					if (K.changes()) { U.toast('請先「儲存並套用」，再申請憑證', 'warn'); return; }
-					return U.dialog({ title: '申請憑證？', body: '<p>用 Cloudflare DNS 驗證向 Let’s Encrypt 申請 ' + esc(K.nvGet('kuroshio_domain') || '（還沒填網域）') + ' 的憑證，約 1～3 分鐘。</p>', ok: '開始申請' }).then(function (y) {
+					return U.dialog({ title: '申請憑證？', body: '<p>用 ' + esc(provLabel(acmeProv())) + ' DNS 驗證向 Let’s Encrypt 申請 ' + esc(K.nvGet('kuroshio_domain') || '（還沒填網域）') + ' 的憑證，約 1～3 分鐘。</p>', ok: '開始申請' }).then(function (y) {
 						if (!y) return;
 						var out = U.$('kr-acme-log');
 						out.hidden = false; out.textContent = '啟動中…';

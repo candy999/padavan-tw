@@ -3,7 +3,7 @@
 #
 #   kuroshio.sh start | stop | restart | status
 #   kuroshio.sh reload           後台改了設定：SIGHUP 在同一個行程裡重新載入（rc 的 restart_kuroshio 先試這個）
-#   kuroshio.sh acme [force]     申請／續期憑證（acme.sh＋Cloudflare DNS 驗證）
+#   kuroshio.sh acme [force|cron]  申請／續期憑證（acme.sh＋DNS 驗證：Cloudflare、DuckDNS、Dynu、deSEC）
 #   kuroshio.sh save             學習資料存檔（每天自動執行一次）
 #   kuroshio.sh guard            保護程式（由 start 在背景啟動）
 #   kuroshio.sh notify wan-changed   WAN 換了 IP：通知黑潮 DNS 立即更新 DDNS、重新偵測對外 IP（rc 在 WAN 上線時呼叫）
@@ -368,9 +368,17 @@ sync_uci() {
 	uci_set tls cert_mode acme
 	uci_set tls acme_email "$(nv kuroshio_acme_email)"
 	uci_set cf_account api_token "$(nv kuroshio_cf_token)"
+	# 3.6.0 起的 DNS 業者（PORTING.md 的 Padavan 一節）：每家的 token 分開存，換業者時不會蓋掉另一家的；
+	# 跟 Cloudflare Token 一樣只寫進記憶體裡的執行用副本，不寫進 /etc/storage 的設定檔
+	uci_set dns_account desec_token "$(nv kuroshio_desec_token)"
+	uci_set dns_account duckdns_token "$(nv kuroshio_duckdns_token)"
+	uci_set dns_account dynu_client_id "$(nv kuroshio_dynu_id)"
+	uci_set dns_account dynu_secret "$(nv kuroshio_dynu_secret)"
+	uci_set tls acme_provider "$(nv kuroshio_acme_provider)"
 
-	# DDNS：WAN 拿到公網 IP 時直接讀網卡（不用對外查詢）；私人位址／CGNAT 時問 Cloudflare
+	# DDNS：WAN 拿到公網 IP 時直接讀網卡（不用對外查詢）；私人位址／CGNAT 時上網查
 	uci_set ddns enabled "$(nv kuroshio_ddns)"
+	uci_set ddns provider "$(dns_provider)"
 	wif=$(wan_if)
 	wip=$(ip -4 addr show dev "$wif" 2>/dev/null | awk '/inet / { sub("/.*", "", $2); print $2; exit }')
 	if [ -n "$wif" ] && is_public_ip "$wip"; then
@@ -728,33 +736,190 @@ save() {
 
 # ---------- 憑證 ----------
 
-acme() {
-	local domain token email rc force=""
-	domain=$(kuro_domain)
-	token=$(nv kuroshio_cf_token)
-	email=$(nv kuroshio_acme_email)
+# DNS 業者（黑潮 3.6.0 起；PORTING.md 的 Padavan 一節、OpenWrt 的 files/acme.sh）：
+# DDNS 用 kuroshio_dns_provider（空白 = cloudflare），憑證用 kuroshio_acme_provider（空白 = 跟 DDNS 同一家）
+dns_provider() {
+	local p
+	p=$(nv kuroshio_dns_provider)
+	echo "${p:-cloudflare}"	# 不認識的照原樣交給黑潮：核心記「不認識的 DNS 業者」並停用 DDNS
+}
+acme_provider() {
+	local p
+	p=$(nv kuroshio_acme_provider)
+	[ -n "$p" ] && echo "$p" || dns_provider
+}
+
+# 業者對照表：acme.sh 的 dnsapi 腳本、token 放的環境變數、驗證記錄要等幾秒（Cloudflare 馬上生效，照舊讓 acme.sh 自己檢查；
+# deSEC、DuckDNS、Dynu 跟黑潮核心的預設一樣等 60 秒）。Dynu 除了 Secret 還要 Client ID
+dns_setup() {
+	DNS_ID=; DNS_ID_LABEL=
+	case "$1" in
+	cloudflare) DNS_HOOK=dns_cf; DNS_LABEL='Cloudflare API Token'; DNS_NAME=Cloudflare; DNS_TOKEN=$(nv kuroshio_cf_token); DNS_SLEEP= ;;
+	desec) DNS_HOOK=dns_desec; DNS_LABEL='deSEC Token'; DNS_NAME=deSEC; DNS_TOKEN=$(nv kuroshio_desec_token); DNS_SLEEP=60 ;;
+	duckdns) DNS_HOOK=dns_duckdns; DNS_LABEL='DuckDNS Token'; DNS_NAME=DuckDNS; DNS_TOKEN=$(nv kuroshio_duckdns_token); DNS_SLEEP=60 ;;
+	dynu) DNS_HOOK=dns_dynu; DNS_LABEL='Dynu Secret'; DNS_NAME=Dynu; DNS_TOKEN=$(nv kuroshio_dynu_secret)
+		DNS_ID=$(nv kuroshio_dynu_id); DNS_ID_LABEL='Dynu Client ID'; DNS_SLEEP=60 ;;
+	*) return 1 ;;
+	esac
+}
+
+# 執行 acme.sh：token 放在這家業者的環境變數，不寫進指令列（ps 看得到指令列）
+acme_run() {
+	case "$DNS_HOOK" in
+	dns_cf) CF_Token="$DNS_TOKEN" CURL_CA_BUNDLE="$CA" "$ACME" "$@" ;;
+	dns_desec)
+		# <名稱>.dedyn.io 另外帶 DEDYN_NAME（較舊版的 dns_desec.sh 需要；新版自己找所屬的網域，多給無害）
+		if [ -n "$DNS_DEDYN_NAME" ]; then
+			DEDYN_NAME="$DNS_DEDYN_NAME" DEDYN_TOKEN="$DNS_TOKEN" CURL_CA_BUNDLE="$CA" "$ACME" "$@"
+		else
+			DEDYN_TOKEN="$DNS_TOKEN" CURL_CA_BUNDLE="$CA" "$ACME" "$@"
+		fi ;;
+	dns_duckdns) DuckDNS_Token="$DNS_TOKEN" CURL_CA_BUNDLE="$CA" "$ACME" "$@" ;;
+	dns_dynu) Dynu_ClientId="$DNS_ID" Dynu_Secret="$DNS_TOKEN" CURL_CA_BUNDLE="$CA" "$ACME" "$@" ;;
+	*) return 1 ;;
+	esac
+}
+
+# 申請前的檢查：失敗時印出原因、回 1
+acme_precheck() { # <業者> <網域>
+	local p="$1" domain="$2"
 	[ -x "$ACME" ] || { echo "找不到 acme.sh"; return 1; }
 	[ -n "$domain" ] || { echo "沒有設定網域"; return 1; }
-	[ -n "$token" ] || { echo "沒有設定 Cloudflare API Token"; return 1; }
-	[ "$1" = force ] && force=--force
-	mkdir -p "$ETC/acme"
-	chmod 700 "$ETC/acme"
-	if [ "$1" = cron ]; then
-		[ -f "$ETC/cert.pem" ] || return 0	# 還沒申請過就不在排程裡自動申請
-		CF_Token="$token" CURL_CA_BUNDLE="$CA" "$ACME" --home "$ETC/acme" --config-home "$ETC/acme" \
-			--ca-bundle "$CA" --cron
-		return $?
+	dns_setup "$p" || { echo "不認識的 DNS 業者「$p」（要是 cloudflare、duckdns、dynu、desec）"; return 1; }
+	[ -x "${ACME%/*}/dnsapi/$DNS_HOOK.sh" ] || { echo "這版韌體沒有 $DNS_NAME 的驗證腳本（$DNS_HOOK.sh）"; return 1; }
+	[ -z "$DNS_ID_LABEL" ] || [ -n "$DNS_ID" ] || { echo "沒有設定 $DNS_ID_LABEL"; return 1; }
+	[ -n "$DNS_TOKEN" ] || { echo "沒有設定 $DNS_LABEL"; return 1; }
+	DNS_DEDYN_NAME=
+	case "$p:$domain" in
+	desec:*.dedyn.io) DNS_DEDYN_NAME=$(echo "$domain" | awk -F. '{ print $(NF-2) "." $(NF-1) "." $NF }') ;;
+	esac
+	if [ "$p" = duckdns ]; then
+		case "$domain" in
+		*.duckdns.org) ;;
+		*) echo "DuckDNS 只能申請 duckdns.org 底下的名稱（$domain）"; return 1 ;;
+		esac
 	fi
-	echo "申請 $domain 的憑證（Let's Encrypt，Cloudflare DNS 驗證）"
-	CF_Token="$token" CURL_CA_BUNDLE="$CA" "$ACME" --home "$ETC/acme" --config-home "$ETC/acme" \
-		--ca-bundle "$CA" --issue --dns dns_cf -d "$domain" --server letsencrypt --keylength ec-256 \
-		${email:+--accountemail "$email"} $force
-	rc=$?
-	[ "$rc" = 0 ] || [ "$rc" = 2 ] || { echo "申請失敗（代碼 $rc）"; return "$rc"; }
-	"$ACME" --home "$ETC/acme" --config-home "$ETC/acme" --install-cert -d "$domain" --ecc \
+	return 0
+}
+
+acme_install() { # <網域>
+	"$ACME" --home "$ETC/acme" --config-home "$ETC/acme" --install-cert -d "$1" --ecc \
 		--fullchain-file "$ETC/cert.pem" --key-file "$ETC/key.pem" \
 		--reloadcmd "/usr/bin/kuroshio.sh certsync" || return 1
 	echo "完成：$ETC/cert.pem"
+}
+
+# 申請（force = 還沒到 acme.sh 自己記的續期時間也重新申請）
+acme_issue() { # [force]
+	local domain email rc force="" p
+	domain=$(kuro_domain)
+	email=$(nv kuroshio_acme_email)
+	p=$(acme_provider)
+	acme_precheck "$p" "$domain" || return 1
+	[ "$1" = force ] && force=--force
+	mkdir -p "$ETC/acme"
+	chmod 700 "$ETC/acme"
+	echo "申請 $domain 的憑證（Let's Encrypt，$DNS_NAME DNS 驗證${DNS_SLEEP:+，驗證記錄等 $DNS_SLEEP 秒}）"
+	acme_run --home "$ETC/acme" --config-home "$ETC/acme" \
+		--ca-bundle "$CA" --issue --dns "$DNS_HOOK" ${DNS_SLEEP:+--dnssleep "$DNS_SLEEP"} -d "$domain" --server letsencrypt --keylength ec-256 \
+		${email:+--accountemail "$email"} $force
+	rc=$?
+	# 0 = 申請成功；2 = 還沒到續期時間（照樣安裝，確保檔案存在）
+	[ "$rc" = 0 ] || [ "$rc" = 2 ] || { echo "申請失敗（代碼 $rc，$DNS_NAME DNS 驗證；請確認 $DNS_LABEL 與網域）"; return "$rc"; }
+	acme_install "$domain"
+}
+
+# 續期：acme.sh 記錄的驗證方式跟現在的業者一樣時 --renew --force；換過業者（或沒有紀錄）時照現在的設定重新申請
+acme_renew() {
+	local domain p conf hook
+	domain=$(kuro_domain)
+	p=$(acme_provider)
+	acme_precheck "$p" "$domain" || return 1
+	conf="$ETC/acme/${domain}_ecc/$domain.conf"
+	hook=$(sed -n "s/^Le_Webroot='\(.*\)'$/\1/p" "$conf" 2>/dev/null)
+	if [ "$hook" != "$DNS_HOOK" ]; then
+		echo "acme.sh 記錄的驗證方式（${hook:-沒有紀錄}）跟現在的業者（$DNS_HOOK）不同：照現在的設定重新申請"
+		acme_issue force
+		return
+	fi
+	echo "續期 $domain 的憑證（$DNS_NAME DNS 驗證）"
+	acme_run --home "$ETC/acme" --config-home "$ETC/acme" --ca-bundle "$CA" --renew -d "$domain" --force --ecc \
+		|| { echo "續期失敗（$DNS_NAME DNS 驗證；請確認 $DNS_LABEL）"; return 1; }
+	acme_install "$domain"
+}
+
+# kuroshio cert-info 的 JSON 取一個數字或字串欄位（busybox 沒有 jsonfilter）
+jget_num() { printf '%s' "$1" | grep -o "\"$2\"[ ]*:[ ]*-\{0,1\}[0-9][0-9]*" | head -n 1 | sed 's/.*:[ ]*//'; }
+jget_str() { printf '%s' "$1" | grep -o "\"$2\"[ ]*:[ ]*\"[^\"]*\"" | head -n 1 | sed 's/^[^:]*:[ ]*"//; s/"$//'; }
+
+# 剩幾天就續期（同黑潮核心 acme::renew_threshold）：效期的 1/3（無條件捨去，至少 1 天）；讀不到效期時 30 天。
+# 不用 acme.sh 自己的 --cron（預設發出後 60 天才續，碰到 2027 年起 64 天的憑證只剩 4 天）
+renew_threshold() { # <效期天數>
+	local l="$1"
+	case "$l" in ''|*[!0-9]*) echo 30; return ;; esac
+	[ "$l" -gt 0 ] || { echo 30; return; }
+	l=$((l / 3))
+	[ "$l" -ge 1 ] || l=1
+	echo "$l"
+}
+
+# 憑證的 SAN（"DNS:a, DNS:b"）有沒有涵蓋這個網域（含萬用字元）
+cert_covers() { # <san> <網域>
+	local s d w
+	s=$(echo "$1" | tr '[:upper:]' '[:lower:]')
+	d=$(echo "$2" | tr '[:upper:]' '[:lower:]')
+	w="*.${d#*.}"
+	case ", $s, " in
+	*", dns:$d, "*|*", dns:$w, "*) return 0 ;;
+	esac
+	return 1
+}
+
+# 要不要續期：回 0 = 要續期（印出原因）；1 = 還不用；2 = 讀不到憑證（印出原因）
+renew_reason() {
+	local info left life days san domain
+	info=$($BIN cert-info "$ETC/cert.pem" 2>/dev/null)
+	left=$(jget_num "$info" daysLeft)
+	[ -n "$left" ] || { echo "讀不到憑證（$(jget_str "$info" certError | cut -c1-200)）"; return 2; }
+	life=$(jget_num "$info" lifetimeDays)
+	days=$(renew_threshold "$life")
+	if [ "$left" -lt "$days" ]; then
+		echo "剩 $left 天到期（效期 ${life:-?} 天，剩不到 $days 天就續期）"
+		return 0
+	fi
+	domain=$(kuro_domain)
+	san=$(jget_str "$info" san)
+	if [ -n "$domain" ] && ! cert_covers "$san" "$domain"; then
+		echo "憑證沒有涵蓋 $domain"
+		return 0
+	fi
+	echo "還不用續期：剩 $left 天（效期 ${life:-?} 天，剩不到 $days 天才續期）"
+	return 1
+}
+
+# 每天一次（看門狗 04:23）：到了才呼叫 acme.sh；還沒申請過的不在排程裡自動申請
+acme_cron() {
+	local why rc out
+	[ -f "$ETC/cert.pem" ] || return 0
+	why=$(renew_reason)
+	rc=$?
+	case "$rc" in
+	0)
+		case "$why" in "憑證沒有涵蓋"*) out=$(acme_issue force 2>&1) ;; *) out=$(acme_renew 2>&1) ;; esac
+		rc=$?
+		if [ "$rc" = 0 ]; then log "憑證續期檢查：$why → 已更新"
+		else log "憑證續期檢查：$why → 失敗：$(printf '%s\n' "$out" | grep -v '^\[' | tail -n 1)"; fi ;;
+	2) log "憑證續期檢查：$why" ;;
+	esac
+	return 0
+}
+
+acme() {
+	case "$1" in
+	cron) acme_cron ;;
+	force) acme_issue force ;;
+	*) acme_issue ;;
+	esac
 }
 
 # 續期或申請完成：黑潮 DNS 10 秒內自動換上；同一份憑證給後台 HTTPS 用

@@ -34,8 +34,24 @@ var KURO_NV = {
 	kuroshio_wan: "<% nvram_get_x("", "kuroshio_wan"); %>",
 	kuroshio_access: "<% nvram_get_x("", "kuroshio_access"); %>",
 	kuroshio_log: "<% nvram_get_x("", "kuroshio_log"); %>",
+	/* 黑潮 3.6.0 起的 DNS 業者（Dynu 3.6.1）；Dynu 的 Client ID 不是密鑰，照常顯示 */
+	kuroshio_dns_provider: "<% nvram_get_x("", "kuroshio_dns_provider"); %>",
+	kuroshio_acme_provider: "<% nvram_get_x("", "kuroshio_acme_provider"); %>",
+	kuroshio_dynu_id: "<% nvram_get_x("", "kuroshio_dynu_id"); %>",
 	/* Token 不送到瀏覽器，只告訴頁面有沒有設定 */
 	token_set: ('<% nvram_match_x("", "kuroshio_cf_token", "", "0"); %>' == '0') ? '0' : '1'
+};
+/* 各家 DNS 業者的 token 有沒有設定（值不送到瀏覽器） */
+var KURO_SET = {
+	cloudflare: KURO_NV.token_set,
+	duckdns: ('<% nvram_match_x("", "kuroshio_duckdns_token", "", "0"); %>' == '0') ? '0' : '1',
+	dynu: ('<% nvram_match_x("", "kuroshio_dynu_secret", "", "0"); %>' == '0') ? '0' : '1',
+	desec: ('<% nvram_match_x("", "kuroshio_desec_token", "", "0"); %>' == '0') ? '0' : '1'
+};
+/* 路由器內建的 DDNS（「DDNS」頁）：跟黑潮的 DDNS 不要同時更新同一個名稱 */
+var KURO_FW_DDNS = {
+	on: "<% nvram_get_x("", "ddns_enable_x"); %>",
+	hosts: ["<% nvram_get_x("", "ddns_hostname_x"); %>", "<% nvram_get_x("", "ddns_hostname2_x"); %>", "<% nvram_get_x("", "ddns_hostname3_x"); %>", "<% nvram_get_x("", "ddns2_hname"); %>"]
 };
 function kuro_text(id) { var el = document.getElementById(id); return el ? el.textContent.replace(/^\n/, '') : null; }
 function page_init() {

@@ -860,6 +860,13 @@ struct nvram_pair router_defaults[] = {
 	{ "kuroshio_enable", "1" },
 	{ "kuroshio_domain", "" },		/* 綁定網域（DDNS、憑證、加密 DNS、公開頁） */
 	{ "kuroshio_cf_token", "" },		/* Cloudflare API Token（DDNS 與憑證共用） */
+	/* 黑潮 3.6.0 起的 DNS 業者（DDNS 與憑證 DNS 驗證）：空白 = cloudflare；每家的 token 分開存，換業者不會蓋掉 */
+	{ "kuroshio_dns_provider", "" },	/* cloudflare／duckdns／dynu／desec */
+	{ "kuroshio_acme_provider", "" },	/* 憑證驗證用的業者；空白 = 跟 DDNS 同一家 */
+	{ "kuroshio_duckdns_token", "" },
+	{ "kuroshio_dynu_id", "" },		/* Dynu OAuth2 Client ID（不是密鑰） */
+	{ "kuroshio_dynu_secret", "" },		/* Dynu OAuth2 Secret */
+	{ "kuroshio_desec_token", "" },
 	{ "kuroshio_acme_email", "" },
 	{ "kuroshio_ddns", "0" },
 	{ "kuroshio_dot", "0" },

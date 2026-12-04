@@ -38,6 +38,10 @@ $j(document).ready(function() {
 <% kuroshio_status(); %>
 
 var cf_token_set = ('<% nvram_match_x("", "kuroshio_cf_token", "", "0"); %>' != '0');
+/* 黑潮 3.6.0 起的 DNS 業者：這一頁只能填 Cloudflare 的 Token，其他業者（DuckDNS、Dynu、deSEC）在新設定頁選 */
+var dns_provider = '<% nvram_get_x("", "kuroshio_dns_provider"); %>' || 'cloudflare';
+var acme_provider = '<% nvram_get_x("", "kuroshio_acme_provider"); %>' || dns_provider;
+var PROV_NAME = { cloudflare: 'Cloudflare', duckdns: 'DuckDNS', dynu: 'Dynu', desec: 'deSEC' };
 
 function initial(){
 	show_banner(2);
@@ -48,6 +52,9 @@ function initial(){
 	change_doh();
 	if (cf_token_set)
 		document.form.kuroshio_cf_token.placeholder = "已設定（留空表示不變）";
+	$("kuro_provider").innerHTML = (PROV_NAME[dns_provider] || "（不認識）") + (acme_provider != dns_provider ? "（憑證用 " + (PROV_NAME[acme_provider] || "（不認識）") + "）" : "");
+	if (dns_provider != "cloudflare" && acme_provider != "cloudflare")
+		$("row_cf_token").style.display = "none";
 	tw_kuroshio_cmd("kuroshio.sh status", "kuro_info", true);
 }
 
@@ -84,8 +91,8 @@ function validForm(){
 		document.form.kuroshio_domain.focus();
 		return false;
 	}
-	if (document.form.kuroshio_ddns[0].checked && (d == "" || (!cf_token_set && document.form.kuroshio_cf_token.value == ""))) {
-		alert("DDNS 需要網域與 Cloudflare API Token。");
+	if (document.form.kuroshio_ddns[0].checked && (d == "" || (dns_provider == "cloudflare" && !cf_token_set && document.form.kuroshio_cf_token.value == ""))) {
+		alert(dns_provider == "cloudflare" ? "DDNS 需要網域與 Cloudflare API Token。" : "DDNS 需要網域。");
 		return false;
 	}
 	if (!validate_range(document.form.kuroshio_doh_port, 1, 65535) || !validate_range(document.form.kuroshio_doh_wan_port, 1, 65535))
@@ -136,7 +143,8 @@ function tw_kuroshio_cmd(cmd, out_id, quiet, done){
 
 var acme_timer = null;
 function acme_issue(force){
-	if (!confirm("用 Cloudflare DNS 驗證向 Let's Encrypt 申請憑證，約 1～3 分鐘。\n請先儲存網域與 Cloudflare API Token。開始？"))
+	var pn = PROV_NAME[acme_provider] || acme_provider;
+	if (!confirm("用 " + pn + " DNS 驗證向 Let's Encrypt 申請憑證，約 1～3 分鐘。\n請先儲存網域與 " + pn + " 的 token。開始？"))
 		return;
 	tw_kuroshio_cmd("kuroshio.sh acme-bg" + (force ? " force" : ""), "kuro_acme", false, function () {
 		clearInterval(acme_timer);
@@ -245,10 +253,17 @@ function done_validating(action){
 											<th width="40%">網域</th>
 											<td>
 												<input type="text" maxlength="253" class="input" name="kuroshio_domain" value="<% nvram_get_x("", "kuroshio_domain"); %>" placeholder="例如 dns.example.net" style="width: 260px;" />
-												<div class="tw-hint">網域要放在 Cloudflare 管理。DDNS、憑證、加密 DNS、WireGuard 的連線位址都會用它。只在家裡用過濾功能的話可以不填。</div>
+												<div class="tw-hint">自己的網域（交給 Cloudflare 代管），或免費的 DuckDNS、Dynu、deSEC 名稱。DDNS、憑證、加密 DNS、WireGuard 的連線位址都會用它。只在家裡用過濾功能的話可以不填。</div>
 											</td>
 										</tr>
 										<tr>
+											<th>DNS 業者</th>
+											<td>
+												<span id="kuro_provider"></span>
+												<div class="tw-hint">DDNS 與申請憑證都透過這家業者改 DNS 記錄。要換成 DuckDNS、Dynu、deSEC，或填它們的 token，請到<a href="tw_kuroshio.asp#settings">黑潮 DNS 設定頁</a>的「網域與憑證」。</div>
+											</td>
+										</tr>
+										<tr id="row_cf_token">
 											<th>Cloudflare API Token</th>
 											<td>
 												<input type="password" maxlength="128" class="input" name="kuroshio_cf_token" value="" autocomplete="new-password" style="width: 260px;" />
@@ -277,7 +292,7 @@ function done_validating(action){
 											<th>憑證</th>
 											<td>
 												<input class="btn" type="button" value="申請／更新憑證" onclick="acme_issue(false);" />
-												<div class="tw-hint">Let's Encrypt，用 Cloudflare DNS 驗證，不用開 80 埠；之後每天自動檢查續期。同一份憑證也會給路由器後台的 HTTPS 用。</div>
+												<div class="tw-hint">Let's Encrypt，用上面的 DNS 業者驗證，不用開 80 埠；之後每天自動檢查，剩下的天數少於效期的 1/3 就續期。同一份憑證也會給路由器後台的 HTTPS 用。</div>
 												<pre id="kuro_acme" style="display:none;margin-top:6px;white-space:pre-wrap;max-height:300px;overflow:auto;"></pre>
 											</td>
 										</tr>

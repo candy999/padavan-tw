@@ -195,7 +195,7 @@ function in_dns(r) {
 	}
 	if (r.cert_expiry_ts) {
 		var days = Math.round((r.cert_expiry_ts - Date.now() / 1000) / 86400);
-		h += '<div class="tw-small ' + (days < 14 ? '' : 'tw-muted') + '"' + (days < 14 ? ' style="color:var(--warn)"' : '') + '>憑證 ' + days + ' 天後到期' + (days < 14 ? '（會自動更新；如果一直沒更新，檢查 Cloudflare Token）' : '') + '</div>';
+		h += '<div class="tw-small ' + (days < 14 ? '' : 'tw-muted') + '"' + (days < 14 ? ' style="color:var(--warn)"' : '') + '>憑證 ' + days + ' 天後到期' + (days < 14 ? '（會自動更新；如果一直沒更新，檢查黑潮 DNS 設定裡 DNS 業者的 token）' : '') + '</div>';
 	}
 	if (r.partial && on) h += '<div class="tw-partial">' + U.icon('info', 14) + '<span>' + (r.running ? '黑潮 DNS 的統計暫時讀不到（可能正在重新啟動），稍後重新整理。' : '黑潮 DNS 沒有執行，沒有上游狀態。') + '</span></div>';
 	if (r.queries != null) h += '<div class="tw-small tw-muted">今天 ' + U.num(r.queries) + ' 筆查詢、擋下 ' + U.num(r.blocked) + ' 筆、換到台灣 CDN ' + U.num(r.cdn_rewrites) + ' 筆' + (r.chained ? '；跟主路由器的黑潮 DNS 串接中' : '') + '</div>';
