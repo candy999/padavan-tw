@@ -235,6 +235,15 @@ is_kuroshio_on(void)
 	return (nvram_get_int("kuroshio_enable") == 1 && !get_ap_mode()) ? 1 : 0;
 }
 
+/* padavan-tw：積極劫持（黑潮 DNS 設定頁的「DNS 接管方式」，nvram kuroshio_takeover=hijack；照黑潮 OpenWrt 的 hijack 模式）。
+ * 區網裝置送往任何 DNS 的 53 埠都轉回路由器（IPv4 → 區網 IP，IPv6 → 區網 ULA，見 tw_nat66.c），DHCP／RA 也只發路由器當 DNS。
+ * 跟 OpenWrt 不同：轉到的是路由器的 dnsmasq（53 埠）再轉給黑潮，黑潮沒有回應時保護程式照樣改用業者 DNS，不會斷網 */
+int
+is_kuroshio_hijack(void)
+{
+	return (is_kuroshio_on() && nvram_match("kuroshio_takeover", "hijack")) ? 1 : 0;
+}
+
 static void
 write_kuroshio_servers(FILE *fp)
 {
@@ -479,6 +488,11 @@ start_dns_dhcpd(int is_ap_mode)
 				strcat(dns_all, ",");
 			strcat(dns_all, dns3);
 		}
+#if defined (APP_KUROSHIO)
+		/* 積極劫持：只發路由器（DHCP 頁自訂的 DNS 這時不發，否則裝置一開始就去問別人） */
+		if (is_kuroshio_hijack())
+			dns_all[0] = 0;
+#endif
 		if (strlen(dns_all) == 0 && !is_ap_mode)
 			strcat(dns_all, ipaddr);
 		if (strlen(dns_all) > 0)
@@ -561,6 +575,13 @@ start_dns_dhcpd(int is_ap_mode)
 			/* DNS server */
 			memset(dnsv6, 0, sizeof(dnsv6));
 			dns6 = nvram_safe_get("dhcp_dnsv6_x");
+#if defined (APP_KUROSHIO)
+			/* 積極劫持：RA（RDNSS）與 DHCPv6 都發路由器的 ULA（不用 2001: 公網位址：業者換前綴就失效） */
+			if (is_kuroshio_hijack6() && kuroshio_ula6(dnsv6, sizeof(dnsv6))) {
+				tw_kuro_ula_check();
+				fprintf(fp, "dhcp-option=tag:%s,option6:%d,[%s]\n", DHCPD_RANGE_DEF_TAG, 23, dnsv6);
+			} else
+#endif
 			if (is_valid_ipv6(dns6)) {
 				strcpy(dnsv6, dns6);
 				fprintf(fp, "dhcp-option=tag:%s,option6:%d,%s\n", DHCPD_RANGE_DEF_TAG, 23, dnsv6);

@@ -180,6 +180,19 @@ int tw_stats_main(int argc, char **argv);
 
 /* tw_nat66.c */
 void tw_nat66_check(void);
+#if defined (USE_IPV6)
+void tw_lan_ula(char *buf, size_t len);
+#if defined (APP_KUROSHIO)
+int  is_kuroshio_hijack6(void);
+int  kuroshio_ula6(char *buf, size_t len);
+void tw_kuro_ula_check(void);
+#endif
+#endif
+
+#if defined (APP_KUROSHIO)
+/* services_ex.c */
+int  is_kuroshio_hijack(void);
+#endif
 
 /* tw_wifibpdu.c */
 int  tw_wifi_bpdu_mode(void);

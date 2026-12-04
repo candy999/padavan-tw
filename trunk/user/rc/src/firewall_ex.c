@@ -1788,6 +1788,19 @@ ip6t_nat_rules(char *man_if)
 		if (*n66 && w6 && *w6)
 			fprintf(fp, "-A POSTROUTING -s %s -o %s -j MASQUERADE\n", n66, w6);
 	}
+#if defined (APP_KUROSHIO)
+	/* 黑潮 DNS 積極劫持：區網送往任何 IPv6 DNS 的 53 埠轉到路由器的 ULA（dnsmasq），核心沒有 IPv6 REDIRECT，用 DNAT */
+	{
+		char ula[48];
+
+		if (is_kuroshio_hijack6() && kuroshio_ula6(ula, sizeof(ula))) {
+			tw_kuro_ula_check();
+			module_smart_load("ip6table_nat", NULL);
+			fprintf(fp, "-A PREROUTING -i %s -p udp --dport 53 -j DNAT --to-destination [%s]:53\n", IFNAME_BR, ula);
+			fprintf(fp, "-A PREROUTING -i %s -p tcp --dport 53 -j DNAT --to-destination [%s]:53\n", IFNAME_BR, ula);
+		}
+	}
+#endif
 	fprintf(fp, "COMMIT\n\n");
 	fclose(fp);
 		doSystem("ip6tables-restore %s", ipt_file);
@@ -1890,6 +1903,13 @@ ipt_nat_rules(char *man_if, char *man_ip,
 			fprintf(fp, "-I %s -i %s -p tcp --dport 53 -j DNAT --to %s\n", "PREROUTING", lan_if, lan_ip);
 			fprintf(fp, "-I %s -i %s -p udp --dport 53 -j DNAT --to %s\n", "PREROUTING", lan_if, lan_ip);
 		}
+#if defined (APP_KUROSHIO)
+		/* 黑潮 DNS 積極劫持（services_ex.c 的 is_kuroshio_hijack）：同一條規則，WAN 還沒連上也要有 */
+		else if (is_kuroshio_hijack()) {
+			fprintf(fp, "-I %s -i %s -p tcp --dport 53 -j DNAT --to %s\n", "PREROUTING", lan_if, lan_ip);
+			fprintf(fp, "-I %s -i %s -p udp --dport 53 -j DNAT --to %s\n", "PREROUTING", lan_if, lan_ip);
+		}
+#endif
 		
 		/* BattleNET (PREROUTING + POSTROUTING) */
 		if (wan_ip && nvram_match("sp_battle_ips", "1")) {

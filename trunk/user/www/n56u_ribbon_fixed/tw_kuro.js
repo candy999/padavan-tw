@@ -523,8 +523,9 @@ var KURO = (function () {
 		if (files.cur.hasOwnProperty('custom-rules.txt')) impacts.push('自訂規則 3 秒內生效（不用重新啟動）');
 		if (fileDirty().some(function (n) { return n.indexOf('benchmark/') === 0; })) impacts.push('評測名單在下次每日評測時使用');
 		impacts.push('設定存在路由器上，存檔後立即寫進 Flash，斷電也不會遺失');
-		if (['kuroshio_enable', 'kuroshio_dot', 'kuroshio_doq', 'kuroshio_doh', 'kuroshio_doh_port', 'kuroshio_doh_wan_port', 'kuroshio_wan'].some(function (k) { return nv.cur.hasOwnProperty(k); }))
+		if (['kuroshio_enable', 'kuroshio_dot', 'kuroshio_doq', 'kuroshio_doh', 'kuroshio_doh_port', 'kuroshio_doh_wan_port', 'kuroshio_wan', 'kuroshio_takeover'].some(function (k) { return nv.cur.hasOwnProperty(k); }))
 			impacts.push('防火牆重新載入（開放外網的埠號跟著更新），連線會斷一下');
+		if (nv.cur.hasOwnProperty('kuroshio_takeover')) impacts.push(nv.cur.kuroshio_takeover == 'hijack' ? '積極劫持：區網送往任何 DNS 的 53 埠都轉回路由器；DHCP／RA 改發路由器（裝置重新連線或續約後生效）' : '取消積極劫持：53 埠不再轉回路由器，DHCP 照 DHCP 頁的設定');
 		if (nv.cur.hasOwnProperty('kuroshio_enable')) impacts.push(nv.cur.kuroshio_enable == '1' ? '區網的 DNS 改由黑潮 DNS 回答' : '改回業者的 DNS（沒有過濾與 CDN 加速）');
 		if (!Object.keys(fields).length) return;
 		try { sessionStorage.setItem('kuro-tab', cur); } catch (e) {}

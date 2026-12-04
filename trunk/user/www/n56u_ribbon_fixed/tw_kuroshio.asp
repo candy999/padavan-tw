@@ -34,6 +34,8 @@ var KURO_NV = {
 	kuroshio_wan: "<% nvram_get_x("", "kuroshio_wan"); %>",
 	kuroshio_access: "<% nvram_get_x("", "kuroshio_access"); %>",
 	kuroshio_log: "<% nvram_get_x("", "kuroshio_log"); %>",
+	/* DNS 接管方式：空白 = dnsmasq 上游；hijack = 積極劫持 */
+	kuroshio_takeover: "<% nvram_get_x("", "kuroshio_takeover"); %>",
 	/* 黑潮 3.6.0 起的 DNS 業者（Dynu 3.6.1）；Dynu 的 Client ID 不是密鑰，照常顯示 */
 	kuroshio_dns_provider: "<% nvram_get_x("", "kuroshio_dns_provider"); %>",
 	kuroshio_acme_provider: "<% nvram_get_x("", "kuroshio_acme_provider"); %>",
@@ -49,6 +51,14 @@ var KURO_SET = {
 	desec: ('<% nvram_match_x("", "kuroshio_desec_token", "", "0"); %>' == '0') ? '0' : '1'
 };
 /* 路由器內建的 DDNS（「DDNS」頁）：跟黑潮的 DDNS 不要同時更新同一個名稱 */
+/* 積極劫持的 IPv6 目的位址（rc 算好的區網 ULA；沒開或沒有 IPv6 時空白）、IPv6 有沒有開、DHCP 頁的設定 */
+var KURO_NET = {
+	ula: "<% nvram_get_x("", "kuroshio_ula"); %>",
+	ip6: "<% nvram_get_x("", "ip6_service"); %>",
+	lan_ip: "<% nvram_get_x("", "lan_ipaddr"); %>",
+	dhcp_dns: "<% nvram_get_x("", "dhcp_dns1_x"); %>",
+	redirect_all_dns: "<% nvram_get_x("", "redirect_all_dns"); %>"
+};
 var KURO_FW_DDNS = {
 	on: "<% nvram_get_x("", "ddns_enable_x"); %>",
 	hosts: ["<% nvram_get_x("", "ddns_hostname_x"); %>", "<% nvram_get_x("", "ddns_hostname2_x"); %>", "<% nvram_get_x("", "ddns_hostname3_x"); %>", "<% nvram_get_x("", "ddns2_hname"); %>"]

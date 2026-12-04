@@ -876,6 +876,7 @@ struct nvram_pair router_defaults[] = {
 	{ "kuroshio_doh_wan_port", "443" },	/* 外面連進來的埠（防火牆轉到 kuroshio_doh_port） */
 	{ "kuroshio_wan", "0" },		/* 加密 DNS 開放外網（只有台灣 IP 能連，由黑潮 DNS 判斷） */
 	{ "kuroshio_access", "taiwan" },	/* taiwan／open */
+	{ "kuroshio_takeover", "" },		/* DNS 接管方式：空白 = dnsmasq 上游；hijack = 積極劫持（53 埠轉回路由器、DHCP／RA 只發路由器，IPv6 用 ULA） */
 	{ "kuroshio_log", "warn" },
 #endif
 

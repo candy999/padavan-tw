@@ -166,6 +166,17 @@
 			['社群金鑰', code(p.communityKeyDir), '好友社群的身分金鑰 ' + K.badge('含密鑰', 'warn')]
 		]);
 	}
+	/* 積極劫持（rc 的 firewall_ex.c、services_ex.c、tw_nat66.c）：已套用時顯示實際的導向位址 */
+	function hijackPanel() {
+		var n = window.KURO_NET || {}, applied = (window.KURO_NV || {}).kuroshio_takeover == 'hijack' && (window.KURO_NV || {}).kuroshio_enable == '1';
+		var rows = [['IPv4', '53 埠 → ' + esc(n.lan_ip || '區網 IP') + '（DHCP 只發這個位址）']];
+		if (!n.ip6) rows.push(['IPv6', '<span class="tw-muted">路由器的 IPv6 沒有開，不處理</span>']);
+		else rows.push(['IPv6', '53 埠 → ' + (n.ula ? esc(n.ula) : (applied ? '<span class="tw-muted">ULA 建立中（約 10 秒）</span>' : 'ULA（套用後建立）')) + '（RA／DHCPv6 只發這個位址）']);
+		var h = K.kv(rows);
+		if (!applied) h += '<p class="tw-small tw-muted">還沒套用。</p>';
+		if (n.dhcp_dns) h += K.note('DHCP 頁有自訂 DNS（' + esc(n.dhcp_dns) + '）：積極劫持期間不發，改發路由器。', 'warn');
+		return h;
+	}
 	function encWarn() {
 		var enc = ['kuroshio_dot', 'kuroshio_doq', 'kuroshio_doh'].some(function (k) { return K.nvGet(k) == '1'; }), dom = K.nvGet('kuroshio_domain');
 		var ddns = K.nvGet('kuroshio_ddns') == '1';
@@ -189,11 +200,14 @@
 				{ k: 'main.ddr', t: 'flag', l: '自動發現（DDR）', def: '0', d: '區網裝置（Windows 11、iPhone、Mac）會自動改用 DoH / DoT / DoQ 加密連線，不用手動設定。需要設定網域並開啟至少一種加密協議。' },
 				{ k: 'main.dnr', t: 'flag', l: '用 DHCP 通知加密 DNS（DNR）', def: '1', d: 'RFC 9463：在 DHCP 裡告訴區網裝置這台路由器有加密 DNS，裝置不用先查詢就能改用加密連線。要有綁定網域、涵蓋網域的有效憑證才會發布；條件不符就不發。' },
 				{ k: '_dnr', t: 'html', l: 'DNR 目前狀態', html: function () { return '<div id="kr-dnr">' + dnrPanel() + '</div>'; } },
+				{ k: 'nv:kuroshio_takeover', t: 'select', l: 'DNS 接管方式', def: '', opts: [['', 'dnsmasq 上游（建議）'], ['hijack', '積極劫持（IPv4＋IPv6）']],
+					d: 'dnsmasq 上游：裝置照 DHCP 拿到的路由器問 DNS，自己設定別的 DNS（例如 8.8.8.8）的裝置不經過黑潮。<br>積極劫持：區網裝置送往<b>任何</b> DNS 的 53 埠查詢都轉回路由器（IPv4 → 區網 IP，IPv6 → 路由器的 ULA 位址 fd…::1，沒有就自動建立），DHCP 與 IPv6 RA 也只發路由器當 DNS（DHCP 頁自訂的 DNS 這時不發）。DoH／DoT 這類加密 DNS 擋不到。黑潮沒有回應時照樣暫時改用業者 DNS，不會斷網。' },
+				{ k: '_hijack', t: 'html', l: '積極劫持目前狀態', dep: { 'nv:kuroshio_takeover': 'hijack' }, html: function () { return '<div id="kr-hijack">' + hijackPanel() + '</div>'; } },
 				{ k: 'nv:kuroshio_log', t: 'select', l: '日誌等級', def: 'warn', opts: [['warn', '只記警告與錯誤（建議）'], ['info', '一般'], ['debug', '除錯（很多）']] },
 				/* 3.5.0 起查詢紀錄只在記憶體（不寫系統日誌、不進備份），在「日誌」頁看 */
 				{ k: 'main.query_log', t: 'flag', l: '查詢紀錄常開', def: '0', pro: 1, d: '除錯用。查詢紀錄只在記憶體（不寫進 Flash、不進備份），在「日誌」頁看；平常不用打開，需要時在「日誌」頁暫時開啟（最長 60 分鐘）。' },
 				{ k: 'main.allow_from', t: 'list', l: '允許查詢的來源', v: 'cidr', ph: '192.168.0.0/16', pro: 1, d: '區網 DNS 只回答這些網段（空白用預設的私有網段）。' }
-			]) + '<p class="tw-small tw-muted">DNS 接管方式固定為「作為 dnsmasq 的上游」（dnsmasq 照常處理 DHCP 與區網主機名稱）；埠號與資料目錄由韌體決定。</p>');
+			]) + '<p class="tw-small tw-muted">兩種接管方式都由 dnsmasq 照常處理 DHCP 與區網主機名稱，再轉給黑潮 DNS；埠號與資料目錄由韌體決定。</p>');
 
 			h += K.card('記憶體與儲存', '<p class="tw-lead">記憶體有空就多用（快取、CDN 資料庫、過濾清單），系統可用記憶體低於保留量就依序讓出來，DNS 轉送永遠不停；同時連線數依 CPU 核心數自動決定。</p>' + (K.isPro() ? K.fields([
 				{ k: 'system.persist_max_age_hours', t: 'text', l: '最久未存（小時）', v: K.range(1, 24), ph: '24', d: '學到的資料至少每隔這麼久一定存一次（最多 24 小時）。越小，斷電時遺失越少，但 Flash 寫入越多。' },

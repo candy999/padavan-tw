@@ -1226,6 +1226,7 @@
 			{"kuroshio_doh_wan_port", "", NULL, EVM_RESTART_KUROSHIO|EVM_RESTART_FIREWALL},
 			{"kuroshio_wan", "", NULL, EVM_RESTART_KUROSHIO|EVM_RESTART_FIREWALL},
 			{"kuroshio_access", "", NULL, EVM_RESTART_KUROSHIO},
+			{"kuroshio_takeover", "", NULL, EVM_RESTART_KUROSHIO|EVM_RESTART_DHCPD|EVM_RESTART_FIREWALL},
 			{"kuroshio_log", "", NULL, EVM_RESTART_KUROSHIO},
 			{"kuroshio.kuroshio.uci", "File", NULL, EVM_RESTART_KUROSHIO},
 			/* 自訂規則：黑潮 DNS 3 秒內自己重新載入；評測名單：下次評測時讀。都不用重新啟動 */
