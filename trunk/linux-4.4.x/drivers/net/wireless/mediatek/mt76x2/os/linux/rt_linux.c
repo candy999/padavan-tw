@@ -144,21 +144,37 @@ static inline VOID __RTMP_SetPeriodicTimer(
 	IN unsigned long timeout)
 {
 	timeout = ((timeout * OS_HZ) / 1000);
-	pTimer->expires = jiffies + timeout;
-	add_timer(pTimer);
+	TW_TL(pTimer)->expires = jiffies + timeout;
+	add_timer(TW_TL(pTimer));
 }
 
 /* convert NdisMInitializeTimer --> RTMP_OS_Init_Timer */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4,15,0)
+/* padavan-tw：計時器跳板，把 struct timer_list * 轉回原本的 fn(data) */
+static void tw_os_timer_tramp(struct timer_list *tl)
+{
+	OS_NDIS_MINIPORT_TIMER *p = from_timer(p, tl, t);
+
+	p->fn(p->data);
+}
+#endif
+
 static inline VOID __RTMP_OS_Init_Timer(
 	IN VOID *pReserved,
 	IN OS_NDIS_MINIPORT_TIMER * pTimer,
 	IN TIMER_FUNCTION function,
 	IN PVOID data)
 {
-	if (!timer_pending(pTimer)) {
+	if (!timer_pending(TW_TL(pTimer))) {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4,15,0)
+		pTimer->fn = function;
+		pTimer->data = (unsigned long)data;
+		timer_setup(&pTimer->t, tw_os_timer_tramp, 0);
+#else
 		init_timer(pTimer);
 		pTimer->data = (unsigned long)data;
 		pTimer->function = function;
+#endif
 	}
 }
 
@@ -166,12 +182,12 @@ static inline VOID __RTMP_OS_Add_Timer(
 	IN OS_NDIS_MINIPORT_TIMER * pTimer,
 	IN unsigned long timeout)
 {
-	if (timer_pending(pTimer))
+	if (timer_pending(TW_TL(pTimer)))
 		return;
 
 	timeout = ((timeout * OS_HZ) / 1000);
-	pTimer->expires = jiffies + timeout;
-	add_timer(pTimer);
+	TW_TL(pTimer)->expires = jiffies + timeout;
+	add_timer(TW_TL(pTimer));
 }
 
 static inline VOID __RTMP_OS_Mod_Timer(
@@ -179,15 +195,15 @@ static inline VOID __RTMP_OS_Mod_Timer(
 	IN unsigned long timeout)
 {
 	timeout = ((timeout * OS_HZ) / 1000);
-	mod_timer(pTimer, jiffies + timeout);
+	mod_timer(TW_TL(pTimer), jiffies + timeout);
 }
 
 static inline VOID __RTMP_OS_Del_Timer(
 	IN OS_NDIS_MINIPORT_TIMER * pTimer,
 	OUT BOOLEAN *pCancelled)
 {
-	if (timer_pending(pTimer))
-		*pCancelled = del_timer_sync(pTimer);
+	if (timer_pending(TW_TL(pTimer)))
+		*pCancelled = del_timer_sync(TW_TL(pTimer));
 	else
 		*pCancelled = TRUE;
 }
@@ -862,7 +878,7 @@ int RtmpOSFileRead(RTMP_OS_FD osfd, char *pDataPtr, int readLen)
 		return osfd->f_op->read(osfd, pDataPtr, readLen, &osfd->f_pos);
 #else
 	if (osfd && osfd->f_mode & FMODE_CAN_READ) {
-		return __vfs_read(osfd, pDataPtr, readLen, &osfd->f_pos);
+		return tw_file_read(osfd, pDataPtr, readLen);
 #endif
 	} else {
 		DBGPRINT(RT_DEBUG_ERROR, ("no file read method\n"));
@@ -876,7 +892,7 @@ int RtmpOSFileWrite(RTMP_OS_FD osfd, char *pDataPtr, int writeLen)
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4,1,0)
 	return osfd->f_op->write(osfd, pDataPtr, (size_t) writeLen, &osfd->f_pos);
 #else
-	return __vfs_write(osfd, pDataPtr, (size_t) writeLen, &osfd->f_pos);
+	return tw_file_write(osfd, pDataPtr, (size_t) writeLen);
 #endif
 }
 
@@ -2767,7 +2783,7 @@ VOID RTMP_OS_Add_Timer(NDIS_MINIPORT_TIMER *pTimerOrg, ULONG timeout)
 	 pTimer = (OS_NDIS_MINIPORT_TIMER *) (pTimerOrg->pContent);
 
 	if (pTimer) {
-		if (timer_pending(pTimer))
+		if (timer_pending(TW_TL(pTimer)))
 			return;
 
 		__RTMP_OS_Add_Timer(pTimer, timeout);

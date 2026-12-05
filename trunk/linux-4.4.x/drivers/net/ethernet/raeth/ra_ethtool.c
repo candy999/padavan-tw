@@ -42,6 +42,16 @@ u32 et_get_link(struct net_device *dev)
 	return mii_link_ok(&ei_local->mii_info);
 }
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4,20,0)
+/* padavan-tw：4.20 起 ethtool 只剩 link_ksettings */
+int et_get_link_ksettings(struct net_device *dev, struct ethtool_link_ksettings *cmd)
+{
+	struct END_DEVICE *ei_local = netdev_priv(dev);
+
+	mii_ethtool_get_link_ksettings(&ei_local->mii_info, cmd);
+	return 0;
+}
+#else
 int et_get_settings(struct net_device *dev, struct ethtool_cmd *cmd)
 {
 	struct END_DEVICE *ei_local = netdev_priv(dev);
@@ -49,6 +59,7 @@ int et_get_settings(struct net_device *dev, struct ethtool_cmd *cmd)
 	mii_ethtool_gset(&ei_local->mii_info, cmd);
 	return 0;
 }
+#endif
 
 /* mii_mgr_read wrapper for mii.o ethtool */
 int mdio_read(struct net_device *dev, int phy_id, int location)
@@ -92,6 +103,17 @@ u32 et_virt_get_link(struct net_device *dev)
 		return 0;
 }
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4,20,0)
+int et_virt_get_link_ksettings(struct net_device *dev, struct ethtool_link_ksettings *cmd)
+{
+	struct PSEUDO_ADAPTER *pseudo = netdev_priv(dev);
+	struct END_DEVICE *ei_local = netdev_priv(dev_raether);
+
+	if (ei_local->features & FE_GE2_SUPPORT)
+		mii_ethtool_get_link_ksettings(&pseudo->mii_info, cmd);
+	return 0;
+}
+#else
 int et_virt_get_settings(struct net_device *dev, struct ethtool_cmd *cmd)
 {
 	struct PSEUDO_ADAPTER *pseudo = netdev_priv(dev);
@@ -101,6 +123,7 @@ int et_virt_get_settings(struct net_device *dev, struct ethtool_cmd *cmd)
 		mii_ethtool_gset(&pseudo->mii_info, cmd);
 	return 0;
 }
+#endif
 
 int mdio_virt_read(struct net_device *dev, int phy_id, int location)
 {

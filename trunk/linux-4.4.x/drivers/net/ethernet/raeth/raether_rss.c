@@ -1165,28 +1165,28 @@ static int rx_ring3_open(struct inode *inode, struct file *file)
 	return single_open(file, rss_ring3_read, NULL);
 }
 
-static const struct file_operations rss_ring1_fops = {
-	.owner = THIS_MODULE,
-	.open = rx_ring1_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release
+static const TW_PROC_OPS rss_ring1_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = rx_ring1_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_RELEASE = single_release
 };
 
-static const struct file_operations rss_ring2_fops = {
-	.owner = THIS_MODULE,
-	.open = rx_ring2_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release
+static const TW_PROC_OPS rss_ring2_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = rx_ring2_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_RELEASE = single_release
 };
 
-static const struct file_operations rss_ring3_fops = {
-	.owner = THIS_MODULE,
-	.open = rx_ring3_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release
+static const TW_PROC_OPS rss_ring3_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = rx_ring3_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_RELEASE = single_release
 };
 
 int rss_debug_proc_init(struct proc_dir_entry *proc_reg_dir)

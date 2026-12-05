@@ -129,6 +129,7 @@ static int ei_set_mac2_addr(struct net_device *dev, void *p)
 	return 0;
 }
 
+#ifdef TW_SW_LRO
 static int rt_get_skb_header(struct sk_buff *skb, void **iphdr, void **tcph,
 			     u64 *hdr_flags, void *priv)
 {
@@ -171,6 +172,7 @@ static void ei_sw_lro_init(struct net_device *dev)
 	ei_local->lro_mgr.get_skb_header = rt_get_skb_header;
 	lro_flush_needed = 0;
 }
+#endif /* TW_SW_LRO */
 
 static void ei_reset_statistics(struct END_DEVICE *ei_local)
 {
@@ -347,8 +349,10 @@ static int rt2880_eth_recv(struct net_device *dev,
 			} else {
 				if (likely(rx_skb->ip_summed ==
 					   CHECKSUM_UNNECESSARY)) {
+#ifdef TW_SW_LRO
 					lro_receive_skb(&ei_local->lro_mgr,
 							rx_skb, NULL);
+#endif
 				} else {
 					if (ei_local->features & FE_INT_NAPI)
 						/* napi_gro_receive(napi, rx_skb); */
@@ -398,7 +402,9 @@ static int rt2880_eth_recv(struct net_device *dev,
 	}			/* for */
 
 	if (lro_flush_needed) {
+#ifdef TW_SW_LRO
 		ei_lro_flush_all(&ei_local->lro_mgr);
+#endif
 		lro_flush_needed = 0;
 	}
 
@@ -746,8 +752,10 @@ static int __init ei_init(struct net_device *dev)
 	spin_lock_init(&ei_local->mdio_lock);
 	ether_setup(dev);
 
+#ifdef TW_SW_LRO
 	if (ei_local->features & FE_SW_LRO)
 		ei_sw_lro_init(dev);
+#endif
 
 	ei_func_register(ei_local);
 
@@ -2426,12 +2434,20 @@ static int ei_clock_disable(struct END_DEVICE *ei_local)
 }
 
 static struct ethtool_ops ra_ethtool_ops = {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4,20,0)
+	.get_link_ksettings = et_get_link_ksettings,
+#else
 	.get_settings = et_get_settings,
+#endif
 	.get_link = et_get_link,
 };
 
 static struct ethtool_ops ra_virt_ethtool_ops = {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4,20,0)
+	.get_link_ksettings = et_virt_get_link_ksettings,
+#else
 	.get_settings = et_virt_get_settings,
+#endif
 	.get_link = et_virt_get_link,
 };
 
@@ -3269,7 +3285,7 @@ static int rather_probe(struct platform_device *pdev)
 
 	/* get MAC address */
 	mac_addr = of_get_mac_address(pdev->dev.of_node);
-	if (mac_addr)
+	if (!IS_ERR_OR_NULL(mac_addr))
 		ether_addr_copy(netdev->dev_addr, mac_addr);
 
 	/* get IRQs */

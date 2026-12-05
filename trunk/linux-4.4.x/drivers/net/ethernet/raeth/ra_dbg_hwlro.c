@@ -110,28 +110,28 @@ static int rx_ring3_open(struct inode *inode, struct file *file)
 	return single_open(file, rx_ring3_read, NULL);
 }
 
-static const struct file_operations rx_ring1_fops = {
-	.owner = THIS_MODULE,
-	.open = rx_ring1_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release
+static const TW_PROC_OPS rx_ring1_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = rx_ring1_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_RELEASE = single_release
 };
 
-static const struct file_operations rx_ring2_fops = {
-	.owner = THIS_MODULE,
-	.open = rx_ring2_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release
+static const TW_PROC_OPS rx_ring2_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = rx_ring2_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_RELEASE = single_release
 };
 
-static const struct file_operations rx_ring3_fops = {
-	.owner = THIS_MODULE,
-	.open = rx_ring3_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release
+static const TW_PROC_OPS rx_ring3_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = rx_ring3_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_RELEASE = single_release
 };
 
 static int hw_lro_len_update(unsigned int agg_size)
@@ -333,13 +333,13 @@ static int hw_lro_stats_open(struct inode *inode, struct file *file)
 	return single_open(file, hw_lro_stats_read, NULL);
 }
 
-static const struct file_operations hw_lro_stats_fops = {
-	.owner = THIS_MODULE,
-	.open = hw_lro_stats_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.write = hw_lro_stats_write,
-	.release = single_release
+static const TW_PROC_OPS hw_lro_stats_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = hw_lro_stats_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_WRITE = hw_lro_stats_write,
+	TW_PROC_RELEASE = single_release
 };
 
 int hwlro_agg_cnt_ctrl(int par1, int par2)
@@ -570,13 +570,13 @@ static int hw_lro_auto_tlb_open(struct inode *inode, struct file *file)
 	return single_open(file, hw_lro_auto_tlb_read, NULL);
 }
 
-static const struct file_operations hw_lro_auto_tlb_fops = {
-	.owner = THIS_MODULE,
-	.open = hw_lro_auto_tlb_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.write = hw_lro_auto_tlb_write,
-	.release = single_release
+static const TW_PROC_OPS hw_lro_auto_tlb_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = hw_lro_auto_tlb_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_WRITE = hw_lro_auto_tlb_write,
+	TW_PROC_RELEASE = single_release
 };
 
 int hwlro_debug_proc_init(struct proc_dir_entry *proc_reg_dir)

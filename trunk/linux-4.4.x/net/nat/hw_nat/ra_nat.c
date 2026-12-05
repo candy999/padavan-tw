@@ -43,6 +43,7 @@
 #include <net/rtnetlink.h>
 #include <net/netevent.h>
 #include <linux/platform_device.h>
+#include <linux/tw_kcompat.h>
 #include "ra_nat.h"
 #include "foe_fdb.h"
 #include "frame_engine.h"
@@ -70,7 +71,7 @@ module_param(hnat_qos_wlan, int, S_IRUGO|S_IWUSR);
 MODULE_PARM_DESC(hnat_qos_wlan, "QDMA QoS scheduling for WAN<->WLAN flows (0=off, 1=on)");
 
 struct timer_list hwnat_clear_entry_timer;
-static void hwnat_clear_entry(unsigned long data)
+static void hwnat_clear_entry(TW_TIMER_ARG)
 {
 	//printk("HW_NAT work normally\n");
 	reg_modify_bits(PPE_FOE_CFG, FWD_CPU_BUILD_ENTRY, 4, 2);
@@ -946,8 +947,13 @@ defined(CONFIG_MT7610_AP_MESH)
 #endif
 	skb->vlan_proto = htons(ETH_P_8021Q);
 #ifdef CONFIG_RAETH_HW_VLAN_TX
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,0,0)
+	/* padavan-tw：5.0 起「有 VLAN 標記」改成 skb 的旗標，不再是 vlan_tci 的位元；照舊把介面編號 OR 進去 */
+	__vlan_hwaccel_put_tag(skb, skb->vlan_proto, skb->vlan_tci | vir_if_idx);
+#else
 	skb->vlan_tci |= VLAN_TAG_PRESENT;
 	skb->vlan_tci |= vir_if_idx;
+#endif
 #else
 	skb = __vlan_put_tag(skb, skb->vlan_proto, vir_if_idx);
 #endif
@@ -4526,8 +4532,7 @@ static int32_t ppe_init_mod(void)
 	hnat_pptp_l2tpinit();
 #endif
 	register_netevent_notifier(&Hnat_netevent_nb);
-	init_timer(&hwnat_clear_entry_timer);
-	hwnat_clear_entry_timer.function = hwnat_clear_entry;
+	tw_timer_init(&hwnat_clear_entry_timer, hwnat_clear_entry);
 
 #if defined (CONFIG_HW_NAT_IPI)
 	HnatIPIInit();

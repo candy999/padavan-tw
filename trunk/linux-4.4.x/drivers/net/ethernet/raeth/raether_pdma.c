@@ -333,7 +333,7 @@ static int fe_fill_tx_tso_frag(struct net_device *netdev,
 	struct PSEUDO_ADAPTER *p_ad;
 	unsigned int size;
 	unsigned int frag_txd_num;
-	struct skb_frag_struct *frag;
+	skb_frag_t *frag;
 	unsigned int nr_frags;
 	unsigned int frag_offset, frag_size;
 	struct PDMA_txdesc *tx_ring;
@@ -344,8 +344,8 @@ static int fe_fill_tx_tso_frag(struct net_device *netdev,
 
 	for (i = 0; i < nr_frags; i++) {
 		frag = &skb_shinfo(skb)->frags[i];
-		frag_offset = frag->page_offset;
-		frag_size = frag->size;
+		frag_offset = skb_frag_off(frag);
+		frag_size = skb_frag_size(frag);
 		frag_txd_num = pdma_cal_frag_txd_num(frag_size);
 
 		while (frag_txd_num > 0) {
@@ -373,7 +373,7 @@ static int fe_fill_tx_tso_frag(struct net_device *netdev,
 
 				tx_ring->txd_info1.SDP0 =
 				    dma_map_page(netdev->dev.parent,
-						 frag->page.p, frag_offset,
+						 skb_frag_page(frag), frag_offset,
 						 size, DMA_TO_DEVICE);
 				if (unlikely
 				    (dma_mapping_error
@@ -397,7 +397,7 @@ static int fe_fill_tx_tso_frag(struct net_device *netdev,
 			} else {
 				tx_ring->txd_info3.SDP1 =
 				    dma_map_page(netdev->dev.parent,
-						 frag->page.p, frag_offset,
+						 skb_frag_page(frag), frag_offset,
 						 size, DMA_TO_DEVICE);
 				if (unlikely
 				    (dma_mapping_error
@@ -430,8 +430,8 @@ err_dma:
 	unmap_idx = i;
 	for (i = 0; i < unmap_idx; i++) {
 		frag = &skb_shinfo(skb)->frags[i];
-		frag_offset = frag->page_offset;
-		frag_size = frag->size;
+		frag_offset = skb_frag_off(frag);
+		frag_size = skb_frag_size(frag);
 		frag_txd_num = pdma_cal_frag_txd_num(frag_size);
 
 		while (frag_txd_num > 0) {
@@ -655,7 +655,7 @@ int ei_pdma_start_xmit(struct sk_buff *skb, struct net_device *dev, int gmac_no)
 	unsigned int tx_cpu_owner_idx_next, tx_cpu_owner_idx_next2;
 	unsigned int num_of_txd, num_of_frag;
 	unsigned int nr_frags = skb_shinfo(skb)->nr_frags, i;
-	struct skb_frag_struct *frag;
+	skb_frag_t *frag;
 	struct PSEUDO_ADAPTER *p_ad;
 	unsigned int tx_cpu_cal_idx;
 
@@ -671,7 +671,7 @@ int ei_pdma_start_xmit(struct sk_buff *skb, struct net_device *dev, int gmac_no)
 	}
 #endif
 
-	dev->trans_start = jiffies;	/* save the timestamp */
+	netif_trans_update(dev);	/* save the timestamp */
 	spin_lock(&ei_local->page_lock);
 	dma_sync_single_for_device(dev->dev.parent, virt_to_phys(skb->data),
 				   skb->len, DMA_TO_DEVICE);
@@ -687,7 +687,7 @@ int ei_pdma_start_xmit(struct sk_buff *skb, struct net_device *dev, int gmac_no)
 		if (nr_frags != 0) {
 			for (i = 0; i < nr_frags; i++) {
 				frag = &skb_shinfo(skb)->frags[i];
-				num_of_txd += pdma_cal_frag_txd_num(frag->size);
+				num_of_txd += pdma_cal_frag_txd_num(skb_frag_size(frag));
 			}
 		}
 		num_of_frag = num_of_txd;

@@ -279,13 +279,13 @@ static int ioc_pmu_open(struct inode *inode, struct file *file)
 	return single_open(file, ioc_pmu_read, NULL);
 }
 
-static const struct file_operations ioc_pmu_fops = {
-	.owner = THIS_MODULE,
-	.open = ioc_pmu_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.write = ioc_pmu_write,
-	.release = single_release
+static const TW_PROC_OPS ioc_pmu_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = ioc_pmu_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_WRITE = ioc_pmu_write,
+	TW_PROC_RELEASE = single_release
 };
 
 void hwioc_debug_proc_init(struct proc_dir_entry *proc_reg_dir)

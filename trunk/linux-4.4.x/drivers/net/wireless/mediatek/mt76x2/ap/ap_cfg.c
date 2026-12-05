@@ -1772,7 +1772,7 @@ INT RTMPAPPrivIoctlSet(
 }
 
 #ifdef CONFIG_RA_HW_NAT_WIFI_NEW_ARCH
-INT set_hnat_register(RTMP_ADAPTER *pAd, PSTRING *arg)
+INT set_hnat_register(RTMP_ADAPTER *pAd, PSTRING arg)
 {
 	UINT32 reg_en;
 	INT idx;

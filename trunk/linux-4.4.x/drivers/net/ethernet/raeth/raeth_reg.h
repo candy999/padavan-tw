@@ -21,7 +21,9 @@
 #include <linux/ip.h>
 #include <linux/ipv6.h>
 #include <linux/workqueue.h>
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4,6,0)
 #include <linux/inet_lro.h>
+#endif
 #include <linux/netdevice.h>
 #include <linux/if_vlan.h>
 
