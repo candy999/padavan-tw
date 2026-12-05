@@ -45,8 +45,11 @@ def new_content(lines):
         elif ln.startswith('\\') and out and out[-1].endswith('\n'): out[-1] = out[-1][:-1]
     return ''.join(out)
 
-def cmd_apply(patch, K, O):
+def cmd_apply(patch, K, O, mode='full'):
+    # mode=drivers：只放 padavan 新增的檔案（原廠驅動與它們的標頭），不改核心原有的檔案
     files = split_patch(patch)
+    if mode == 'drivers':
+        files = [f for f in files if is_new(f['lines']) or not any(l.startswith('@@') for l in f['lines'])]
     os.makedirs(os.path.join(O, 'rej'), exist_ok=True)
     res, created = [], []
     for f in files:
@@ -218,5 +221,5 @@ def cmd_summary(out):
 
 if __name__ == '__main__':
     a = sys.argv[1:]
-    {'apply': lambda: cmd_apply(*a[1:4]), 'force': lambda: cmd_force(*a[1:4]),
+    {'apply': lambda: cmd_apply(*a[1:5]), 'force': lambda: cmd_force(*a[1:4]),
      'result': lambda: cmd_result(a[1], a[2], a[3], a[4] if len(a) > 4 else ''), 'summary': lambda: cmd_summary(a[1])}[a[0]]()

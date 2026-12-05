@@ -56,6 +56,9 @@ jobs:
           g=$(find "$RUNNER_TEMP/tc" -name 'mipsel-linux-musl-gcc' | head -1)
           dirname "$g" >> "$GITHUB_PATH"
       - name: 試編 ${{ matrix.version }}
+        env:
+          # drivers：只放 padavan 新增的檔案（原廠驅動），不套核心改動；full：整包 padavan 改動都套
+          PROBE_MODE: drivers
         run: bash tools/kernel-probe/probe.sh "${{ matrix.version }}"
       - uses: actions/upload-artifact@v4
         if: always()

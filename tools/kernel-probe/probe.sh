@@ -15,8 +15,19 @@ K=$W/linux-$V; cd "$K"
 # vanilla 本身定義的 Kconfig 符號（之後判斷哪些是 padavan 才有的）
 grep -rhoE '^[[:space:]]*(menu)?config[[:space:]]+[A-Za-z0-9_]+' --include='Kconfig*' . | awk '{print $NF}' | sort -u > "$O/vanilla-syms.txt"
 
-echo "== 套 padavan 的核心改動"
-python3 "$P" apply "$R/out/prep/core.patch" "$K" "$O"
+# 官方核心本身對 MT7621 的支援（有就記下來）
+for f in arch/mips/ralink/mt7621.c arch/mips/boot/dts/ralink/mt7621.dtsi drivers/staging/mt7621-dts drivers/staging/mt7621-pci \
+	drivers/pci/controller/pcie-mt7621.c drivers/staging/mt7621-eth drivers/net/ethernet/mediatek/mtk_eth_soc.c drivers/net/dsa/mt7530.c \
+	drivers/staging/mt7621-pinctrl drivers/pinctrl/ralink/pinctrl-mt7621.c drivers/gpio/gpio-mt7621.c drivers/spi/spi-mt7621.c \
+	drivers/clk/ralink/clk-mt7621.c drivers/phy/ralink/phy-mt7621-pci.c drivers/staging/mt7621-pci-phy drivers/net/wireless/mediatek/mt76/mt7603 \
+	drivers/net/wireless/mediatek/mt76/mt76x2 drivers/net/ethernet/mediatek/mtk_ppe.c; do
+	[ -e "$f" ] && echo "$f"
+done > "$O/platform.txt"
+grep -q 'SOC_MT7621' arch/mips/ralink/Kconfig 2>/dev/null && echo "Kconfig:SOC_MT7621" >> "$O/platform.txt"
+
+MODE=${PROBE_MODE:-full}; echo "$MODE" > "$O/mode.txt"
+echo "== 套 padavan 的核心改動（$MODE）"
+python3 "$P" apply "$R/out/prep/core.patch" "$K" "$O" "$MODE"
 
 echo "== 設定（Newifi3 的 kernel-4.4.x.config → olddefconfig）"
 # 原廠無線驅動靠 wireless extensions；新核心沒有驅動 select 就會關掉，這裡固定打開，免得錯誤被設定蓋過
