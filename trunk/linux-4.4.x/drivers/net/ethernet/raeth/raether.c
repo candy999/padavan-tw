@@ -13,6 +13,9 @@
  * GNU General Public License for more details.
  */
 #include "raether.h"
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+#include <linux/dma-map-ops.h>	/* padavan-tw：arch_setup_dma_ops 5.10 起宣告在這裡 */
+#endif
 #include "ra_mac.h"
 #include "ra_ioctl.h"
 #include "ra_switch.h"

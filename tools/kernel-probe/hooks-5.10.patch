@@ -1,6 +1,6 @@
 diff -ruN v5.10.276/net/core/skbuff.c b/net/core/skbuff.c
 --- a/net/core/skbuff.c	2026-12-06 01:54:19.569733800 +0800
-+++ b/net/core/skbuff.c	2026-12-06 01:55:36.647723200 +0800
++++ b/net/core/skbuff.c	2026-12-06 02:06:52.002592700 +0800
 @@ -81,6 +81,28 @@
  #include "datagram.h"
  #include "sock_destructor.h"
@@ -93,7 +93,7 @@ diff -ruN v5.10.276/net/core/skbuff.c b/net/core/skbuff.c
  	 * is not we can just drop the old head and let the existing refcount
 diff -ruN v5.10.276/net/ipv4/ip_output.c b/net/ipv4/ip_output.c
 --- a/net/ipv4/ip_output.c	2026-12-06 01:54:20.314175100 +0800
-+++ b/net/ipv4/ip_output.c	2026-12-06 01:55:36.647723200 +0800
++++ b/net/ipv4/ip_output.c	2026-12-06 02:06:52.002592700 +0800
 @@ -83,6 +83,8 @@
  #include <linux/netlink.h>
  #include <linux/tcp.h>
@@ -116,7 +116,7 @@ diff -ruN v5.10.276/net/ipv4/ip_output.c b/net/ipv4/ip_output.c
  	return res;
 diff -ruN v5.10.276/net/ipv4/tcp_input.c b/net/ipv4/tcp_input.c
 --- a/net/ipv4/tcp_input.c	2026-12-06 01:54:21.755307500 +0800
-+++ b/net/ipv4/tcp_input.c	2026-12-06 01:55:36.649255100 +0800
++++ b/net/ipv4/tcp_input.c	2026-12-06 02:06:52.004152100 +0800
 @@ -80,6 +80,7 @@
  #include <linux/jump_label_ratelimit.h>
  #include <net/busy_poll.h>
@@ -136,7 +136,7 @@ diff -ruN v5.10.276/net/ipv4/tcp_input.c b/net/ipv4/tcp_input.c
  
 diff -ruN v5.10.276/net/ipv4/udp.c b/net/ipv4/udp.c
 --- a/net/ipv4/udp.c	2026-12-06 01:54:21.012344900 +0800
-+++ b/net/ipv4/udp.c	2026-12-06 01:55:36.647723200 +0800
++++ b/net/ipv4/udp.c	2026-12-06 02:06:52.002592700 +0800
 @@ -110,6 +110,8 @@
  #include <trace/events/skb.h>
  #include <net/busy_poll.h>
@@ -157,7 +157,7 @@ diff -ruN v5.10.276/net/ipv4/udp.c b/net/ipv4/udp.c
  
 diff -ruN v5.10.276/net/netfilter/nf_conntrack_proto.c b/net/netfilter/nf_conntrack_proto.c
 --- a/net/netfilter/nf_conntrack_proto.c	2026-12-06 01:54:22.350868200 +0800
-+++ b/net/netfilter/nf_conntrack_proto.c	2026-12-06 01:55:36.649255100 +0800
++++ b/net/netfilter/nf_conntrack_proto.c	2026-12-06 02:06:52.004152100 +0800
 @@ -42,6 +42,8 @@
  #include <net/ipv6.h>
  #include <net/inet_frag.h>
@@ -179,7 +179,7 @@ diff -ruN v5.10.276/net/netfilter/nf_conntrack_proto.c b/net/netfilter/nf_conntr
  		if (helper) {
 diff -ruN v5.10.276/net/netfilter/nf_conntrack_proto_tcp.c b/net/netfilter/nf_conntrack_proto_tcp.c
 --- a/net/netfilter/nf_conntrack_proto_tcp.c	2026-12-06 01:54:23.135831500 +0800
-+++ b/net/netfilter/nf_conntrack_proto_tcp.c	2026-12-06 01:55:36.649255100 +0800
++++ b/net/netfilter/nf_conntrack_proto_tcp.c	2026-12-06 02:06:52.005664800 +0800
 @@ -615,6 +615,7 @@
  		 before(sack, receiver->td_end + 1),
  		 after(sack, receiver->td_end - MAXACKWINDOW(sender) - 1));
@@ -188,12 +188,13 @@ diff -ruN v5.10.276/net/netfilter/nf_conntrack_proto_tcp.c b/net/netfilter/nf_co
  	if (before(seq, sender->td_maxend + 1) &&
  	    in_recv_win &&
  	    before(sack, receiver->td_end + 1) &&
-@@ -694,6 +695,10 @@
+@@ -694,6 +695,11 @@
  			: "SEQ is over the upper bound (over the window of the receiver)");
  		}
  	}
 +#else
 +	/* padavan-tw：硬體 NAT 綁定後封包不經過 CPU，conntrack 看不到序號，視窗檢查一律放行（同 4.4） */
++	(void)tn;
 +	res = true;
 +#endif
  
@@ -201,7 +202,7 @@ diff -ruN v5.10.276/net/netfilter/nf_conntrack_proto_tcp.c b/net/netfilter/nf_co
  		 "receiver end=%u maxend=%u maxwin=%u\n",
 diff -ruN v5.10.276/net/xfrm/xfrm_output.c b/net/xfrm/xfrm_output.c
 --- a/net/xfrm/xfrm_output.c	2026-12-06 01:54:23.780435100 +0800
-+++ b/net/xfrm/xfrm_output.c	2026-12-06 01:55:36.649255100 +0800
++++ b/net/xfrm/xfrm_output.c	2026-12-06 02:06:52.005664800 +0800
 @@ -24,6 +24,8 @@
  
  #include "xfrm_inout.h"
