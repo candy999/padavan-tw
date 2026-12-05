@@ -796,4 +796,5 @@ trim 把 CDN 冷資料移出記憶體（1.7 MB），RSS 只降 1 MB；評測後�
 - 積極劫持：「服務」卡片的「DNS 接管方式」，下面的狀態面板顯示 IPv4／IPv6 會怎麼做、ULA 位址（`KURO_NET`）、跟 DHCP 頁「全部 DNS 轉向路由器」的關係。後端見 HANDOFF-LOCAL 的「黑潮 DNS 積極劫持」
 - 3.6.2：只改 Windows 的監聽與錯誤訊息，padavan 的行為不變；狀態卡「新設定無法套用」本來就顯示 `reload.error`，3.6.2 起會帶出綁不上的位址與原因
 - 預覽：`ui-preview-kuro361`（`--kuroshio-data` 指到 3.6.1 的 `data/`），`mock/kuroshio/api_ddns.json` 換成 3.6.1 的格式（`provider`、`throttled`、`skipped`）
-- 還沒做／要注意：積極劫持的 D3 實機測試（v4／v6 劫持、ULA 被拿掉後補回、黑潮停掉時照樣有答案、關掉後還原）；三家新業者的實際申請沒有測（要真的帳號）
+- D3 實機（2026-12-05，v2026.12.05）：積極劫持的 IPv4、IPv6 都驗證過（見 HANDOFF-LOCAL）；關掉後 ULA 改成留到重新開機
+- 還沒做／要注意：三家新業者的實際申請沒有測（要真的帳號）

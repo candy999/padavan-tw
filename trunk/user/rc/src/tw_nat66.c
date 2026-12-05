@@ -143,8 +143,8 @@ nat66_disable(const char *why)
 	doSystem("ip6tables -t nat -S POSTROUTING 2>/dev/null | grep -F -- '-s %s/64 ' | grep MASQUERADE"
 		 " | sed 's/^-A /-D /' | while read r; do ip6tables -t nat $r; done", nat66_ula);
 #if defined (APP_KUROSHIO)
-	/* 黑潮積極劫持也用這個位址（IPv6 DNS 導向它）：留著 */
-	if (!is_kuroshio_hijack6())
+	/* 黑潮積極劫持用過這個位址（裝置記住的 IPv6 DNS 是它）：留到重新開機，見 tw_kuro_ula_check() */
+	if (nvram_match("kuroshio_ula", ""))
 #endif
 	doSystem("ip -6 addr del %s1/64 dev %s 2>/dev/null", nat66_ula, IFNAME_BR);
 	nvram_set_temp("ip6_nat66_state", "");
@@ -157,9 +157,12 @@ nat66_disable(const char *why)
  * 黑潮 DNS 積極劫持的 IPv6 部分（照黑潮 OpenWrt：IPv6 導向 ULA，沒有 ULA 就建立）：
  * 路由器在 br0 上的 ULA "fdXX:XXXX:XXXX::1/64"（tw_lan_ula），dnsmasq（constructor:br0）會一併用 RA 廣播這段前綴，
  * 裝置一定連得到；防火牆把 IPv6 的 53 埠 DNAT 到它，RA／DHCPv6 也發它當 DNS（services_ex.c、firewall_ex.c）。
- * 位址可能被 IPv6 重啟（flush scope global）拿掉：watchdog 每輪（約 10 秒）經 tw_nat66_check() 補回
+ * 位址可能被 IPv6 重啟（flush scope global）拿掉：watchdog 每輪（約 10 秒）經 tw_nat66_check() 補回。
+ * 關掉積極劫持時位址留到重新開機（同 OpenWrt 的 ULA 一直都在）：裝置經 DHCPv6／RA 記住的 DNS 就是這個位址，
+ * 要等它們下次更新才換掉（Windows 的 DHCPv6 資訊最久一天），拿掉的話這段期間它們的 IPv6 DNS 查不到。
+ * 留著時 dnsmasq 照常在這個位址回答（不劫持）。暫存 nvram kuroshio_ula＝這次開機加過的位址
+ * （呼叫的有 watchdog 與 rc 的防火牆、DHCP 程序，狀態不能放在程序自己的變數）
  */
-static int kuro_ula_added = 0;
 
 int
 is_kuroshio_hijack6(void)
@@ -209,23 +212,15 @@ tw_kuro_ula_check(void)
 {
 	char ula[48];
 
+	if (!is_kuroshio_hijack6())
+		return;
 	kuroshio_ula6(ula, sizeof(ula));
-	if (is_kuroshio_hijack6()) {
-		if (!br_has_addr6(ula)) {
-			doSystem("ip -6 addr add %s/64 dev %s 2>/dev/null", ula, IFNAME_BR);
-			if (!kuro_ula_added)
-				logmessage("黑潮DNS", "積極劫持：區網加上 IPv6 ULA %s（IPv6 的 DNS 導向這個位址）", ula);
-			kuro_ula_added = 1;
-		}
-		if (!nvram_match("kuroshio_ula", ula))
-			nvram_set_temp("kuroshio_ula", ula);
-	} else if (kuro_ula_added) {
-		/* 關掉積極劫持：自己加的位址拿掉（NAT66 正在用同一段時留著） */
-		if (!nat66_on)
-			doSystem("ip -6 addr del %s/64 dev %s 2>/dev/null", ula, IFNAME_BR);
-		kuro_ula_added = 0;
-		nvram_set_temp("kuroshio_ula", "");
+	if (!br_has_addr6(ula)) {
+		doSystem("ip -6 addr add %s/64 dev %s 2>/dev/null", ula, IFNAME_BR);
+		logmessage("黑潮DNS", "積極劫持：區網加上 IPv6 ULA %s（IPv6 的 DNS 導向這個位址）", ula);
 	}
+	if (!nvram_match("kuroshio_ula", ula))
+		nvram_set_temp("kuroshio_ula", ula);
 }
 #endif
 

@@ -170,7 +170,7 @@ CR660x 的設定檔理論上也適用 CR6606、CR6609。
 - **網域與憑證**（設定頁「網域與憑證」）：DNS 業者可選 Cloudflare、DuckDNS、Dynu、deSEC，頁面附申請步驟；網域跟業者對不上時（例如 DuckDNS 只能用 `*.duckdns.org`）存檔前就擋下。憑證到期前三分之一自動續期，網域改了會重新申請
 - **接管方式**（設定頁「服務」）：預設「dnsmasq 上游」只回答問路由器的查詢。改成「積極劫持」後：
   - IPv4：DHCP 發路由器當 DNS，裝置自己指定的 DNS（例如 8.8.8.8）在防火牆轉回路由器
-  - IPv6：路由器的區網多一個固定的 ULA 位址（`fd` 開頭，由 MAC 算出），RA 與 DHCPv6 發它當 DNS，裝置自己指定的 IPv6 DNS 也轉到它。用 ULA 是因為業者發的前綴會變，ULA 不會
+  - IPv6：路由器的區網多一個固定的 ULA 位址（`fd` 開頭，由 MAC 算出），RA 與 DHCPv6 發它當 DNS，裝置自己指定的 IPv6 DNS 也轉到它。用 ULA 是因為業者發的前綴會變，ULA 不會。改回「dnsmasq 上游」後位址留到重新開機：裝置記住的 IPv6 DNS（Windows 最久記一天）照樣查得到
   - 查詢一律經 dnsmasq 再到黑潮，黑潮停掉時照樣改用業者 DNS，不會斷網
   - 加密 DNS（DoH、DoT、Private Relay）攔不到；這跟 OpenWrt 版一樣
 - **負載保護**（韌體這邊做的）：

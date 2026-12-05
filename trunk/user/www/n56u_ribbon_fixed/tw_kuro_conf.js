@@ -201,7 +201,7 @@
 				{ k: 'main.dnr', t: 'flag', l: '用 DHCP 通知加密 DNS（DNR）', def: '1', d: 'RFC 9463：在 DHCP 裡告訴區網裝置這台路由器有加密 DNS，裝置不用先查詢就能改用加密連線。要有綁定網域、涵蓋網域的有效憑證才會發布；條件不符就不發。' },
 				{ k: '_dnr', t: 'html', l: 'DNR 目前狀態', html: function () { return '<div id="kr-dnr">' + dnrPanel() + '</div>'; } },
 				{ k: 'nv:kuroshio_takeover', t: 'select', l: 'DNS 接管方式', def: '', opts: [['', 'dnsmasq 上游（建議）'], ['hijack', '積極劫持（IPv4＋IPv6）']],
-					d: 'dnsmasq 上游：裝置照 DHCP 拿到的路由器問 DNS，自己設定別的 DNS（例如 8.8.8.8）的裝置不經過黑潮。<br>積極劫持：區網裝置送往<b>任何</b> DNS 的 53 埠查詢都轉回路由器（IPv4 → 區網 IP，IPv6 → 路由器的 ULA 位址 fd…::1，沒有就自動建立），DHCP 與 IPv6 RA 也只發路由器當 DNS（DHCP 頁自訂的 DNS 這時不發）。DoH／DoT 這類加密 DNS 擋不到。黑潮沒有回應時照樣暫時改用業者 DNS，不會斷網。' },
+					d: 'dnsmasq 上游：裝置照 DHCP 拿到的路由器問 DNS，自己設定別的 DNS（例如 8.8.8.8）的裝置不經過黑潮。<br>積極劫持：區網裝置送往<b>任何</b> DNS 的 53 埠查詢都轉回路由器（IPv4 → 區網 IP，IPv6 → 路由器的 ULA 位址 fd…::1，沒有就自動建立），DHCP 與 IPv6 RA 也只發路由器當 DNS（DHCP 頁自訂的 DNS 這時不發）。改回 dnsmasq 上游後，ULA 位址留到重新開機（裝置記住的 IPv6 DNS 照樣查得到）。DoH／DoT 這類加密 DNS 擋不到。黑潮沒有回應時照樣暫時改用業者 DNS，不會斷網。' },
 				{ k: '_hijack', t: 'html', l: '積極劫持目前狀態', dep: { 'nv:kuroshio_takeover': 'hijack' }, html: function () { return '<div id="kr-hijack">' + hijackPanel() + '</div>'; } },
 				{ k: 'nv:kuroshio_log', t: 'select', l: '日誌等級', def: 'warn', opts: [['warn', '只記警告與錯誤（建議）'], ['info', '一般'], ['debug', '除錯（很多）']] },
 				/* 3.5.0 起查詢紀錄只在記憶體（不寫系統日誌、不進備份），在「日誌」頁看 */
