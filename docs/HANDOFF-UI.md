@@ -532,6 +532,10 @@ scp -r trunk/user/www/n56u_ribbon_fixed/state.js admin@192.168.2.1:/www/
 | `kuroshio_wan` | `dot.open_wan`、`doh.open_wan` | 開放外網（同時決定韌體防火牆規則） |
 | `kuroshio_access` | `access.mode` | |
 | `kuroshio_log` | （環境變數 `KUROSHIO_LOG`） | |
+| `kuroshio_dns_provider` | `ddns.provider` | DNS 業者：空白＝cloudflare、`duckdns`、`dynu`、`desec`（3.6.0 起） |
+| `kuroshio_acme_provider` | `tls.acme_provider` | 憑證驗證用的業者；空白＝跟 DDNS 同一家（專業模式才顯示） |
+| `kuroshio_duckdns_token`、`kuroshio_dynu_id`、`kuroshio_dynu_secret`、`kuroshio_desec_token` | `dns_account.duckdns_token`、`dynu_client_id`、`dynu_secret`、`desec_token` | 跟 Cloudflare Token 一樣只在記憶體的 UCI 複本；頁面只拿到「有沒有設」（`KURO_SET`），Dynu Client ID 不是密鑰、照常顯示 |
+| `kuroshio_takeover` | （韌體的防火牆與 DHCP） | 接管方式：空白＝dnsmasq 上游、`hijack`＝積極劫持。改了重啟黑潮、DHCP、防火牆 |
 
 規則：
 - **上表的設定用 nvram 改**（表單群組 `KuroshioConf;`），改 UCI 檔裡的同名選項沒有用（會被 nvram 蓋掉）
@@ -780,3 +784,16 @@ trim 把 CDN 冷資料移出記憶體（1.7 MB），RSS 只降 1 MB；評測後�
   - httpd 改了 `web_ex.c`（上面那一行），要編譯才驗證得到
   - 隨機詳細頁路徑存在黑潮的快照目錄：記憶體模式重新開機後是不是沿用（每日備份有沒有帶到）沒有確認；路由器上公開頁預設關閉，影響不大
   - 同類問題、這次沒動：`tw_kuroshio.asp` 用 `<xmp>` 放自訂規則與 UCI 原文，內容裡有 `</xmp>` 會提早結束（自訂規則可能來自還原的完整備份）。要改 httpd 的輸出（`nvram_dump`）或改成 JSON 字串，另外處理
+
+### 13.20 黑潮 DNS 3.6.0～3.6.2：DNS 業者與積極劫持（2026-12-05，cef3830、f9d11b7，CI 編譯通過）
+- DNS 業者（照 PORTING.md 的 Padavan 一節）
+  - 「網域與憑證」卡片：DNS 業者下拉、「怎麼申請」說明、依業者顯示的 Token 欄位（`dep` 可以是函式）、專業模式的「憑證驗證用的業者」。Cloudflare 才有 proxied、zone；DuckDNS 沒有 TTL
+  - 網域提醒用黑潮的 `ui-core.js`（`/kuroshio-shared/ui-core.js` 的 `dnsNameHints`）；`block` 等級的提醒在 `pageHooks.beforeSave()` 擋下存檔。頁面設 `needCore: true` 等 ui-core 載入才畫
+  - 韌體 DDNS（`ddns_enable_x`）也更新同一個網域時，卡片提醒會互相蓋掉（`KURO_FW_DDNS`）
+  - deSEC：dedyn.io 2026-09-21 起暫停新註冊（`desecPausedNote`），註冊流程沒有做
+  - `kuroshio.sh` 的憑證：依業者帶 acme.sh 的環境變數（`CF_Token`、`DuckDNS_Token`、`Dynu_ClientId`／`Dynu_Secret`、`DEDYN_TOKEN`，後三個 `--dnssleep 60`）；續期看 `kuroshio cert-info`：剩餘天數小於有效期的三分之一（看不到有效期時 30 天）才續，網域不在 SAN 裡或驗證方式換了就重新申請
+  - `Advanced_kuroshio.asp`（舊頁）只顯示業者、連到新頁設定
+- 積極劫持：「服務」卡片的「DNS 接管方式」，下面的狀態面板顯示 IPv4／IPv6 會怎麼做、ULA 位址（`KURO_NET`）、跟 DHCP 頁「全部 DNS 轉向路由器」的關係。後端見 HANDOFF-LOCAL 的「黑潮 DNS 積極劫持」
+- 3.6.2：只改 Windows 的監聽與錯誤訊息，padavan 的行為不變；狀態卡「新設定無法套用」本來就顯示 `reload.error`，3.6.2 起會帶出綁不上的位址與原因
+- 預覽：`ui-preview-kuro361`（`--kuroshio-data` 指到 3.6.1 的 `data/`），`mock/kuroshio/api_ddns.json` 換成 3.6.1 的格式（`provider`、`throttled`、`skipped`）
+- 還沒做／要注意：積極劫持的 D3 實機測試（v4／v6 劫持、ULA 被拿掉後補回、黑潮停掉時照樣有答案、關掉後還原）；三家新業者的實際申請沒有測（要真的帳號）

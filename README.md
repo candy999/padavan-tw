@@ -127,11 +127,12 @@ CR660x 的設定檔理論上也適用 CR6606、CR6609。
 - 無線：閉源驅動、Beamforming（TxBF，原廠有校正資料的機型才有）、802.11k/v/r（預設開，實際支援程度依機型，見下方說明）、AP 中繼自動重連
 - 漫遊：**AP 互助漫遊**（`tw-roamd`）：家裡多台 padavan-tw 自動互相找到、交換頻段與裝置資訊；「建議」模式用 11k 請手機量附近的 AP，明顯比較好時用 11v 建議它換過去，暫時掉到 2.4G 的手機回來後建議回 5G；**永遠不踢人**（預設觀察模式，在 Wi-Fi 頁切換）
 - **IoT 網路**：訪客網路那一格改成 `<家用名稱>_IoT`，不宣告 11k/v/r，給舊的智慧家電、出單機連；可選 2.4G／5G、同名、能不能連區網
-- DNS：**[黑潮 DNS](https://github.com/candy999/kuroshio-dns)**（預設開啟，目前 3.5.3；見下方「黑潮 DNS」）
+- DNS：**[黑潮 DNS](https://github.com/candy999/kuroshio-dns)**（預設開啟，目前 3.6.2；見下方「黑潮 DNS」）
   - 找出台灣 CDN 節點、每天挑最快且沒汙染的上游、過濾廣告與詐騙網站
   - 串接模式預設開：前面還有一台跑黑潮的路由器時，共用它的評測結果與 CDN 節點
-  - 選用：DoT／DoH／DoQ 加密 DNS、Cloudflare DDNS、Let's Encrypt 憑證
+  - 選用：DoT／DoH／DoQ 加密 DNS、DDNS 與 Let's Encrypt 憑證（Cloudflare、DuckDNS、Dynu、deSEC）
   - 沒有回應時自動改用業者 DNS，恢復後自動切回
+  - 選用「積極劫持」：區網裝置自己指定的 DNS（IPv4 與 IPv6）也轉回路由器過濾
 - VPN：WireGuard（核心內建；後台顯示哪些裝置正在連線、最後連線時間與流量）、OpenVPN、L2TP／PPTP 伺服器
 - IPTV：**中華電信 MOD 自動設定**（自動偵測機上盒接的 LAN 孔並設成 MOD 專用孔，記住機上盒，之後路由器重開、換孔都會自動跟著；網際網路頁的「MOD／IPTV 接法」卡片可手動選孔、設 VLAN 與群播）、msd_lite、xUPnPd、IGMP proxy（預設開；修正 igmpproxy 0.3 群組過期時當機）
 - 管理：OpenSSH（含 SFTP）、ttyd 網頁終端機
@@ -166,6 +167,12 @@ CR660x 的設定檔理論上也適用 CR6606、CR6609。
   - 儀表板：直接使用黑潮附的儀表板（查詢量、加速成效、上游、CDN 節點池與網域資料庫）
   - 設定：基本設定、連線來源、廣告過濾、CDN 台灣節點（含 3.5.2 的「積極台灣節點」：IPv6 換不到台灣節點時先讓裝置走 IPv4 的台灣節點）、社群、進階（全部欄位與 LuCI 版一致）
   - 日誌：黑潮的系統日誌，以及只放在記憶體、最長 60 分鐘的查詢紀錄
+- **網域與憑證**（設定頁「網域與憑證」）：DNS 業者可選 Cloudflare、DuckDNS、Dynu、deSEC，頁面附申請步驟；網域跟業者對不上時（例如 DuckDNS 只能用 `*.duckdns.org`）存檔前就擋下。憑證到期前三分之一自動續期，網域改了會重新申請
+- **接管方式**（設定頁「服務」）：預設「dnsmasq 上游」只回答問路由器的查詢。改成「積極劫持」後：
+  - IPv4：DHCP 發路由器當 DNS，裝置自己指定的 DNS（例如 8.8.8.8）在防火牆轉回路由器
+  - IPv6：路由器的區網多一個固定的 ULA 位址（`fd` 開頭，由 MAC 算出），RA 與 DHCPv6 發它當 DNS，裝置自己指定的 IPv6 DNS 也轉到它。用 ULA 是因為業者發的前綴會變，ULA 不會
+  - 查詢一律經 dnsmasq 再到黑潮，黑潮停掉時照樣改用業者 DNS，不會斷網
+  - 加密 DNS（DoH、DoT、Private Relay）攔不到；這跟 OpenWrt 版一樣
 - **負載保護**（韌體這邊做的）：
   - 黑潮放在獨立的記憶體 cgroup，上限是實體記憶體的 80%（nvram `kuroshio_mem_limit` 可以調）：記憶體真的不夠時只回收或重啟黑潮，不會拖垮整台
   - 看門狗的優先權比黑潮高：整台很忙時照樣切得到業者 DNS
@@ -237,6 +244,7 @@ make CR660x
 - [x] v2026.12.01.5：2.4G 40 MHz 不選靠近頻段邊緣的頻道（只用 3＋7、4＋8、5＋9）
 - [x] v2026.12.01.6：黑潮 DNS 3.5.3（安全修正：外來文字當純文字、串接金鑰換了要確認、公開詳細頁隨機網址、匯入分成分享與還原兩個入口）
 - [x] v2026.12.02：修 5G 驅動收到沒附 beacon 內容的 Beacon Report 會核心當機（D3 長測實際遇到），Beacon Report 格式不對時不讀出界；每日選頻掃描 5G 時掉到 2.4G 的裝置掃完請回 5G
+- [x] v2026.12.05：黑潮 DNS 3.6.2；DDNS 與憑證支援 DuckDNS、Dynu、deSEC；黑潮「積極劫持」接管方式（IPv4＋IPv6，IPv6 用 ULA）
 - [ ] 小米 CR6608 實機測試
 - [x] 社群機型相容度預測（[docs/COMPAT.md](docs/COMPAT.md)、`tools/compat/predict.py`）
 - [ ] AP 互助漫遊：AP 在區網互相交換資訊，用 11k Beacon Report 比較、11v 只建議不踢；暫時掉到 2.4G 的手機建議回 5G（設計見 [docs/ROAM-COOP.md](docs/ROAM-COOP.md)）。程式已完成；D3＋手機實機（2026-11-21～22）兩個頻段都問得到 Beacon Report、手機會回 11v 建議，**多台 AP 實測還沒做**
