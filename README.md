@@ -245,6 +245,7 @@ make CR660x
 - [x] v2026.12.01.6：黑潮 DNS 3.5.3（安全修正：外來文字當純文字、串接金鑰換了要確認、公開詳細頁隨機網址、匯入分成分享與還原兩個入口）
 - [x] v2026.12.02：修 5G 驅動收到沒附 beacon 內容的 Beacon Report 會核心當機（D3 長測實際遇到），Beacon Report 格式不對時不讀出界；每日選頻掃描 5G 時掉到 2.4G 的裝置掃完請回 5G
 - [x] v2026.12.05：黑潮 DNS 3.6.2；DDNS 與憑證支援 DuckDNS、Dynu、deSEC；黑潮「積極劫持」接管方式（IPv4＋IPv6，IPv6 用 ULA）
+- [x] v2026.12.05.2：積極劫持改回「dnsmasq 上游」後 ULA 留到重新開機（裝置記住的 IPv6 DNS 照樣查得到）
 - [ ] 小米 CR6608 實機測試
 - [x] 社群機型相容度預測（[docs/COMPAT.md](docs/COMPAT.md)、`tools/compat/predict.py`）
 - [ ] AP 互助漫遊：AP 在區網互相交換資訊，用 11k Beacon Report 比較、11v 只建議不踢；暫時掉到 2.4G 的手機建議回 5G（設計見 [docs/ROAM-COOP.md](docs/ROAM-COOP.md)）。程式已完成；D3＋手機實機（2026-11-21～22）兩個頻段都問得到 Beacon Report、手機會回 11v 建議，**多台 AP 實測還沒做**
