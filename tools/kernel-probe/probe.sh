@@ -57,8 +57,10 @@ for d in $DRV; do
 	n=${d//\//_}
 	mf=$d/Makefile; [ -f "$d/Kbuild" ] && mf=$d/Kbuild
 	if [ ! -f "$mf" ]; then echo "沒有 $d" > "$O/build-$n.log"; echo 99 > "$O/build-$n.rc"; continue; fi
-	printf '\nccflags-y += -include $(srctree)/probe_autoconf.h\n' >> "$mf"
-	mk -k -j"$(nproc)" "${FV[@]}" "$d/" > "$O/build-$n.log" 2>&1; echo $? > "$O/build-$n.rc"
+	# 用外部模組方式（M=）編：padavan 的頂層 Makefile 把 build-dir 寫成 :=，「make 目錄/」在它的樹上會壞；
+	# M= 只編 obj-m，所以把 obj-y（raeth、foe_hook 是內建）也改成模組來編，只為了看編不編得過
+	printf '\nccflags-y += -include $(srctree)/probe_autoconf.h\nobj-m := $(obj-m) $(obj-y)\nobj-y :=\n' >> "$mf"
+	mk -k -j"$(nproc)" "${FV[@]}" M="$K/$d" modules > "$O/build-$n.log" 2>&1; echo $? > "$O/build-$n.rc"
 done
 python3 "$P" result "$K" "$O" "$V" "$DRV"
 tail -c 3000 "$O/result.json"
