@@ -1,0 +1,222 @@
+diff -ruN v5.10.276/net/core/skbuff.c b/net/core/skbuff.c
+--- a/net/core/skbuff.c	2026-12-06 01:54:19.569733800 +0800
++++ b/net/core/skbuff.c	2026-12-06 01:55:36.647723200 +0800
+@@ -81,6 +81,28 @@
+ #include "datagram.h"
+ #include "sock_destructor.h"
+ 
++#include <net/ra_nat.h>
++
++/*
++ * padavan-tw：新配置的 skb 清掉頭尾的硬體 NAT 標記區（FOE info）。
++ * 緩衝區記憶體會重複使用（例如 raeth 收包用過的 page frag），舊的 TAG_PROTECT＋FOE_MAGIC_PPE
++ * 留在 headroom／tailroom，本機送出的封包就可能被 raeth 當成 Wi-Fi 卸載的 ping-pong 封包送進 PPE。
++ * 只在剛配置、還沒寫入資料時清；build_skb() 不清（那時緩衝區可能已經有收到的資料）。
++ */
++#if defined(CONFIG_RA_HW_NAT) || defined(CONFIG_RA_HW_NAT_MODULE)
++static inline void skb_foe_info_clear(struct sk_buff *skb)
++{
++	if (skb_end_offset(skb) >= 2 * FOE_INFO_LEN) {
++		memset(FOE_INFO_START_ADDR_HEAD(skb), 0, FOE_INFO_LEN);
++		memset(FOE_INFO_START_ADDR_TAIL(skb), 0, FOE_INFO_LEN);
++	}
++}
++#else
++static inline void skb_foe_info_clear(struct sk_buff *skb)
++{
++}
++#endif
++
+ struct kmem_cache *skbuff_head_cache __ro_after_init;
+ static struct kmem_cache *skbuff_fclone_cache __ro_after_init;
+ #ifdef CONFIG_SKB_EXTENSIONS
+@@ -235,6 +257,7 @@
+ 	skb->end = skb->tail + size;
+ 	skb->mac_header = (typeof(skb->mac_header))~0U;
+ 	skb->transport_header = (typeof(skb->transport_header))~0U;
++	skb_foe_info_clear(skb);
+ 
+ 	/* make sure we initialize shinfo sequentially */
+ 	shinfo = skb_shinfo(skb);
+@@ -481,6 +504,7 @@
+ 	if (pfmemalloc)
+ 		skb->pfmemalloc = 1;
+ 	skb->head_frag = 1;
++	skb_foe_info_clear(skb);	/* padavan-tw：page frag 會重複使用 */
+ 
+ skb_success:
+ 	skb_reserve(skb, NET_SKB_PAD);
+@@ -545,6 +569,7 @@
+ 	if (nc->page.pfmemalloc)
+ 		skb->pfmemalloc = 1;
+ 	skb->head_frag = 1;
++	skb_foe_info_clear(skb);	/* padavan-tw：page frag 會重複使用 */
+ 
+ skb_success:
+ 	skb_reserve(skb, NET_SKB_PAD + NET_IP_ALIGN);
+@@ -691,6 +716,8 @@
+ 
+ void __kfree_skb(struct sk_buff *skb)
+ {
++	hwnat_set_headroom_zero(skb);
++	hwnat_set_tailroom_zero(skb);
+ 	skb_release_all(skb);
+ 	kfree_skbmem(skb);
+ }
+@@ -886,6 +913,10 @@
+ {
+ 	struct napi_alloc_cache *nc = this_cpu_ptr(&napi_alloc_cache);
+ 
++	/* padavan-tw：4.4 沒有 napi_consume_skb；這條釋放路徑同樣要清硬體 NAT 標記 */
++	hwnat_set_headroom_zero(skb);
++	hwnat_set_tailroom_zero(skb);
++
+ 	/* drop skb->head and call any destructors for packet */
+ 	skb_release_all(skb);
+ 
+@@ -1661,6 +1692,16 @@
+ 	       skb_shinfo(skb),
+ 	       offsetof(struct skb_shared_info, frags[skb_shinfo(skb)->nr_frags]));
+ 
++	/*headroom copy*/
++	memcpy(data, skb->head, FOE_INFO_LEN);
++
++	/*hwnat copy headroom*/
++	hwnat_copy_headroom(data, skb);
++	/*hwnat copy tailroom*/
++	hwnat_copy_tailroom(data, size, skb);
++	/*remove hwnat information to avoid skb reuse causing error binding*/
++	hwnat_set_headroom_zero(skb);
++	hwnat_set_tailroom_zero(skb);
+ 	/*
+ 	 * if shinfo is shared we must drop the old head gracefully, but if it
+ 	 * is not we can just drop the old head and let the existing refcount
+diff -ruN v5.10.276/net/ipv4/ip_output.c b/net/ipv4/ip_output.c
+--- a/net/ipv4/ip_output.c	2026-12-06 01:54:20.314175100 +0800
++++ b/net/ipv4/ip_output.c	2026-12-06 01:55:36.647723200 +0800
+@@ -83,6 +83,8 @@
+ #include <linux/netlink.h>
+ #include <linux/tcp.h>
+ 
++#include <net/ra_nat.h>
++
+ static int
+ ip_fragment(struct net *net, struct sock *sk, struct sk_buff *skb,
+ 	    unsigned int mtu,
+@@ -538,6 +540,10 @@
+ 	skb->priority = sk->sk_priority;
+ 	skb->mark = sk->sk_mark;
+ 
++	/* hw_nat use*/
++	hwnat_set_l2tp_unhit(iph, skb);
++	hwnat_check_magic_tag(skb);
++
+ 	res = ip_local_out(net, sk, skb);
+ 	rcu_read_unlock();
+ 	return res;
+diff -ruN v5.10.276/net/ipv4/tcp_input.c b/net/ipv4/tcp_input.c
+--- a/net/ipv4/tcp_input.c	2026-12-06 01:54:21.755307500 +0800
++++ b/net/ipv4/tcp_input.c	2026-12-06 01:55:36.649255100 +0800
+@@ -80,6 +80,7 @@
+ #include <linux/jump_label_ratelimit.h>
+ #include <net/busy_poll.h>
+ #include <net/mptcp.h>
++#include <net/ra_nat.h>
+ 
+ int sysctl_tcp_max_orphans __read_mostly = NR_FILE;
+ 
+@@ -5849,6 +5850,8 @@
+ 	struct tcp_sock *tp = tcp_sk(sk);
+ 	unsigned int len = skb->len;
+ 
++	hwnat_magic_tag_set_zero(skb);
++
+ 	/* TCP congestion window tracking */
+ 	trace_tcp_probe(sk, skb);
+ 
+diff -ruN v5.10.276/net/ipv4/udp.c b/net/ipv4/udp.c
+--- a/net/ipv4/udp.c	2026-12-06 01:54:21.012344900 +0800
++++ b/net/ipv4/udp.c	2026-12-06 01:55:36.647723200 +0800
+@@ -110,6 +110,8 @@
+ #include <trace/events/skb.h>
+ #include <net/busy_poll.h>
+ #include "udp_impl.h"
++
++#include <net/ra_nat.h>
+ #include <net/sock_reuseport.h>
+ #include <net/addrconf.h>
+ #include <net/udp_tunnel.h>
+@@ -2601,6 +2603,8 @@
+ 
+ int udp_rcv(struct sk_buff *skb)
+ {
++	hwnat_magic_tag_set_zero(skb);
++
+ 	return __udp4_lib_rcv(skb, &udp_table, IPPROTO_UDP);
+ }
+ 
+diff -ruN v5.10.276/net/netfilter/nf_conntrack_proto.c b/net/netfilter/nf_conntrack_proto.c
+--- a/net/netfilter/nf_conntrack_proto.c	2026-12-06 01:54:22.350868200 +0800
++++ b/net/netfilter/nf_conntrack_proto.c	2026-12-06 01:55:36.649255100 +0800
+@@ -42,6 +42,8 @@
+ #include <net/ipv6.h>
+ #include <net/inet_frag.h>
+ 
++#include <net/ra_nat.h>
++
+ extern unsigned int nf_conntrack_net_id;
+ 
+ static DEFINE_MUTEX(nf_ct_proto_mutex);
+@@ -131,6 +133,9 @@
+ 		const struct nf_conntrack_helper *helper;
+ 		int ret;
+ 
++		/* padavan-tw：有 ALG helper 的連線不給硬體 NAT 綁定（4.4 在 ipv4_helper／ipv6_helper） */
++		hwnat_magic_tag_set_zero(skb);
++
+ 		/* rcu_read_lock()ed by nf_hook_thresh */
+ 		helper = rcu_dereference(help->helper);
+ 		if (helper) {
+diff -ruN v5.10.276/net/netfilter/nf_conntrack_proto_tcp.c b/net/netfilter/nf_conntrack_proto_tcp.c
+--- a/net/netfilter/nf_conntrack_proto_tcp.c	2026-12-06 01:54:23.135831500 +0800
++++ b/net/netfilter/nf_conntrack_proto_tcp.c	2026-12-06 01:55:36.649255100 +0800
+@@ -615,6 +615,7 @@
+ 		 before(sack, receiver->td_end + 1),
+ 		 after(sack, receiver->td_end - MAXACKWINDOW(sender) - 1));
+ 
++#if !defined(CONFIG_RA_NAT_HW)
+ 	if (before(seq, sender->td_maxend + 1) &&
+ 	    in_recv_win &&
+ 	    before(sack, receiver->td_end + 1) &&
+@@ -694,6 +695,10 @@
+ 			: "SEQ is over the upper bound (over the window of the receiver)");
+ 		}
+ 	}
++#else
++	/* padavan-tw：硬體 NAT 綁定後封包不經過 CPU，conntrack 看不到序號，視窗檢查一律放行（同 4.4） */
++	res = true;
++#endif
+ 
+ 	pr_debug("tcp_in_window: res=%u sender end=%u maxend=%u maxwin=%u "
+ 		 "receiver end=%u maxend=%u maxwin=%u\n",
+diff -ruN v5.10.276/net/xfrm/xfrm_output.c b/net/xfrm/xfrm_output.c
+--- a/net/xfrm/xfrm_output.c	2026-12-06 01:54:23.780435100 +0800
++++ b/net/xfrm/xfrm_output.c	2026-12-06 01:55:36.649255100 +0800
+@@ -24,6 +24,8 @@
+ 
+ #include "xfrm_inout.h"
+ 
++#include <net/ra_nat.h>
++
+ static int xfrm_output2(struct net *net, struct sock *sk, struct sk_buff *skb);
+ static int xfrm_inner_extract_output(struct xfrm_state *x, struct sk_buff *skb);
+ 
+@@ -459,6 +461,8 @@
+ 
+ 		spin_unlock_bh(&x->lock);
+ 
++		hwnat_magic_tag_set_zero(skb);
++
+ 		skb_dst_force(skb);
+ 		if (!skb_dst(skb)) {
+ 			XFRM_INC_STATS(net, LINUX_MIB_XFRMOUTERROR);

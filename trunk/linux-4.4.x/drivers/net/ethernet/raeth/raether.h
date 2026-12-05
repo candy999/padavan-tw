@@ -58,7 +58,12 @@
 #include <linux/delay.h>
 #include <linux/sched.h>
 
+/* padavan-tw：pci-dma-compat.h 後來搬到 linux/，6.x 拿掉；raeth 其實沒用到 pci_* DMA 函式 */
+#if __has_include(<asm-generic/pci-dma-compat.h>)
 #include <asm-generic/pci-dma-compat.h>
+#elif __has_include(<linux/pci-dma-compat.h>)
+#include <linux/pci-dma-compat.h>
+#endif
 
 #include <linux/of_device.h>
 #include <linux/of_address.h>

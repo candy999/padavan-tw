@@ -73,5 +73,15 @@ for d in $DRV; do
 	printf '\nccflags-y += -include $(srctree)/probe_autoconf.h\nobj-m := $(obj-m) $(obj-y)\nobj-y :=\n' >> "$mf"
 	mk -k -j"$(nproc)" "${FV[@]}" M="$K/$d" modules > "$O/build-$n.log" 2>&1; echo $? > "$O/build-$n.rc"
 done
+# 核心掛勾草稿（hooks-<系列>.patch，例如 5.10.276 → hooks-5.10.patch）：套上去，只編那幾個核心檔
+HP=$R/tools/kernel-probe/hooks-${V%.*}.patch
+if [ -f "$HP" ]; then
+	echo "== 套核心掛勾 $(basename "$HP")"
+	patch -p1 -N --no-backup-if-mismatch < "$HP" > "$O/hooks-apply.log" 2>&1; echo $? > "$O/hooks-apply.rc"
+	objs=$(grep -E '^\+\+\+ b/' "$HP" | sed -E 's#^\+\+\+ b/([^[:space:]]+)\.c.*#\1.o#')
+	mk -k KCFLAGS="-include $K/probe_autoconf.h" $objs > "$O/hooks-build.log" 2>&1; echo $? > "$O/hooks-build.rc"
+	grep -E ': (fatal )?error:' "$O/hooks-build.log" | sort -u > "$O/hooks-errors.txt"
+	echo "掛勾：套用 rc=$(cat "$O/hooks-apply.rc")、編譯 rc=$(cat "$O/hooks-build.rc")、錯誤 $(wc -l < "$O/hooks-errors.txt") 個"
+fi
 python3 "$P" result "$K" "$O" "$V" "$DRV"
 tail -c 3000 "$O/result.json"
