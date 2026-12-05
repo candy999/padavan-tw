@@ -14,7 +14,9 @@ def area(p):
 def split_patch(path):
     data = open(path, 'rb').read().decode('latin-1')
     files, cur = [], None
-    for ln in data.splitlines(keepends=True):
+    # 只認 LF 換行：splitlines() 會把 latin-1 的 0x85（UTF-8 中文字的一部分，例如「包」）當成換行，吃掉行尾
+    for ln in re.split(r'(?<=\n)', data):
+        if not ln: continue
         if ln.startswith('diff -ur'):
             if cur: files.append(cur)
             new = ln.split()[-1]

@@ -2,9 +2,19 @@
 # probe.sh <版本>：在 vanilla <版本> 上套 padavan 的核心改動，再試編 Newifi3 用到的原廠驅動，結果寫到 out/<版本>/result.json
 set -u
 V=$1; R=$GITHUB_WORKSPACE; O=$R/out/$V; W=$RUNNER_TEMP/k; P=$R/tools/kernel-probe/probe.py
-CFG=$R/trunk/configs/boards/NEWIFI3/kernel-4.4.x.config
 DRV="drivers/net/ethernet/raeth net/nat/foe_hook net/nat/hw_nat drivers/net/wireless/mediatek/mt76x2_ap drivers/net/wireless/mediatek/mt76x3_ap"
 mkdir -p "$O" "$W"
+CFG=$O/newifi3.config
+cp "$R/trunk/configs/boards/NEWIFI3/kernel-4.4.x.config" "$CFG"
+# 跟 trunk/configure 一樣疊上台灣版差異（configs/tw/kernel-NEWIFI3.config），例如硬體 NAT 表 4K
+while read -r l; do
+	case "$l" in
+	"# CONFIG_"*" is not set") s=${l#\# }; s=${s% is not set} ;;
+	CONFIG_*=*) s=${l%%=*} ;;
+	*) continue ;;
+	esac
+	sed -i "/^$s=/d;/^# $s is not set/d" "$CFG"; echo "$l" >> "$CFG"
+done < "$R/trunk/configs/tw/kernel-NEWIFI3.config"
 mipsel-linux-musl-gcc --version | head -1 > "$O/gcc.txt"
 m=${V%%.*}
 echo "== 下載 linux-$V"
@@ -70,8 +80,18 @@ for d in $DRV; do
 	if [ ! -f "$mf" ]; then echo "沒有 $d" > "$O/build-$n.log"; echo 99 > "$O/build-$n.rc"; continue; fi
 	# 用外部模組方式（M=）編：padavan 的頂層 Makefile 把 build-dir 寫成 :=，「make 目錄/」在它的樹上會壞；
 	# M= 只編 obj-m，所以把 obj-y（raeth、foe_hook 是內建）也改成模組來編，只為了看編不編得過
-	printf '\nccflags-y += -include $(srctree)/probe_autoconf.h\nobj-m := $(obj-m) $(obj-y)\nobj-y :=\n' >> "$mf"
+	printf '\nccflags-y += -include $(srctree)/probe_autoconf.h -Wno-error=date-time\nobj-m := $(obj-m) $(obj-y)\nobj-y :=\n' >> "$mf"
 	mk -k -j"$(nproc)" "${FV[@]}" M="$K/$d" modules > "$O/build-$n.log" 2>&1; echo $? > "$O/build-$n.rc"
 done
+# 核心掛勾草稿（hooks-<系列>.patch，例如 5.10.276 → hooks-5.10.patch）：套上去，只編那幾個核心檔
+HP=$R/tools/kernel-probe/hooks-${V%.*}.patch
+if [ -f "$HP" ]; then
+	echo "== 套核心掛勾 $(basename "$HP")"
+	patch -p1 -N --no-backup-if-mismatch < "$HP" > "$O/hooks-apply.log" 2>&1; echo $? > "$O/hooks-apply.rc"
+	objs=$(grep -E '^\+\+\+ b/' "$HP" | sed -E 's#^\+\+\+ b/([^[:space:]]+)\.c.*#\1.o#')
+	mk -k KCFLAGS="-include $K/probe_autoconf.h" $objs > "$O/hooks-build.log" 2>&1; echo $? > "$O/hooks-build.rc"
+	grep -E ': (fatal )?error:' "$O/hooks-build.log" | sort -u > "$O/hooks-errors.txt"
+	echo "掛勾：套用 rc=$(cat "$O/hooks-apply.rc")、編譯 rc=$(cat "$O/hooks-build.rc")、錯誤 $(wc -l < "$O/hooks-errors.txt") 個"
+fi
 python3 "$P" result "$K" "$O" "$V" "$DRV"
 tail -c 3000 "$O/result.json"
