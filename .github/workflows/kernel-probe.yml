@@ -15,7 +15,7 @@ env:
 
 jobs:
   prep:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     outputs:
       versions: ${{ steps.v.outputs.versions }}
     steps:
@@ -34,7 +34,7 @@ jobs:
 
   probe:
     needs: prep
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -66,7 +66,7 @@ jobs:
   summary:
     needs: probe
     if: always()
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
