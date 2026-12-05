@@ -1,0 +1,90 @@
+# 核心移植試編（只量測，不產生韌體、不發布）
+# 把 padavan 對 vanilla 4.4.198 的核心改動、Newifi3 用到的原廠驅動（raeth、hw_nat、foe_hook、mt76x2_ap、mt76x3_ap）
+# 搬到 4.4.302、4.5～4.20、5.0～5.15、6.1、6.6、6.12 各系列的最後一版，數「套不上的補丁」與「編譯錯誤」。
+# 4.4.198 本身也跑一次當對照（方法本身的誤差）。只在推送 probe/** 分支或手動執行時跑。
+name: Kernel Port Probe
+
+on:
+  push:
+    branches:
+      - "probe/**"
+  workflow_dispatch:
+
+env:
+  TOOLCHAIN_URL: https://github.com/TurBoTse/padavan/releases/download/toolchain/mipsel-linux-musl.tar.xz
+
+jobs:
+  prep:
+    runs-on: ubuntu-22.04
+    outputs:
+      versions: ${{ steps.v.outputs.versions }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: 算出 padavan 對 vanilla 4.4.198 的改動
+        run: bash tools/kernel-probe/prep.sh
+      - id: v
+        name: 列出要試的版本（各系列最後一版）
+        run: bash tools/kernel-probe/versions.sh >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-patch
+          path: out/prep/
+
+  probe:
+    needs: prep
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        version: ${{ fromJSON(needs.prep.outputs.versions) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-patch
+          path: out/prep
+      - name: 編譯需要的套件與工具鏈
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq flex bison bc libssl-dev libelf-dev >/dev/null
+          mkdir -p "$RUNNER_TEMP/tc" && curl -fsSL --retry 3 "$TOOLCHAIN_URL" | tar xJ -C "$RUNNER_TEMP/tc"
+          g=$(find "$RUNNER_TEMP/tc" -name 'mipsel-linux-musl-gcc' | head -1)
+          dirname "$g" >> "$GITHUB_PATH"
+      - name: 試編 ${{ matrix.version }}
+        run: bash tools/kernel-probe/probe.sh "${{ matrix.version }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-${{ matrix.version }}
+          path: out/${{ matrix.version }}/
+
+  summary:
+    needs: probe
+    if: always()
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: tools/kernel-probe
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: probe-*
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-patch
+          path: out/prep
+      - name: 彙總
+        run: |
+          python3 tools/kernel-probe/probe.py summary out > out/summary.md
+          cat out/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: summary
+          path: out/summary.md

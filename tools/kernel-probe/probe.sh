@@ -1,0 +1,64 @@
+#!/bin/bash
+# probe.sh <版本>：在 vanilla <版本> 上套 padavan 的核心改動，再試編 Newifi3 用到的原廠驅動，結果寫到 out/<版本>/result.json
+set -u
+V=$1; R=$GITHUB_WORKSPACE; O=$R/out/$V; W=$RUNNER_TEMP/k; P=$R/tools/kernel-probe/probe.py
+CFG=$R/trunk/configs/boards/NEWIFI3/kernel-4.4.x.config
+DRV="drivers/net/ethernet/raeth net/nat/foe_hook net/nat/hw_nat drivers/net/wireless/mediatek/mt76x2_ap drivers/net/wireless/mediatek/mt76x3_ap"
+mkdir -p "$O" "$W"
+mipsel-linux-musl-gcc --version | head -1 > "$O/gcc.txt"
+m=${V%%.*}
+echo "== 下載 linux-$V"
+if ! curl -fsSL --retry 3 "https://cdn.kernel.org/pub/linux/kernel/v$m.x/linux-$V.tar.xz" | tar xJ -C "$W"; then
+	echo download > "$O/stage-failed.txt"; python3 "$P" result "$W" "$O" "$V" "$DRV"; exit 0
+fi
+K=$W/linux-$V; cd "$K"
+# vanilla 本身定義的 Kconfig 符號（之後判斷哪些是 padavan 才有的）
+grep -rhoE '^[[:space:]]*(menu)?config[[:space:]]+[A-Za-z0-9_]+' --include='Kconfig*' . | awk '{print $NF}' | sort -u > "$O/vanilla-syms.txt"
+
+echo "== 套 padavan 的核心改動"
+python3 "$P" apply "$R/out/prep/core.patch" "$K" "$O"
+
+echo "== 設定（Newifi3 的 kernel-4.4.x.config → olddefconfig）"
+# 原廠無線驅動靠 wireless extensions；新核心沒有驅動 select 就會關掉，這裡固定打開，免得錯誤被設定蓋過
+cat >> init/Kconfig <<'EOF'
+
+config PROBE_FORCE_WEXT
+	bool
+	default y
+	select WIRELESS_EXT
+	select WEXT_PRIV
+	select WEXT_SPY
+EOF
+mk() { make ARCH=mips CROSS_COMPILE=mipsel-linux-musl- "HOSTCFLAGS=-O2 -fcommon -w" "$@"; }
+cp "$CFG" .config
+if ! mk olddefconfig > "$O/config.log" 2>&1; then
+	# Kconfig 語法跟不上：先把舊寫法 ---help--- 換成 help，再不行就不讀 padavan 新增的 Kconfig
+	echo "olddefconfig 失敗，改 ---help---" >> "$O/config-fallback.txt"
+	grep -E '/Kconfig[^/]*$' "$O/created.txt" | while read -r f; do [ -f "$f" ] && sed -i 's/---help---/help/' "$f"; done
+	cp "$CFG" .config
+	if ! mk olddefconfig >> "$O/config.log" 2>&1; then
+		echo "仍失敗，拿掉 padavan 新增 Kconfig 的 source" >> "$O/config-fallback.txt"
+		grep -E '/Kconfig[^/]*$' "$O/created.txt" | while read -r f; do
+			grep -rlF --include='Kconfig*' "$f" . | while read -r p; do sed -i "\\#source[[:space:]]*\"\\?$f\"\\?#d" "$p"; done
+		done
+		cp "$CFG" .config
+		mk olddefconfig >> "$O/config.log" 2>&1 || echo config > "$O/stage-failed.txt"
+	fi
+fi
+cp .config "$O/config-final.txt" 2>/dev/null
+
+echo "== modules_prepare"
+mk -j"$(nproc)" modules_prepare > "$O/prepare.log" 2>&1; echo $? > "$O/prepare.rc"
+
+echo "== 試編原廠驅動"
+python3 "$P" force "$CFG" "$K" "$O"
+mapfile -t FV < "$O/force-vars.txt"
+for d in $DRV; do
+	n=${d//\//_}
+	mf=$d/Makefile; [ -f "$d/Kbuild" ] && mf=$d/Kbuild
+	if [ ! -f "$mf" ]; then echo "沒有 $d" > "$O/build-$n.log"; echo 99 > "$O/build-$n.rc"; continue; fi
+	printf '\nccflags-y += -include $(srctree)/probe_autoconf.h\n' >> "$mf"
+	mk -k -j"$(nproc)" "${FV[@]}" "$d/" > "$O/build-$n.log" 2>&1; echo $? > "$O/build-$n.rc"
+done
+python3 "$P" result "$K" "$O" "$V" "$DRV"
+tail -c 3000 "$O/result.json"
