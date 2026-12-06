@@ -21,6 +21,7 @@
 
 #include <linux/netfilter/x_tables.h>
 #include <linux/netfilter/xt_quota2.h>
+#include <linux/tw_kcompat.h>
 
 #ifdef CONFIG_NETFILTER_XT_MATCH_QUOTA2_LOG
 /* For compatibility, these definitions are copied from the
@@ -169,10 +170,10 @@ static ssize_t quota_proc_write(struct file *file, const char __user *input,
 	return size;
 }
 
-static const struct file_operations q2_counter_fops = {
-	.read		= quota_proc_read,
-	.write		= quota_proc_write,
-	.llseek		= default_llseek,
+static const TW_PROC_OPS q2_counter_fops = {
+	TW_PROC_READ	= quota_proc_read,
+	TW_PROC_WRITE	= quota_proc_write,
+	TW_PROC_LSEEK	= default_llseek,
 };
 
 static struct xt_quota_counter *
@@ -326,11 +327,15 @@ quota_mt2(const struct sk_buff *skb, struct xt_action_param *par)
 		} else {
 			/* We are transitioning, log that fact. */
 			if (e->quota) {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4,10,0)
+				quota2_log(xt_hooknum(par), skb, xt_in(par), xt_out(par), q->name);
+#else
 				quota2_log(par->hooknum,
 					   skb,
 					   par->in,
 					   par->out,
 					   q->name);
+#endif
 			}
 			/* we do not allow even small packets from now on */
 			e->quota = 0;

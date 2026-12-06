@@ -24,7 +24,8 @@ CONFIG_THIRD_IF_NONE=y
 CONFIG_HW_NAT=y
 CONFIG_RA_NAT_HW=y
 CONFIG_RA_HW_NAT=m
-# 4.4 內建的平台驅動，在 5.10 對到 OpenWrt／官方的版本
+# 4.4 內建的平台驅動，在 5.10 對到 OpenWrt／官方的版本（PCIe、pinctrl 在 5.10 還在 staging）
+CONFIG_STAGING=y
 CONFIG_PCI_MT7621=y
 CONFIG_PCI_MT7621_PHY=y
 CONFIG_PINCTRL_RT2880=y
@@ -40,3 +41,6 @@ CONFIG_MTD_OF_PARTS=y
 # 5.10 內建的 exFAT、WireGuard 取代 4.4 的外掛版本
 CONFIG_EXFAT_FS=m
 CONFIG_WIREGUARD=y
+# 4.4 正式建置：範本 NEWIFI3.config 開了 CONFIG_FIRMWARE_INCLUDE_SFE，trunk/configure 因此打開 SHORTCUT_FE，
+# 它會 select NF_CONNTRACK_EVENTS，xt_FULLCONENAT 靠這個編譯。5.10 還沒搬 shortcut-fe，先直接打開事件
+CONFIG_NF_CONNTRACK_EVENTS=y

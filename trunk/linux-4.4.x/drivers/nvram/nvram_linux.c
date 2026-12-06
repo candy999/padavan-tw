@@ -30,6 +30,7 @@
 #include <linux/mtd/mtd.h>
 
 #include <nvram/bcmnvram.h>
+#include <linux/tw_kcompat.h>
 
 #include "nvram.c"
 
@@ -538,11 +539,11 @@ nvram_ver_seq_open(struct inode *inode, struct file *file)
 	return single_open(file, nvram_ver_seq_show, NULL);
 }
 
-static const struct file_operations nvram_ver_seq_fops = {
-	.open		= nvram_ver_seq_open,
-	.read		= seq_read,
-	.llseek		= seq_lseek,
-	.release	= single_release,
+static const TW_PROC_OPS nvram_ver_seq_fops = {
+	TW_PROC_OPEN	= nvram_ver_seq_open,
+	TW_PROC_READ	= seq_read,
+	TW_PROC_LSEEK	= seq_lseek,
+	TW_PROC_RELEASE	= single_release,
 };
 
 static int

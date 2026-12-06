@@ -379,7 +379,13 @@ static int foe_alloc_tbl(uint32_t num_of_entry, struct device *dev)
 		ppe_foe_base =
 		    dma_alloc_coherent(dev, foe_tbl_size, &ppe_phy_foe_base, GFP_KERNEL);		
 #else
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,0,0)
+		/* padavan-tw：5.0 起 dma_alloc_coherent 不接受 NULL 裝置，改用 ppe_init_mod 建的 HW_NAT 裝置；4.4 照舊傳 NULL */
+		dma_coerce_mask_and_coherent(dev, DMA_BIT_MASK(32));
+		ppe_foe_base = dma_alloc_coherent(dev, foe_tbl_size, &ppe_phy_foe_base, GFP_KERNEL);
+#else
 		ppe_foe_base = dma_alloc_coherent(NULL, foe_tbl_size, &ppe_phy_foe_base, GFP_KERNEL);
+#endif
 
 #endif
 
@@ -425,7 +431,11 @@ static int foe_alloc_tbl(uint32_t num_of_entry, struct device *dev)
 #if defined(CONFIG_ARCH_MT7622)
 	ppe_ps_base = dma_alloc_coherent(dev, ps_tbl_size, &ppe_phy_ps_base, GFP_KERNEL);
 #else
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,0,0)
+	ppe_ps_base = dma_alloc_coherent(dev, foe_tbl_size, &ppe_phy_ps_base, GFP_KERNEL);
+#else
 	ppe_ps_base = dma_alloc_coherent(NULL, foe_tbl_size, &ppe_phy_ps_base, GFP_KERNEL);
+#endif
 #endif
 
 	if (!ppe_ps_base)

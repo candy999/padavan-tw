@@ -62,6 +62,12 @@
 #include <linux/netfilter_ipv4/ip_tables.h>
 #include <linux/netfilter_ipv6/ip6_tables.h>
 #include <linux/netfilter/xt_webstr.h>
+#include <linux/version.h>
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4,10,0)
+#define TW_PAR_FAMILY(p)	xt_family(p)
+#else
+#define TW_PAR_FAMILY(p)	((p)->family)
+#endif
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("Gianni Tedesco <gianni@ecsc.co.uk>");
@@ -319,7 +325,7 @@ static bool xt_webstr_match(const struct sk_buff *skb,  struct xt_action_param *
 	if (info->len < 1)
 	    return 0;
 
-	if (par->family == NFPROTO_IPV4) {
+	if (TW_PAR_FAMILY(par) == NFPROTO_IPV4) {
 		struct iphdr *iph = ip_hdr(skb);
 		if (!iph) {
 			return 0;
@@ -329,7 +335,7 @@ static bool xt_webstr_match(const struct sk_buff *skb,  struct xt_action_param *
 		datalen = (skb)->len - (iph->ihl*4) - (tcph->doff*4);
 	}
 #if IS_ENABLED(CONFIG_IPV6)
-	else if (par->family == NFPROTO_IPV6) {
+	else if (TW_PAR_FAMILY(par) == NFPROTO_IPV6) {
 		struct ipv6hdr *iph = ipv6_hdr(skb);
 		if (!iph) {
 			return 0;

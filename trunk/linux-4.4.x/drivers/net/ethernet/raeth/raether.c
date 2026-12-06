@@ -3211,6 +3211,7 @@ static int rather_probe(struct platform_device *pdev)
 	struct net_device *netdev;
 	struct device_node *node;
 	const char *mac_addr;
+	int mac_len = 0;
 	int ret;
 	int i;
 
@@ -3286,9 +3287,11 @@ static int rather_probe(struct platform_device *pdev)
 	ei_local->switch_np = of_parse_phandle(pdev->dev.of_node,
 					       "mediatek,switch", 0);
 
-	/* get MAC address */
-	mac_addr = of_get_mac_address(pdev->dev.of_node);
-	if (!IS_ERR_OR_NULL(mac_addr))
+	/* get MAC address
+	 * padavan-tw：直接讀 dts 的 mac-address。5.13 起 of_get_mac_address 改成把位址寫進呼叫者的緩衝區，
+	 * OpenWrt 22.03 也把這個改法移植回 5.10，用版本號分不出來；Newifi3 的 dts 填的是全 0，跟 4.4 一樣不會套用 */
+	mac_addr = of_get_property(pdev->dev.of_node, "mac-address", &mac_len);
+	if (mac_addr && mac_len == ETH_ALEN && is_valid_ether_addr((const u8 *)mac_addr))
 		ether_addr_copy(netdev->dev_addr, mac_addr);
 
 	/* get IRQs */

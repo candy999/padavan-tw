@@ -77,6 +77,8 @@ cp "$PAD/drivers/gpio/gpio-button-hotplug.c" drivers/gpio/
 cp "$PAD/net/netfilter/xt_webstr.c" "$PAD/net/netfilter/xt_quota2.c" "$PAD/net/netfilter/xt_FULLCONENAT.c" net/netfilter/
 cp "$PAD/include/uapi/linux/netfilter/xt_webstr.h" include/uapi/linux/netfilter/
 cp "$PAD/include/linux/netfilter/xt_quota2.h" include/linux/netfilter/
+# 原廠 Wi-Fi 驅動用了 __DATE__／__TIME__，5.10 預設把 -Wdate-time 當錯誤（4.4 試編時也是這樣處理）
+for d in mt76x2_ap mt76x3_ap; do echo 'ccflags-y += -Wno-error=date-time' >> drivers/net/wireless/mediatek/$d/Makefile; done
 # 5.10 的 Kconfig 不認 ---help---
 grep -rl -- '---help---' --include='Kconfig*' drivers/net/ethernet/raeth net/nat drivers/net/wireless/mediatek/mt76x2* drivers/net/wireless/mediatek/mt76x3* \
 	| xargs -r sed -i 's/---help---/help/'
