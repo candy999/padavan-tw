@@ -123,6 +123,7 @@ python3 "$T/sfe-hooks.py" . > "$O/sfe-hooks.log" 2>&1
 echo $? > "$O/sfe-hooks.rc"
 cat "$O/sfe-hooks.log"
 python3 "$T/uimage-ksz.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
+python3 "$T/mt7621-oc.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
 git add -A && git -c user.name=k -c user.email=k@k commit -qm padavan
 git diff --stat vanilla openwrt | tail -1 > "$O/diffstat-openwrt.txt"
 git diff --stat openwrt padavan | tail -1 > "$O/diffstat-padavan.txt"

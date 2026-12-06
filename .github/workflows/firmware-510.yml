@@ -25,6 +25,8 @@ on:
 env:
   TOOLCHAIN: mipsel-linux-musl
   TOOLCHAIN_URL: https://github.com/TurBoTse/padavan/releases/download/toolchain/mipsel-linux-musl.tar.xz
+  # D3 跑的是超頻版（1000 MHz），5.10 跟著用，才能跟 4.4 對照；要標準版（880 MHz）就留空
+  OC: "1000"
 
 jobs:
   build:
@@ -53,7 +55,7 @@ jobs:
         run: |
           mkdir -p out/fw510
           set -o pipefail
-          make NEWIFI3-K510 TOOLCHAIN=$TOOLCHAIN TOOLCHAIN_URL=$TOOLCHAIN_URL 2>&1 | tee out/fw510/make.log
+          make NEWIFI3-K510 TOOLCHAIN=$TOOLCHAIN TOOLCHAIN_URL=$TOOLCHAIN_URL ${OC:+OC=$OC} 2>&1 | tee out/fw510/make.log
 
       - name: 整理結果
         if: always()
@@ -74,6 +76,7 @@ jobs:
             echo
             echo "## 核心"
             ls -l $L/vmlinux 2>/dev/null && mipsel-linux-musl-size $L/vmlinux
+            grep -E 'CONFIG_MT7621_(OC|CPU_FREQ)' $L/.config || echo "沒有超頻設定"
             echo
             echo "## 根檔案系統"
             du -sk trunk/romfs 2>/dev/null
