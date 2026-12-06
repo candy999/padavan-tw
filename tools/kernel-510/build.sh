@@ -79,6 +79,7 @@ cp "$PAD/drivers/gpio/gpio-button-hotplug.c" drivers/gpio/
 cp "$PAD/net/netfilter/xt_webstr.c" "$PAD/net/netfilter/xt_quota2.c" "$PAD/net/netfilter/xt_FULLCONENAT.c" net/netfilter/
 cp "$PAD/include/uapi/linux/netfilter/xt_webstr.h" include/uapi/linux/netfilter/
 cp "$PAD/include/linux/netfilter/xt_quota2.h" include/linux/netfilter/
+cp -a "$PAD/net/shortcut-fe" net/
 # 原廠 Wi-Fi 驅動用了 __DATE__／__TIME__，5.10 預設把 -Wdate-time 當錯誤（4.4 試編時也是這樣處理）
 for d in mt76x2_ap mt76x3_ap; do echo 'ccflags-y += -Wno-error=date-time' >> drivers/net/wireless/mediatek/$d/Makefile; done
 # 5.10 的 Kconfig 不認 ---help---
@@ -102,6 +103,8 @@ echo 'obj-$(CONFIG_RAETH) += raeth/' >> drivers/net/ethernet/Makefile
 cat "$T/glue/wireless-mediatek.Kconfig" >> drivers/net/wireless/mediatek/Kconfig
 printf 'obj-$(CONFIG_MT76X3_AP) += mt76x3_ap/\nobj-$(CONFIG_MT76X2_AP) += mt76x2_ap/\n' >> drivers/net/wireless/mediatek/Makefile
 ins_before_last net/Kconfig '^endif' "$T/glue/net-nat.Kconfig"
+ins_before_last net/Kconfig '^endif' "$T/glue/net-sfe.Kconfig"
+echo 'obj-$(CONFIG_SHORTCUT_FE) += shortcut-fe/' >> net/Makefile
 printf 'ifeq ($(CONFIG_RA_NAT_HW),y)\nobj-y += nat/foe_hook/\nendif\nobj-$(CONFIG_RA_HW_NAT) += nat/hw_nat/\n' >> net/Makefile
 cat "$T/glue/netfilter.Kconfig" >> net/netfilter/Kconfig
 printf 'obj-$(CONFIG_NETFILTER_XT_TARGET_FULLCONENAT) += xt_FULLCONENAT.o\nobj-$(CONFIG_NETFILTER_XT_MATCH_QUOTA2) += xt_quota2.o\nobj-$(CONFIG_NETFILTER_XT_MATCH_WEBSTR) += xt_webstr.o\n' >> net/netfilter/Makefile
@@ -115,6 +118,10 @@ sed -i '1a dtb-$(CONFIG_DTB_TW_NEWIFI3)\t+= newifi3.dtb' arch/mips/boot/dts/rali
 step "套硬體 NAT 核心掛勾"
 patch -p1 -N -F2 --no-backup-if-mismatch < "$R/tools/kernel-probe/hooks-5.10.patch" > "$O/hooks-apply.log" 2>&1
 echo $? > "$O/hooks-apply.rc"
+step "套 shortcut-fe 核心掛勾"
+python3 "$T/sfe-hooks.py" . > "$O/sfe-hooks.log" 2>&1
+echo $? > "$O/sfe-hooks.rc"
+cat "$O/sfe-hooks.log"
 git add -A && git -c user.name=k -c user.email=k@k commit -qm padavan
 git diff --stat vanilla openwrt | tail -1 > "$O/diffstat-openwrt.txt"
 git diff --stat openwrt padavan | tail -1 > "$O/diffstat-padavan.txt"
@@ -156,9 +163,16 @@ grep -nE ': warning:' "$O/build.log" | sed -E 's/^[0-9]+://' | sort -u > "$O/war
 ls -l vmlinux 2>/dev/null > "$O/vmlinux.txt"
 [ -f vmlinux ] && mipsel-linux-musl-size vmlinux >> "$O/vmlinux.txt"
 find . -name '*.ko' | sort > "$O/modules.txt"
+# 每個模組去掉除錯資訊後的大小（韌體裡放的是這個）
+mkdir -p "$W/strip"
+for k in $(cat "$O/modules.txt"); do
+	cp "$k" "$W/strip/m.ko" && mipsel-linux-musl-strip --strip-unneeded "$W/strip/m.ko" 2>/dev/null
+	printf '%s	%s
+' "$(stat -c %s "$W/strip/m.ko")" "${k#./}"
+done | sort -rn > "$O/modules-size.txt"
 cp arch/mips/boot/dts/ralink/newifi3.dtb "$O/" 2>/dev/null
 # 重點目標有沒有編出來
-for f in drivers/net/ethernet/raeth net/nat/foe_hook net/nat/hw_nat drivers/net/wireless/mediatek/mt76x2_ap drivers/net/wireless/mediatek/mt76x3_ap 	drivers/nvram drivers/net/wireless/wifi_utility drivers/gpio/gpio-button-hotplug net/netfilter/xt_webstr net/netfilter/xt_quota2 net/netfilter/xt_FULLCONENAT 	drivers/staging/mt7621-pci drivers/spi/spi-mt7621 drivers/watchdog/mt7621_wdt drivers/gpio/gpio-mt7621 drivers/mtd/mtdsplit; do
+for f in drivers/net/ethernet/raeth net/nat/foe_hook net/nat/hw_nat drivers/net/wireless/mediatek/mt76x2_ap drivers/net/wireless/mediatek/mt76x3_ap 	drivers/nvram drivers/net/wireless/wifi_utility drivers/gpio/gpio-button-hotplug net/netfilter/xt_webstr net/netfilter/xt_quota2 net/netfilter/xt_FULLCONENAT net/shortcut-fe 	drivers/staging/mt7621-pci drivers/spi/spi-mt7621 drivers/watchdog/mt7621_wdt drivers/gpio/gpio-mt7621 drivers/mtd/mtdsplit; do
 	out=$(ls -d $f.o $f.ko $f/built-in.a $f/*.ko 2>/dev/null | tr '
 ' ' ')
 	printf '%s	%s
@@ -175,7 +189,7 @@ step "整理"
 	echo
 	grep '^FAIL' "$O/patches.txt" || true
 	echo
-	echo "掛勾套用 rc=$(cat "$O/hooks-apply.rc")"
+	echo "掛勾套用 rc=$(cat "$O/hooks-apply.rc")，shortcut-fe 掛勾 rc=$(cat "$O/sfe-hooks.rc")"
 	echo
 	echo "## 設定檢查"
 	cat "$O/config-check.txt"

@@ -42,8 +42,11 @@ CONFIG_MTD_OF_PARTS=y
 CONFIG_EXFAT_FS=m
 CONFIG_WIREGUARD=y
 # 4.4 正式建置：範本 NEWIFI3.config 開了 CONFIG_FIRMWARE_INCLUDE_SFE，trunk/configure 因此打開 SHORTCUT_FE，
-# 它會 select NF_CONNTRACK_EVENTS，xt_FULLCONENAT 靠這個編譯。5.10 還沒搬 shortcut-fe，先直接打開事件
+# 它會 select 連線追蹤事件、多接收者事件鏈、逾時擴充（xt_FULLCONENAT 也靠事件）。5.10 同樣打開
+CONFIG_SHORTCUT_FE=y
 CONFIG_NF_CONNTRACK_EVENTS=y
+CONFIG_NF_CONNTRACK_CHAIN_EVENTS=y
+CONFIG_NF_CONNTRACK_TIMEOUT=y
 # 軟體 QoS 重測（2026-12-06 使用者要求）：11/18 在 4.4 測 cake 約 400 Mbps 到頂，但當時還有斷流等問題沒修，結果不準。
 # 5.10 內建 cake，收包可分散到兩核（threaded NAPI，OpenWrt 移植），開機後要重測能不能跑滿 500 Mbps
 CONFIG_NET_SCHED=y

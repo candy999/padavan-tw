@@ -1,0 +1,8 @@
+
+# padavan-tw：shortcut-fe（從 4.4 的 net/Kconfig 搬來；多接收者事件鏈由 sfe-hooks.py 加進 netfilter）
+config SHORTCUT_FE
+	bool "Enables kernel network stack path for Shortcut Forwarding Engine"
+	depends on NF_CONNTRACK && IPV6
+	select NF_CONNTRACK_EVENTS
+	select NF_CONNTRACK_TIMEOUT
+	select NF_CONNTRACK_CHAIN_EVENTS
