@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * padavan-tw：Newifi3（Newifi D2）在 5.10 核心用的 dts。
+ *
+ * - SoC 部分用 OpenWrt 22.03 的 mt7621.dtsi（5.10 的時脈、pinctrl、PCIe、USB 綁定）。
+ * - 板子部分照搬 4.4 的 newifi3.dts：燈、按鍵、USB3 電源、flash 分割（含節點名稱，/proc/mtd 的順序才會一樣）、
+ *   ramoops 的 bootargs。
+ * - 有線網路用原廠 raeth，不用 OpenWrt 的 mtk_eth_soc＋DSA，所以把 &ethernet 拿掉，換成 4.4 的 raeth 節點。
+ */
+/dts-v1/;
+
+#include "mt7621.dtsi"
+#include <dt-bindings/input/input.h>
+#include "mt7621-spi-32m-layout.dtsi"
+
+/delete-node/ &ethernet;
+
+/ {
+	compatible = "d-team,newifi-d2", "mediatek,mt7621-soc";
+	model = "NEWIFI3";
+
+	/* 跟 4.4 一樣：保留 0x0FE00000 起 1 MB 給 ramoops，說明見 4.4 的 newifi3.dts */
+	chosen {
+		bootargs = "console=ttyS0,115200 memmap=1M$0x0FE00000 ramoops.mem_address=0x0FE00000 ramoops.mem_size=0x100000 ramoops.console_size=0x80000 ramoops.record_size=0x20000 ramoops.mem_type=1";
+	};
+
+	/* raeth 用 of_iomap 讀這段（4.4 的 ethsys 節點，0x1e000000 起 32K） */
+	ethsys: ethsys@1e000000 {
+		compatible = "mediatek,mt7621-ethsys", "syscon";
+		reg = <0x1e000000 0x8000>;
+	};
+
+	raeth: raeth@1e100000 {
+		compatible = "mediatek,mt7621-eth";
+		reg = <0x1e100000 0xe000>;
+
+		interrupt-parent = <&gic>;
+		interrupts = <GIC_SHARED 3 IRQ_TYPE_LEVEL_HIGH
+				GIC_SHARED 23 IRQ_TYPE_LEVEL_HIGH>;
+
+		mediatek,ethsys = <&ethsys>;
+
+		/* mt7621-raeth-gmac2.dtsi 的內容，再照 newifi3.dts 拿掉 gmac2（單一 GMAC） */
+		mac-address = [00 00 00 00 00 00];
+		gmac1-support = "rgmii-1";
+		rgmii-mode-1 = "force-1000";
+		gmac2-phy-address = <0>;
+		gmac1_txq_num = <1>;
+		gmac1_txq_txd_num = <1024>;
+		gmac2_txq_num = <1>;
+		gmac2_txq_txd_num = <1024>;
+		num_rx_desc = <1024>;
+
+		status = "okay";
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		sys_purple {
+			label = "power_2";
+			gpios = <&gpio 6 GPIO_ACTIVE_LOW>;
+		};
+
+		sys_blue {
+			label = "power";
+			gpios = <&gpio 15 GPIO_ACTIVE_LOW>;
+		};
+
+		wan_purple {
+			label = "wan_2";
+			gpios = <&gpio 4 GPIO_ACTIVE_LOW>;
+		};
+
+		wan_blue {
+			label = "wan";
+			gpios = <&gpio 13 GPIO_ACTIVE_LOW>;
+		};
+
+		w2g_blue {
+			label = "sw2g";
+			gpios = <&gpio 14 GPIO_ACTIVE_LOW>;
+		};
+
+		w5g_blue {
+			label = "sw5g";
+			gpios = <&gpio 16 GPIO_ACTIVE_LOW>;
+		};
+
+		usb_blue {
+			label = "usb";
+			gpios = <&gpio 10 GPIO_ACTIVE_LOW>;
+		};
+	};
+
+	/* 4.4 用 gpio-button-hotplug 接這個節點（不是核心的 gpio-keys-polled 驅動） */
+	gpio-keys-polled {
+		compatible = "gpio-keys-polled";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		poll-interval = <20>;
+
+		reset {
+			label = "reset";
+			gpios = <&gpio 3 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_RESTART>;
+		};
+
+		wps {
+			label = "wps";
+			gpios = <&gpio 7 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_WPS_BUTTON>;
+		};
+	};
+
+	gpio_export {
+		compatible = "gpio-export";
+		#size-cells = <0>;
+
+		usb3power {
+			gpio-export,name = "usb3power";
+			gpio-export,output = <1>;
+			gpios = <&gpio 11 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};
+
+/* 4.4 newifi3.dts 的分割，節點名稱照抄（partition@00000 跟 dtsi 的 partition@0 是不同節點，4.4 也是兩個都有） */
+&spi0 {
+	status = "okay";
+
+	m25p80@0 {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <32000000>;
+
+		partition@00000 {
+			label = "Bootloader";
+			reg = <0x00000 0x30000>; /* 192K */
+		};
+
+		partition@30000 {
+			label = "Config";
+			reg = <0x30000 0x10000>; /* 64K */
+		};
+
+		partition@40000 {
+			label = "Factory";
+			reg = <0x40000 0x10000>; /* 64K */
+		};
+
+		partition@50000 {
+			label = "firmware";
+			reg = <0x50000 0x17b0000>; /* 23M */
+		};
+
+		/* 黑潮 DNS 資料區（JFFS2）：0x1800000～0x1f80000，7.5M */
+		partition@1800000 {
+			label = "Kuroshio";
+			reg = <0x1800000 0x780000>; /* 7.5M */
+		};
+
+		partition@2000000 {
+			label = "25Q256JVFQ";
+			reg = <0x00000 0x2000000>; /* 32M */
+		};
+	};
+};
+
+&pcie {
+	status = "okay";
+};
+
+/* 4.4 的 state_default：i2c、uart2、uart3、jtag、wdt 都當 GPIO 用 */
+&state_default {
+	gpio {
+		groups = "i2c", "uart2", "uart3", "jtag", "wdt";
+		function = "gpio";
+	};
+};

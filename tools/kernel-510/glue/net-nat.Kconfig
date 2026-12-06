@@ -1,0 +1,21 @@
+
+# padavan-tw：原廠硬體 NAT（從 4.4 的 net/Kconfig 搬來）
+menuconfig HW_NAT
+	bool "HW NAT support"
+	help
+	  This feature provides a fast path to support network lan/wan nat.
+
+if HW_NAT
+
+choice
+	prompt "NAT Type"
+
+config RA_NAT_NONE
+	bool "None"
+config RA_NAT_HW
+	bool "Hardware"
+endchoice
+
+source "net/nat/hw_nat/Kconfig"
+
+endif

@@ -1,0 +1,38 @@
+# 5.10 核心試編（只編核心與模組，不產生韌體、不發布）
+# 核心樹與設定的做法見 tools/kernel-510/build.sh。只在推送 probe/port-5.10 而且改到 tools/kernel-510 時，或手動執行時跑。
+name: Kernel 5.10 Build
+
+on:
+  push:
+    branches:
+      - "probe/port-5.10"
+    paths:
+      - "tools/kernel-510/**"
+      - "tools/kernel-probe/hooks-5.10.patch"
+      - ".github/workflows/kernel-510.yml"
+  workflow_dispatch:
+
+env:
+  TOOLCHAIN_URL: https://github.com/TurBoTse/padavan/releases/download/toolchain/mipsel-linux-musl.tar.xz
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: 編譯需要的套件與工具鏈
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq flex bison bc libssl-dev libelf-dev >/dev/null
+          mkdir -p "$RUNNER_TEMP/tc" && curl -fsSL --retry 3 "$TOOLCHAIN_URL" | tar xJ -C "$RUNNER_TEMP/tc"
+          g=$(find "$RUNNER_TEMP/tc" -name 'mipsel-linux-musl-gcc' | head -1)
+          dirname "$g" >> "$GITHUB_PATH"
+      - name: 建 5.10 核心樹並編譯
+        run: bash tools/kernel-510/build.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k510
+          path: out/k510/

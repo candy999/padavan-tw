@@ -8,6 +8,10 @@ on:
   push:
     branches:
       - "probe/**"
+    # 只改 5.10 核心試編（kernel-510.yml）時不跑這裡
+    paths-ignore:
+      - "tools/kernel-510/**"
+      - ".github/workflows/kernel-510.yml"
   workflow_dispatch:
 
 env:

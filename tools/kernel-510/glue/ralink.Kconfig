@@ -1,0 +1,10 @@
+
+# padavan-tw：原廠驅動用 4.4 原廠 SDK 的平台符號（RALINK_MT7621），這裡對到 5.10 的 SOC_MT7621
+config RALINK_MT7621
+	def_bool SOC_MT7621
+
+# Newifi3 內建 dts（4.4 是 RALINK_BUILTIN_DTB_NAME="newifi3"）
+config DTB_TW_NEWIFI3
+	bool "Built-in Newifi3 devicetree (padavan-tw)"
+	depends on SOC_MT7621
+	select BUILTIN_DTB
