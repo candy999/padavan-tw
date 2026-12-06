@@ -50,7 +50,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
             bison flex gperf help2man libtool-bin texinfo python3-docutils autopoint gettext ccache \
-            autoconf automake liblzma-dev libltdl-dev liblzo2-dev bc libssl-dev libelf-dev kmod pkg-config >/dev/null
+            autoconf automake liblzma-dev libltdl-dev liblzo2-dev bc libssl-dev libelf-dev kmod pkg-config libgcrypt20-dev >/dev/null
           # 先放到根 Makefile 會找的位置，make 就不會再下載一次
           mkdir -p toolchain/$TOOLCHAIN
           curl -fsSL --retry 3 "$TOOLCHAIN_URL" | tar xJ -C toolchain/$TOOLCHAIN
