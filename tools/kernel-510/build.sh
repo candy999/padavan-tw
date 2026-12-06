@@ -72,6 +72,8 @@ cp "$PAD/include/net/ra_nat.h" include/net/
 cp "$PAD/include/linux/tw_kcompat.h" include/linux/
 mkdir -p arch/mips/include/asm/rt2880 && cp -a "$PAD/arch/mips/include/asm/rt2880/." arch/mips/include/asm/rt2880/
 cp -a "$PAD/drivers/nvram" drivers/
+# nvram 與原廠 Wi-Fi 共用的 flash 讀寫（mt_mtd_read_nm_wifi／mt_mtd_write_nm_wifi），4.4 也是內建
+cp -a "$PAD/drivers/net/wireless/wifi_utility" drivers/net/wireless/
 mkdir -p include/nvram && cp "$PAD/include/nvram/bcmnvram.h" include/nvram/
 cp "$PAD/drivers/gpio/gpio-button-hotplug.c" drivers/gpio/
 cp "$PAD/net/netfilter/xt_webstr.c" "$PAD/net/netfilter/xt_quota2.c" "$PAD/net/netfilter/xt_FULLCONENAT.c" net/netfilter/
@@ -104,6 +106,7 @@ printf 'ifeq ($(CONFIG_RA_NAT_HW),y)\nobj-y += nat/foe_hook/\nendif\nobj-$(CONFI
 cat "$T/glue/netfilter.Kconfig" >> net/netfilter/Kconfig
 printf 'obj-$(CONFIG_NETFILTER_XT_TARGET_FULLCONENAT) += xt_FULLCONENAT.o\nobj-$(CONFIG_NETFILTER_XT_MATCH_QUOTA2) += xt_quota2.o\nobj-$(CONFIG_NETFILTER_XT_MATCH_WEBSTR) += xt_webstr.o\n' >> net/netfilter/Makefile
 echo 'obj-y += nvram/' >> drivers/Makefile
+echo 'obj-y += wifi_utility/' >> drivers/net/wireless/Makefile
 echo 'obj-y += gpio-button-hotplug.o' >> drivers/gpio/Makefile
 cat "$T/glue/ralink.Kconfig" >> arch/mips/ralink/Kconfig
 cp "$OW/ramips/dts/mt7621.dtsi" "$T/dts/newifi3.dts" "$T/dts/mt7621-spi-32m-layout.dtsi" arch/mips/boot/dts/ralink/
@@ -155,7 +158,7 @@ ls -l vmlinux 2>/dev/null > "$O/vmlinux.txt"
 find . -name '*.ko' | sort > "$O/modules.txt"
 cp arch/mips/boot/dts/ralink/newifi3.dtb "$O/" 2>/dev/null
 # 重點目標有沒有編出來
-for f in drivers/net/ethernet/raeth net/nat/foe_hook net/nat/hw_nat drivers/net/wireless/mediatek/mt76x2_ap drivers/net/wireless/mediatek/mt76x3_ap 	drivers/nvram drivers/gpio/gpio-button-hotplug net/netfilter/xt_webstr net/netfilter/xt_quota2 net/netfilter/xt_FULLCONENAT 	drivers/staging/mt7621-pci drivers/spi/spi-mt7621 drivers/watchdog/mt7621_wdt drivers/gpio/gpio-mt7621 drivers/mtd/mtdsplit; do
+for f in drivers/net/ethernet/raeth net/nat/foe_hook net/nat/hw_nat drivers/net/wireless/mediatek/mt76x2_ap drivers/net/wireless/mediatek/mt76x3_ap 	drivers/nvram drivers/net/wireless/wifi_utility drivers/gpio/gpio-button-hotplug net/netfilter/xt_webstr net/netfilter/xt_quota2 net/netfilter/xt_FULLCONENAT 	drivers/staging/mt7621-pci drivers/spi/spi-mt7621 drivers/watchdog/mt7621_wdt drivers/gpio/gpio-mt7621 drivers/mtd/mtdsplit; do
 	out=$(ls -d $f.o $f.ko $f/built-in.a $f/*.ko 2>/dev/null | tr '
 ' ' ')
 	printf '%s	%s
