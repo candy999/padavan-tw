@@ -10,13 +10,21 @@ include $(INCLUDE_DIR)/package.mk
 
 SRC_DIR=./iptables-1.8.7
 
+# padavan-tw：5.10 試驗核心用 headers_install 處理過的標頭（$(LINUXDIR)/usr/include，由 trunk/Makefile 的 dep 產生）；
+# 4.4 照舊直接用核心原始碼的標頭
+ifeq ($(LINUXDIR),linux-5.10.x)
+KERNEL_HDR_DIR := $(ROOTDIR)/$(LINUXDIR)/usr
+else
+KERNEL_HDR_DIR := $(ROOTDIR)/$(LINUXDIR)
+endif
+
 CONFIGURE_ARGS += \
 	--enable-static \
 	--disable-shared \
 	--disable-nftables \
 	--disable-connlabel \
 	--with-xtlibdir=/usr/lib/xtables \
-	--with-kernel=$(ROOTDIR)/$(LINUXDIR) \
+	--with-kernel=$(KERNEL_HDR_DIR) \
 	--with-xt-lock-name="/var/lock/xtables.lock"
 
 $(eval $(call BuildPackage,iptables))

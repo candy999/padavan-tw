@@ -153,6 +153,10 @@ dep: config
 	@echo "\033[1;34m===> 🔍 Preparing kernel configuration for $(FIRMWARE_KERNEL_VER)...\033[0m"
 	@$(MAKEARCH_KERNEL) -C $(LINUXDIR) olddefconfig || { echo "\033[1;31m===> ❌ Kernel olddefconfig failed (error code: $$?)\033[0m"; exit 1; }
 	@$(MAKEARCH_KERNEL) -C $(LINUXDIR) modules_prepare || { echo "\033[1;31m===> ❌ Kernel modules_prepare failed (error code: $$?)\033[0m"; exit 1; }
+ifeq ($(LINUXDIR),linux-5.10.x)
+	@# padavan-tw：5.10 的 uapi 標頭要經過 headers_install 處理（拿掉 __attribute_const__ 等）才能給使用者程式用，輸出在 $(LINUXDIR)/usr/include
+	@$(MAKEARCH_KERNEL) -C $(LINUXDIR) headers || { echo "\033[1;31m===> ❌ Kernel headers failed (error code: $$?)\033[0m"; exit 1; }
+endif
 	@echo "\033[1;32m===> ✅ Kernel configuration prepared\033[0m"
 
 # === Tool Build ===
