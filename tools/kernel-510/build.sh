@@ -122,6 +122,7 @@ step "套 shortcut-fe 核心掛勾"
 python3 "$T/sfe-hooks.py" . > "$O/sfe-hooks.log" 2>&1
 echo $? > "$O/sfe-hooks.rc"
 cat "$O/sfe-hooks.log"
+python3 "$T/uimage-ksz.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
 git add -A && git -c user.name=k -c user.email=k@k commit -qm padavan
 git diff --stat vanilla openwrt | tail -1 > "$O/diffstat-openwrt.txt"
 git diff --stat openwrt padavan | tail -1 > "$O/diffstat-padavan.txt"
@@ -154,6 +155,16 @@ while read -r l; do
 	esac
 done < "$T/newifi3.fragment" > "$O/config-check.txt"
 cat "$O/config-check.txt"
+
+# MODE=prepare：只組核心樹和設定，交給韌體建置（.github/workflows/firmware-510.yml）
+#   核心樹接到 trunk/linux-5.10.x，設定放成 configs/boards/NEWIFI3/kernel-5.10.x.config，之後由 trunk/configure 套範本開關
+if [ "${MODE:-}" = prepare ]; then
+	cp .config "$R/trunk/configs/boards/NEWIFI3/kernel-5.10.x.config"
+	mk mrproper > /dev/null 2>&1
+	rm -rf "$R/trunk/linux-5.10.x" && ln -s "$K" "$R/trunk/linux-5.10.x"
+	echo "核心樹已接到 trunk/linux-5.10.x"
+	exit 0
+fi
 
 step "編譯 vmlinux 與模組"
 mk -k -j"$(nproc)" vmlinux modules > "$O/build.log" 2>&1

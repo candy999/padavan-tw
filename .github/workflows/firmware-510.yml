@@ -1,0 +1,90 @@
+# 5.10 核心試驗韌體（Newifi3，只在 probe/port-5.10 分支；不發布、不打 tag）
+# 1. tools/kernel-510/build.sh 用 MODE=prepare 組出 5.10 核心樹，接到 trunk/linux-5.10.x，設定放成 kernel-5.10.x.config
+# 2. 照正式流程 make NEWIFI3-K510（範本 configs/templates/NEWIFI3-K510.config、台灣版差異 configs/tw/NEWIFI3-K510.config）
+# 結果（韌體、大小、模組清單、核心最終設定、建置紀錄）放在 artifact fw510
+name: Firmware 5.10 (probe)
+
+on:
+  push:
+    branches:
+      - "probe/port-5.10"
+    paths:
+      - "tools/kernel-510/**"
+      - "tools/kernel-probe/hooks-5.10.patch"
+      - "trunk/linux-4.4.x/**"
+      - "trunk/vendors/**"
+      - "trunk/configs/templates/NEWIFI3-K510.config"
+      - "trunk/configs/tw/**"
+      - "trunk/configure"
+      - "trunk/Makefile"
+      - ".github/workflows/firmware-510.yml"
+  workflow_dispatch:
+
+env:
+  TOOLCHAIN: mipsel-linux-musl
+  TOOLCHAIN_URL: https://github.com/TurBoTse/padavan/releases/download/toolchain/mipsel-linux-musl.tar.xz
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 編譯需要的套件與工具鏈
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            bison flex gperf help2man libtool-bin texinfo python3-docutils autopoint gettext ccache \
+            autoconf automake liblzma-dev libltdl-dev liblzo2-dev bc libssl-dev libelf-dev kmod >/dev/null
+          # 先放到根 Makefile 會找的位置，make 就不會再下載一次
+          mkdir -p toolchain/$TOOLCHAIN
+          curl -fsSL --retry 3 "$TOOLCHAIN_URL" | tar xJ -C toolchain/$TOOLCHAIN
+          echo "$GITHUB_WORKSPACE/toolchain/$TOOLCHAIN/bin" >> "$GITHUB_PATH"
+
+      - name: 組 5.10 核心樹
+        run: MODE=prepare bash tools/kernel-510/build.sh
+
+      - name: 編韌體
+        run: |
+          mkdir -p out/fw510
+          set -o pipefail
+          make NEWIFI3-K510 TOOLCHAIN=$TOOLCHAIN TOOLCHAIN_URL=$TOOLCHAIN_URL 2>&1 | tee out/fw510/make.log
+
+      - name: 整理結果
+        if: always()
+        run: |
+          O=out/fw510; L=trunk/linux-5.10.x
+          cp trunk/images/*.trx $O/ 2>/dev/null
+          (cd $O && sha256sum *.trx > SHA256SUMS.txt 2>/dev/null)
+          cp $L/.config $O/kernel-config 2>/dev/null
+          cp trunk/.config $O/firmware-config 2>/dev/null
+          {
+            echo "# 5.10 試驗韌體"
+            echo
+            echo "## 大小（位元組）"
+            ls -l trunk/images/ 2>/dev/null
+            echo
+            echo "firmware 分割：$((0x17b0000))"
+            echo
+            echo "## 核心"
+            ls -l $L/vmlinux 2>/dev/null && mipsel-linux-musl-size $L/vmlinux
+            echo
+            echo "## 根檔案系統"
+            du -sk trunk/romfs 2>/dev/null
+            du -sk trunk/romfs/lib/modules 2>/dev/null
+            echo "模組 $(find trunk/romfs/lib/modules -name '*.ko' 2>/dev/null | wc -l) 個"
+          } > $O/summary.md
+          find trunk/romfs/lib/modules -name '*.ko' -printf '%s\t%P\n' 2>/dev/null | sort -rn > $O/romfs-modules.txt
+          (cd trunk/romfs && find . -type f -printf '%s\t%P\n' | sort -rn | head -80) > $O/romfs-largest.txt 2>/dev/null
+          grep -n -E ': (fatal )?error:|undefined reference|Error [0-9]+|❌' $O/make.log | head -80 > $O/errors.txt
+          cat $O/summary.md; cat $O/errors.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fw510
+          path: out/
+          retention-days: 14

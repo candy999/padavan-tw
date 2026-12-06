@@ -151,7 +151,9 @@
 			reg = <0x40000 0x10000>; /* 64K */
 		};
 
+		/* padavan 的 uImage：mtdsplit 依標頭的 ih_ksz 切成 kernel＋rootfs（uimage-ksz.py） */
 		partition@50000 {
+			compatible = "denx,uimage";
 			label = "firmware";
 			reg = <0x50000 0x17b0000>; /* 23M */
 		};
