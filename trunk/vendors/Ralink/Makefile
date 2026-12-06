@@ -20,6 +20,8 @@ LOAD_ADDR       = $(if $(filter $(CONFIG_PRODUCT),MT7621),81001000,80000000)
 # 載入位址照 vmlinux 的 _text 取，4.4 不變
 ifeq ($(LINUXDIR),linux-5.10.x)
 LOAD_ADDR       = $(shell $(CROSS_COMPILE)nm $(ROOTDIR)/$(LINUXDIR)/vmlinux 2>/dev/null | awk '$$3=="_text"{print substr($$1,length($$1)-7)}')
+# 檔名與標頭的核心版本（標頭名稱欄前 2 個位元組；升級檢查只看 ProductID，不看這裡）
+FIRMWARE_KERNEL_VER = 5.10
 endif
 
 # === Entry address command ===

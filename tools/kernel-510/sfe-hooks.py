@@ -8,6 +8,7 @@
 #    4.4 的做法是把單一接收者整個換成 chain；5.10 這樣改動較小，ctnetlink 不用動。
 # 2. shortcut-fe 的收包掛勾 athrs_fast_nat_recv、skb->fast_forwarded、
 #    快速轉送的封包不送給抓包程式、匯出 nf_ct_tcp_no_window_check。
+# 3. TCP 視窗檢查預設寬鬆（nf_ct_tcp_be_liberal=1），對齊 4.4 沒有視窗檢查的行為。
 #
 # 每個錨點都要找得到，找不到就失敗退出（不要默默略過）。
 import re, sys, os
@@ -153,5 +154,17 @@ def tcp_c(s):
                 '\n#ifdef CONFIG_SHORTCUT_FE\nint nf_ct_tcp_no_window_check __read_mostly = 0;\n'
                 'EXPORT_SYMBOL_GPL(nf_ct_tcp_no_window_check);\n#endif\n' r'\1', s, 'proto_tcp be conservative')
 edit('net/netfilter/nf_conntrack_proto_tcp.c', tcp_c)
+
+# ---- 3. TCP 視窗檢查預設寬鬆（對齊 4.4） ----
+# 4.4（MTK SDK）的 conntrack 把 TCP 視窗檢查整個關掉（nf_ct_tcp_no_window_check 寫死 1）。
+# 原因是硬體 NAT（hw_nat／PPE）接手的連線，封包不經過 conntrack；PPE 項目老化、連線回到軟體路徑時，
+# 序號早已超出 conntrack 記得的視窗，5.10 會判成 INVALID，被防火牆的 INVALID 規則丟掉，長時間下載會卡住。
+# 這裡把 nf_conntrack_tcp_be_liberal 的開機預設改成 1：只有視窗外的 RST 才算 INVALID，其餘照收。
+# 執行中仍可用 /proc/sys/net/netfilter/nf_conntrack_tcp_be_liberal 改回 0。
+def tcp_liberal(s):
+    return sub1(r'\n(static int nf_ct_tcp_be_liberal __read_mostly = )0;\n',
+                r'\n\g<1>1;\t/* padavan-tw：對齊 4.4，見 sfe-hooks.py 第 3 節 */\n', s, 'nf_ct_tcp_be_liberal 預設值')
+log.append('  nf_ct_tcp_be_liberal 預設改成 1')
+edit('net/netfilter/nf_conntrack_proto_tcp.c', tcp_liberal)
 
 print('sfe-hooks: 改了\n  ' + '\n  '.join(log))

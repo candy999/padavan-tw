@@ -135,6 +135,12 @@
 		compatible = "jedec,spi-nor";
 		reg = <0>;
 		spi-max-frequency = <32000000>;
+		/*
+		 * W25Q256 是 32 MB，超過 16 MB 要用 4 位元組位址；板子沒有把 flash 的 RESET 接到系統重置，
+		 * 重開機時 flash 若還停在 4 位元組模式，bootloader 會讀錯。跟 OpenWrt 22.03 的 newifi-d2 一樣
+		 * 標 broken-flash-reset，核心關機／重開前會把 flash 切回 3 位元組模式（4.4 是 32M_REBOOT_FIXUP 那類處理）。
+		 */
+		broken-flash-reset;
 
 		partition@00000 {
 			label = "Bootloader";
