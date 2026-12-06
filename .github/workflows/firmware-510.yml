@@ -56,6 +56,10 @@ jobs:
           mkdir -p out/fw510
           set -o pipefail
           make NEWIFI3-K510 TOOLCHAIN=$TOOLCHAIN TOOLCHAIN_URL=$TOOLCHAIN_URL ${OC:+OC=$OC} 2>&1 | tee out/fw510/make.log
+          # 要求超頻卻沒進核心設定就算失敗（曾被設定檔裡的「is not set」蓋掉）
+          if [ -n "$OC" ] && ! grep -q '^CONFIG_MT7621_OC=y' trunk/linux-5.10.x/.config; then
+            echo "❌ OC=$OC 沒有進核心設定" | tee -a out/fw510/make.log; exit 1
+          fi
 
       - name: 整理結果
         if: always()

@@ -160,7 +160,11 @@ cat "$O/config-check.txt"
 # MODE=prepare：只組核心樹和設定，交給韌體建置（.github/workflows/firmware-510.yml）
 #   核心樹接到 trunk/linux-5.10.x，設定放成 configs/boards/NEWIFI3/kernel-5.10.x.config，之後由 trunk/configure 套範本開關
 if [ "${MODE:-}" = prepare ]; then
-	cp .config "$R/trunk/configs/boards/NEWIFI3/kernel-5.10.x.config"
+	# trunk/configure 用「在某行後面插入」的方式開超頻、cake；檔案裡若已有同一個符號的「is not set」排在後面，
+	# 會蓋掉插入的值（Kconfig 後面的設定優先）。這幾個交給 configure 決定，跟 4.4 的板子設定一樣不放。
+	sed -e '/^CONFIG_MT7621_OC=/d;/^# CONFIG_MT7621_OC is not set/d;/^CONFIG_MT7621_CPU_FREQ=/d' \
+	    -e '/^CONFIG_NET_SCH_CAKE=/d;/^# CONFIG_NET_SCH_CAKE is not set/d' \
+	    .config > "$R/trunk/configs/boards/NEWIFI3/kernel-5.10.x.config"
 	mk mrproper > /dev/null 2>&1
 	rm -rf "$R/trunk/linux-5.10.x" && ln -s "$K" "$R/trunk/linux-5.10.x"
 	echo "核心樹已接到 trunk/linux-5.10.x"
