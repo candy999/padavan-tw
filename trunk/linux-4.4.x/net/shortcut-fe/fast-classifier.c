@@ -178,6 +178,24 @@ static struct genl_family fast_classifier_gnl_family = {
 };
 
 static atomic_t offload_msgs = ATOMIC_INIT(0);
+
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 0, 0))
+/*
+ * padavan-tw：br_dev_update_stats 是 QCA 加在 4.4 橋接器裡的函式，5.x 沒有。
+ * 橋接器的 get_stats64 會把 dev->stats 加進總數，這裡把快速轉送的封包數記在 dev->stats
+ * （呼叫端持有 sfe_connections_lock）。
+ */
+static void br_dev_update_stats(struct net_device *dev, struct rtnl_link_stats64 *nlstats)
+{
+	if (!(dev->priv_flags & IFF_EBRIDGE))
+		return;
+
+	dev->stats.rx_packets += nlstats->rx_packets;
+	dev->stats.rx_bytes += nlstats->rx_bytes;
+	dev->stats.tx_packets += nlstats->tx_packets;
+	dev->stats.tx_bytes += nlstats->tx_bytes;
+}
+#endif
 static atomic_t offload_no_match_msgs = ATOMIC_INIT(0);
 static atomic_t offloaded_msgs = ATOMIC_INIT(0);
 static atomic_t done_msgs = ATOMIC_INIT(0);
@@ -251,7 +269,12 @@ int fast_classifier_recv(struct sk_buff *skb)
 	 * If ingress Qdisc configured, and packet not processed by ingress Qdisc yet
 	 * We cannot accelerate this packet.
 	 */
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 14, 0))
 	if (dev->ingress_queue && !(skb->tc_verd & TC_NCLS)) {
+#else
+	/* padavan-tw：4.14 起沒有 tc_verd；有 ingress qdisc（例如 cake 的 IFB 下行整形）就不加速，讓 tc 處理 */
+	if (rcu_access_pointer(dev->miniq_ingress) && !skb->tc_skip_classify) {
+#endif
 		goto rx_exit;
 	}
 #endif

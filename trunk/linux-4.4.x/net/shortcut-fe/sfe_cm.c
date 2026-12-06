@@ -140,7 +140,12 @@ int sfe_cm_recv(struct sk_buff *skb)
 	 * If ingress Qdisc configured, and packet not processed by ingress Qdisc yet
 	 * We cannot accelerate this packet.
 	 */
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 14, 0))
 	if (dev->ingress_queue && !(skb->tc_verd & TC_NCLS)) {
+#else
+	/* padavan-tw：4.14 起沒有 tc_verd；有 ingress qdisc（例如 cake 的 IFB 下行整形）就不加速，讓 tc 處理 */
+	if (rcu_access_pointer(dev->miniq_ingress) && !skb->tc_skip_classify) {
+#endif
 		return 0;
 	}
 #endif
