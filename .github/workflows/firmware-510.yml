@@ -16,10 +16,13 @@ on:
       - "trunk/vendors/**"
       - "trunk/configs/templates/NEWIFI3-K510.config"
       - "trunk/configs/tw/**"
-      - "trunk/user/rc/**"
-      - "trunk/user/shared/**"
+      - "trunk/configs/boards/**"
+      - "trunk/user/**"
+      - "trunk/libs/**"
+      - "trunk/tools/**"
       - "trunk/configure"
       - "trunk/Makefile"
+      - "Makefile"
       - ".github/workflows/firmware-510.yml"
   workflow_dispatch:
 
@@ -61,6 +64,11 @@ jobs:
           if [ "$(cat out/k510/hooks-apply.rc)" != 0 ]; then cat out/k510/hooks-apply.log; echo "❌ 硬體 NAT 掛勾套用失敗"; exit 1; fi
           # padavan 韌體靠 ih_ksz 切 kernel／rootfs，沒改到就開不了機（12/6 前的 5.10 韌體都漏了這個）
           grep -q 'ih_ksz' trunk/linux-5.10.x/drivers/mtd/mtdsplit/mtdsplit_uimage.c || { echo "❌ mtdsplit_uimage.c 沒有改用 ih_ksz"; exit 1; }
+          # 補丁有一個沒套上、或 fragment 的設定被依賴關係蓋掉，都不往下編（以前只寫在紀錄裡，要人去看）
+          if grep '^FAIL' out/k510/patches.txt; then echo "❌ 有補丁套用失敗"; exit 1; fi
+          if [ -s out/k510/config-check.txt ]; then cat out/k510/config-check.txt; echo "❌ newifi3.fragment 有設定沒生效"; exit 1; fi
+          # 分割直接掛在 flash 節點下時帶 compatible，5.10 的 ofpart 會跳過它，firmware 分割建不出來、開不了機（12/6 審查）
+          if grep -q 'denx,uimage' tools/kernel-510/dts/newifi3.dts; then echo "❌ newifi3.dts 的 firmware 分割不能有 compatible"; exit 1; fi
           C=trunk/configs/boards/NEWIFI3/kernel-5.10.x.config
           sed -i '/^CONFIG_MT7621_L2_WT=/d;/^# CONFIG_MT7621_L2_WT is not set/d' $C
           if [ "${{ matrix.er35 }}" = wt ]; then echo 'CONFIG_MT7621_L2_WT=y' >> $C; else echo '# CONFIG_MT7621_L2_WT is not set' >> $C; fi
@@ -80,6 +88,20 @@ jobs:
           else
             ! grep -q '^CONFIG_MT7621_L2_WT=y' trunk/linux-5.10.x/.config               || { echo "❌ 關 ER35 的版本卻開了" | tee -a out/fw510/make.log; exit 1; }
           fi
+          # make 會把韌體設定再套一次到核心設定，這些少一個就是開不了機或少功能，最後再對一次
+          miss=""
+          for s in RAETH=y RA_HW_NAT=m SHORTCUT_FE=y MTD_SPLIT_UIMAGE_FW=y MTD_ROOTFS_ROOT_DEV=y SQUASHFS_XZ=y \
+                   PCI_MT7621=y JFFS2_FS=y PSTORE_RAM=y WIREGUARD=y NET_SCH_CAKE=m DTB_TW_NEWIFI3=y; do
+            grep -qxF "CONFIG_$s" trunk/linux-5.10.x/.config || miss="$miss $s"
+          done
+          [ -z "$miss" ] || { echo "❌ 核心最終設定少了：$miss" | tee -a out/fw510/make.log; exit 1; }
+          # 韌體不能超過 firmware 分割（0x17b0000）；uImage 載入位址要是 0x80001000，Breed／U-Boot 才會照 4.4 的方式開
+          for f in trunk/images/*.trx; do
+            sz=$(stat -c %s "$f")
+            [ "$sz" -le $((0x17b0000)) ] || { echo "❌ $f 有 $sz 位元組，超過 firmware 分割" | tee -a out/fw510/make.log; exit 1; }
+            la=$(od -An -tx1 -j16 -N4 "$f" | tr -d ' \n')
+            [ "$la" = 80001000 ] || { echo "❌ $f 的載入位址是 0x$la，不是 0x80001000" | tee -a out/fw510/make.log; exit 1; }
+          done
 
       - name: 整理結果
         if: always()

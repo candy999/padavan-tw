@@ -119,7 +119,9 @@ typedef struct httpinfo {
     char  url[URLSIZE];
     int urllen;
 } httpinfo_t;
-static httpinfo_t htinfo;
+/* padavan-tw：原本是一個全域的 htinfo，MT7621 四個執行緒同時過濾封包會互相蓋掉 host／url。
+ * 改成每顆 CPU 一份，用的時候關 BH（同一顆 CPU 上的軟中斷也不會插進來）。放堆疊會太大（1.3K） */
+static DEFINE_PER_CPU(httpinfo_t, htinfo_pcpu);
 
 /* Return 1 for match, 0 for accept, -1 for partial. */
 static int find_pattern2(const char *data, size_t dlen,
@@ -163,8 +165,9 @@ static int find_pattern2(const char *data, size_t dlen,
 
 	/* Here, it means patten match!! */
 	*numoff=i + plen;
-	for (j = *numoff, k = 0; data[j] != term; j++, k++)
-	    if (j > dlen) return -1 ;	/* no terminal char */
+	for (j = *numoff, k = 0; j < dlen && data[j] != term; j++, k++)
+	    ;
+	if (j >= dlen) return -1 ;	/* no terminal char（原本先讀 data[j] 才比界限，會讀過頭一個位元組） */
 
 	*numlen = k;
 	return 1;
@@ -209,8 +212,13 @@ static int mangle_http_header(int flags, unsigned char *data, unsigned int datal
 static int get_http_info(int flags, httpinfo_t *info, const unsigned char *data, unsigned int datalen)
 {
     int found, offset;
-    int hostlen, pathlen;
+    int hostlen = 0, pathlen;	/* 只要 URL 不要 HOST 時（擋 Java／ActiveX）原本沒有初值 */
     int ret = 0;
+
+    info->host[0] = 0;
+    info->hostlen = 0;
+    info->url[0] = 0;
+    info->urllen = 0;	/* 只找到 Host 沒找到 GET 時，不能留著上一個封包的 url */
 
     /* Basic checking, is it HTTP packet? */
     if (datalen < 10)
@@ -251,7 +259,7 @@ static int get_http_info(int flags, httpinfo_t *info, const unsigned char *data,
         	return ret;
 
         ret++;	/* Host found, increase the return value */
-		hostlen = (hostlen < HOSTSIZE) ? hostlen : HOSTSIZE;
+		hostlen = (hostlen < HOSTSIZE) ? hostlen : HOSTSIZE - 1;	/* 後面要放結尾的 0 */
         strncpy(info->host, data + offset, hostlen);
 		 *(info->host + hostlen) = 0;		/* null-terminated */
         info->hostlen = hostlen;
@@ -278,7 +286,7 @@ static int get_http_info(int flags, httpinfo_t *info, const unsigned char *data,
     DEBUGP( PRINTK_LEVEL " pathlen - (sizeof(' HTTP/x.x') %d\n", pathlen - (sizeof(" HTTP/x.x") - 1));
 
     ret++;	/* GET/POST found, increase the return value */
-    pathlen = ((pathlen + hostlen) < URLSIZE) ? pathlen : URLSIZE - hostlen;
+    pathlen = ((pathlen + hostlen) < URLSIZE) ? pathlen : URLSIZE - 1 - hostlen;	/* 同上 */
 	DEBUGP( PRINTK_LEVEL " Make url start from host hostlen %d\n", hostlen);
 	strncpy(info->url, info->host, hostlen);
 	
@@ -321,32 +329,37 @@ static bool xt_webstr_match(const struct sk_buff *skb,  struct xt_action_param *
 	int flags = 0;
 	int found = 0;
 	long int opt = 0;
+	unsigned int thoff, hlen_tcp;
+	httpinfo_t *hti;
 
 	if (info->len < 1)
 	    return 0;
 
+	/* padavan-tw：原本 IPv4 自己用 ihl、IPv6 假設沒有延伸標頭來找 TCP 標頭，長度又用 skb->len（含非線性的部分），
+	 * 但後面只在線性區裡找字串，封包不是線性時會讀到緩衝區外面；也沒排除分段、沒檢查 doff。
+	 * 改用 ip_tables／ip6_tables 已經算好的傳輸層位移（par->thoff，IPv6 會跳過延伸標頭），只看線性區 */
 	if (TW_PAR_FAMILY(par) == NFPROTO_IPV4) {
-		struct iphdr *iph = ip_hdr(skb);
-		if (!iph) {
+		if (ip_hdr(skb)->protocol != IPPROTO_TCP)
 			return 0;
-		}
-		tcph = (void *)iph + iph->ihl*4;
-		data = (void *)tcph + tcph->doff*4;
-		datalen = (skb)->len - (iph->ihl*4) - (tcph->doff*4);
 	}
 #if IS_ENABLED(CONFIG_IPV6)
-	else if (TW_PAR_FAMILY(par) == NFPROTO_IPV6) {
-		struct ipv6hdr *iph = ipv6_hdr(skb);
-		if (!iph) {
-			return 0;
-		}
-		tcph = (void *)iph + sizeof(struct ipv6hdr);
-		data = (void *)tcph + tcph->doff*4;
-		datalen = (skb)->len - sizeof(struct ipv6hdr) - (tcph->doff*4);
-	}
-#endif
+	else if (TW_PAR_FAMILY(par) != NFPROTO_IPV6)
+		return 0;
+#else
 	else
 		return 0;
+#endif
+	if (par->fragoff != 0)
+		return 0;
+	thoff = par->thoff;
+	if (thoff + sizeof(struct tcphdr) > skb_headlen(skb))
+		return 0;
+	tcph = (struct tcphdr *)(skb->data + thoff);
+	hlen_tcp = tcph->doff * 4;
+	if (hlen_tcp < sizeof(struct tcphdr) || thoff + hlen_tcp > skb_headlen(skb))
+		return 0;
+	data = (unsigned char *)tcph + hlen_tcp;
+	datalen = skb_headlen(skb) - thoff - hlen_tcp;
 
 	DEBUGP( PRINTK_LEVEL "\n************************************************\n"
 		"%s: type=%s\n", __FUNCTION__, (info->type == XT_WEBSTR_URL) 
@@ -385,8 +398,12 @@ static bool xt_webstr_match(const struct sk_buff *skb,  struct xt_action_param *
 	/* Get the http header info */
 
     DEBUGP( PRINTK_LEVEL "%s:, skb->len=%d, datalen=%d seq=%u\n", __FUNCTION__,skb->len, datalen, ntohl(tcph->seq));
-	if (get_http_info(flags, &htinfo, data, datalen) < 1)
+	local_bh_disable();
+	hti = this_cpu_ptr(&htinfo_pcpu);
+	if (get_http_info(flags, hti, data, datalen) < 1) {
+	    local_bh_enable();
 	    return 0;
+	}
 
 	/* Check if the http header content contains the forbidden keyword */
 	if (info->type == XT_WEBSTR_HOST || info->type == XT_WEBSTR_URL) {
@@ -396,18 +413,18 @@ static bool xt_webstr_match(const struct sk_buff *skb,  struct xt_action_param *
 	    char *chtemp;
 
 	    if (info->type == XT_WEBSTR_HOST) {
-		haystack = htinfo.host;
-		hlen = htinfo.hostlen;
+		haystack = hti->host;
+		hlen = hti->hostlen;
 	    }
 	    else {
-		haystack = htinfo.url;
-		hlen = htinfo.urllen;
+		haystack = hti->url;
+		hlen = hti->urllen;
 	    }
 	    split(needle, wordlist, next, TOKEN) {
 	        /* Don't include '://' as part of the word being searched for */
 	        chtemp = strstr(needle, "://");
 	        if (NULL != chtemp)
-	            strcpy(needle, chtemp + 3);
+	            memmove(needle, chtemp + 3, strlen(chtemp + 3) + 1);	/* 來源目的重疊，不能用 strcpy */
 		nlen = strlen(needle);
 		DEBUGP( PRINTK_LEVEL "keyword=%s, nlen=%d, hlen=%d\n", needle, nlen, hlen);
 		if (!nlen || !hlen || nlen > hlen) continue;
@@ -420,15 +437,17 @@ static bool xt_webstr_match(const struct sk_buff *skb,  struct xt_action_param *
 	else {		/* XT_WEBSTR_CONTENT */
 	    int vicelen;
 
+	    /* 下面拿 url 結尾比副檔名，先確認 url 夠長，不然會讀到 url 前面 */
+
 	    if (opt & BLK_JAVA) {
 		vicelen = sizeof(".js") - 1;
-		if (strncasecmp(htinfo.url + htinfo.urllen - vicelen, ".js", vicelen) == 0) {
+		if (hti->urllen >= vicelen && strncasecmp(hti->url + hti->urllen - vicelen, ".js", vicelen) == 0) {
 		    DEBUGP( PRINTK_LEVEL "%s: MATCH....java\n", __FUNCTION__);
 		    found = 1;
 		    goto match_ret;
 		}
 		vicelen = sizeof(".class") - 1;
-		if (strncasecmp(htinfo.url + htinfo.urllen - vicelen, ".class", vicelen) == 0) {
+		if (hti->urllen >= vicelen && strncasecmp(hti->url + hti->urllen - vicelen, ".class", vicelen) == 0) {
 		    DEBUGP( PRINTK_LEVEL "%s: MATCH....java\n", __FUNCTION__);
 		    found = 1;
 		    goto match_ret;
@@ -436,20 +455,20 @@ static bool xt_webstr_match(const struct sk_buff *skb,  struct xt_action_param *
 	    }
 	    if (opt & BLK_ACTIVE){
 		vicelen = sizeof(".ocx") - 1;
-		if (strncasecmp(htinfo.url + htinfo.urllen - vicelen, ".ocx", vicelen) == 0) {
+		if (hti->urllen >= vicelen && strncasecmp(hti->url + hti->urllen - vicelen, ".ocx", vicelen) == 0) {
 		    DEBUGP( PRINTK_LEVEL "%s: MATCH....activex\n", __FUNCTION__);
 		    found = 1;
 		    goto match_ret;
 		}
 		vicelen = sizeof(".cab") - 1;
-		if (strncasecmp(htinfo.url + htinfo.urllen - vicelen, ".cab", vicelen) == 0) {
+		if (hti->urllen >= vicelen && strncasecmp(hti->url + hti->urllen - vicelen, ".cab", vicelen) == 0) {
 		    DEBUGP( PRINTK_LEVEL "%s: MATCH....activex\n", __FUNCTION__);
 		    found = 1;
 		    goto match_ret;
 		}
 	    }
 	    if (opt & BLK_PROXY){
-		if (strncasecmp(htinfo.url + htinfo.hostlen, "http://", sizeof("http://") - 1) == 0) {
+		if (strncasecmp(hti->url + hti->hostlen, "http://", sizeof("http://") - 1) == 0) {
 		    DEBUGP( PRINTK_LEVEL "%s: MATCH....proxy\n", __FUNCTION__);
 		    found = 1;
 		    goto match_ret;
@@ -458,6 +477,7 @@ static bool xt_webstr_match(const struct sk_buff *skb,  struct xt_action_param *
 	}
 
 match_ret:
+	local_bh_enable();
 	DEBUGP( PRINTK_LEVEL "%s: Verdict =======> %s \n",__FUNCTION__
 		, found ? "MATCH FOUND" : "MATCH NOT FOUND");
 

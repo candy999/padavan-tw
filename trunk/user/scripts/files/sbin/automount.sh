@@ -42,6 +42,11 @@ fi
 
 dev_label=`echo "$ID_FS_LABEL" | tr -d '\/:*?"<>|~$^' | sed 's/ /_/g'`
 [ "$dev_label" == "NO_NAME" ] && dev_label=""
+# padavan-tw：標籤會變成 /media/<標籤>。「.」「..」會掛到 /media 本身或上一層；kuroshio、mtd_rwfs 是系統自己的掛載點，
+# 下面那段會先 umount -f 掉它們（黑潮的資料區）再掛隨身碟。這些標籤改用 /media/<裝置名稱>
+case "$dev_label" in
+.*|kuroshio|mtd_rwfs) dev_label="" ;;
+esac
 
 mnt_legacy="/media/$2"
 if [ -z "$dev_label" ] ; then

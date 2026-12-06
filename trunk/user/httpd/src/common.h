@@ -106,9 +106,11 @@ typedef uint8_t u8;
 #define EVM_RESTART_WIREGUARD	(1ULL << 62)
 #define EVM_RESTART_SQM		    (1ULL << 63)
 
-#define EVM_RESTART_REBOOT		(1ULL << 64)
+/* padavan-tw：上游寫 1ULL << 64、<< 65，超過 64 位元（編譯時有 -Wshift-count-overflow 警告），GCC 算成 0：
+ * 「非區網登入不能改密碼／腳本」的保護和改 sw_mode、usb3_disable 後的自動重開都沒作用。改用沒人用的 55、56 */
+#define EVM_RESTART_REBOOT		(1ULL << 55)
 
-#define EVM_BLOCK_UNSAFE		(1ULL << 65) /* special case */
+#define EVM_BLOCK_UNSAFE		(1ULL << 56) /* special case */
 
 
 #define EVT_RESTART_FIREWALL	1

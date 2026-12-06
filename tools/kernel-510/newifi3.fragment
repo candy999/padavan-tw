@@ -36,7 +36,8 @@ CONFIG_MTD_SPI_NOR=y
 CONFIG_MTD_SPLIT_FIRMWARE=y
 CONFIG_MTD_SPLIT_FIRMWARE_NAME="firmware"
 CONFIG_MTD_SPLIT_UIMAGE_FW=y
-CONFIG_MTD_SPLIT_SQUASHFS_ROOT=y
+# 4.4 的 /proc/mtd 沒有 rootfs_data；開著的話 5.10 會在 squashfs 後面多切一塊可寫的 rootfs_data（約 6.8 MB、沒人管），mtd 編號也跟 4.4 不同
+# CONFIG_MTD_SPLIT_SQUASHFS_ROOT is not set
 CONFIG_MTD_OF_PARTS=y
 # 5.10 內建的 exFAT、WireGuard 取代 4.4 的外掛版本
 CONFIG_EXFAT_FS=m
@@ -61,3 +62,21 @@ CONFIG_NET_ACT_MIRRED=m
 CONFIG_NET_ACT_CONNMARK=m
 CONFIG_IFB=m
 CONFIG_RPS=y
+# 12/6 審查：下面這些在 5.10 是新符號或預設值不同，沒指定就吃 Kconfig 預設，跟 4.4（也跟 OpenWrt）不一樣，
+# 收送包路徑有成本，QoS／吞吐量跟 4.4 比會失準。照 4.4 設
+# 預設佇列規則：4.4 的 sch_generic.c 寫死 fq_codel；5.10 沒設會是 pfifo_fast
+CONFIG_NET_SCH_DEFAULT=y
+CONFIG_DEFAULT_FQ_CODEL=y
+# 4.4 是 STACKPROTECTOR（一般）；5.10 預設 STRONG
+CONFIG_STACKPROTECTOR=y
+# CONFIG_STACKPROTECTOR_STRONG is not set
+# 4.4 沒有「每個函式的區域變數清零」
+CONFIG_INIT_STACK_NONE=y
+# CONFIG_INIT_STACK_ALL_ZERO is not set
+# CONFIG_IO_URING is not set
+# PCIe 省電：4.4 沒有；開著可能讓 PCIe Wi-Fi 晶片進低功耗狀態，OpenWrt 也關
+# CONFIG_PCIEASPM is not set
+# 計時器：4.4 是固定週期（HZ_PERIODIC）
+CONFIG_HZ_PERIODIC=y
+# CONFIG_NO_HZ_IDLE is not set
+# CONFIG_NO_HZ_FULL is not set

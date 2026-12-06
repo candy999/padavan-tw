@@ -477,7 +477,10 @@ int fe_hw_lro_recv(struct net_device *dev,
 		rx_skb = raeth_build_skb(rx_data, skb_size);
 
 		if (unlikely(!rx_skb)) {
-			put_page(virt_to_head_page(rx_data));
+			/* rx_data 還掛在接收環上（skb_err 會拿它重新給硬體），不能釋放；要收的是這輪新配的 new_data。原本的 put_page 對 kmalloc 的緩衝區也不對 */
+			dma_unmap_single(dev->dev.parent, dma_addr,
+					 map_size, DMA_FROM_DEVICE);
+			raeth_free_skb_data(new_data);
 			pr_err("build_skb failed\n");
 			goto skb_err;
 		}

@@ -110,7 +110,7 @@ static struct {
 	int nev;
 } g_ww;
 
-static long
+static long long	/* padavan-tw：原本 long（MIPS32 是 32 位元），開機 24.86 天後毫秒數溢位變負，自動重撥在第 25～50 天失效 */
 mono_ms(void)
 {
 	struct timespec ts;
@@ -216,7 +216,7 @@ probe_round(int fd)
 	unsigned char buf[64], rbuf[512];
 	struct icmphdr *icmp = (struct icmphdr *)buf;
 	struct sockaddr_in to, from;
-	long deadline;
+	long long deadline;
 	int i, pending = 0;
 
 	for (i = 0; i < NTARGETS; i++) {
@@ -372,7 +372,7 @@ ww_tcp_any(void)
 {
 	static const struct { const char *ip; int port; } tt[] = { { "1.1.1.1", 443 }, { "168.95.1.1", 53 }, { "8.8.8.8", 53 } };
 	int fd[3], i, ok = 0;
-	long deadline = mono_ms() + 3000;
+	long long deadline = mono_ms() + 3000;
 
 	for (i = 0; i < 3; i++) {
 		struct sockaddr_in sa;
@@ -684,7 +684,8 @@ tw_stats_main(int argc, char **argv)
 		memset(g_t[i].slot_id, 0xff, sizeof(g_t[i].slot_id));	/* -1：還沒有資料 */
 
 	while (!g_stop) {
-		long t0 = mono_ms(), left;
+		long long t0 = mono_ms();
+		long left;
 
 		update_targets();
 		probe_round(fd);

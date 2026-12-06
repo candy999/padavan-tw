@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <unistd.h>
 #include <signal.h>
 
@@ -36,9 +37,14 @@ unescape(char *s)
 	while ((s = strpbrk(s, "%+"))) {
 		/* Parse %xx */
 		if (*s == '%') {
-			sscanf(s + 1, "%02x", &c);
-			*s++ = (char) c;
-			strncpy(s, s + 2, strlen(s) + 1);
+			/* padavan-tw：結尾不完整的 %（例如 "a%4"）原本 c 沒有初始化，strncpy 又在重疊的區域複製、
+			 * 多讀結尾之後 2 個位元組。不是兩個十六進位數字就當一般字元 */
+			if (isxdigit((unsigned char)s[1]) && isxdigit((unsigned char)s[2])) {
+				sscanf(s + 1, "%02x", &c);
+				*s++ = (char) c;
+				memmove(s, s + 2, strlen(s + 2) + 1);
+			} else
+				s++;
 		}
 		/* Space is special */
 		else if (*s == '+')
@@ -99,7 +105,7 @@ init_cgi(char *query)
 	while (strsep(&q, "&;"))
 		nel++;
 	if (htab == NULL)
-		htab = calloc(1, sizeof(htab));
+		htab = calloc(1, sizeof(*htab));	/* padavan-tw：原本是指標的大小 */
 	hcreate_r(nel, htab);
 
 	for (q = query; q < (query + len);) {

@@ -526,8 +526,16 @@ load_user_config(FILE *fp, const char *dir_name, const char *file_name, const ch
 			if (forbid_list && is_param_forbidden(line, forbid_list))
 				continue;
 			
-			line[strlen(line) - 1] = '\n';
-			fprintf(fp, line);
+			/* padavan-tw：原本 fprintf(fp, line)，設定行裡有 % 會被當格式字串；
+			 * 最後一行沒有換行時還會把最後一個字換成換行 */
+			{
+				size_t n = strlen(line);
+				if (line[n - 1] != '\n' && n < sizeof(line) - 1) {
+					line[n] = '\n';
+					line[n + 1] = '\0';
+				}
+			}
+			fputs(line, fp);
 		}
 		
 		fclose(fp_user);

@@ -58,6 +58,19 @@ g_buf_alloc(char *g_buf_now)
 	return (g_buf_now);
 }
 
+/* padavan-tw：把 nvram 值放進 g_buf_pool，以剩下的空間為上限。原本 strcpy 沒有上限，
+ * 某個值太長（SSH nvram set、還原設定檔）會蓋掉 init（PID 1）的資料，防火牆重建時當掉、每次開機都重開 */
+static char *
+g_buf_put(const char *s)
+{
+	size_t left = sizeof(g_buf_pool) - (size_t)(g_buf - g_buf_pool);
+
+	if (left < 2)
+		return "";
+	snprintf(g_buf, left, "%s", s);
+	return (g_buf_alloc(g_buf));
+}
+
 static char *
 proto_conv(const char *proto_name, int idx)
 {
@@ -113,9 +126,7 @@ portrange_conv(const char *port_name, int idx)
 	char itemname_arr[32];
 
 	snprintf(itemname_arr, sizeof(itemname_arr), "%s%d", port_name, idx);
-	strcpy(g_buf, nvram_safe_get(itemname_arr));
-
-	return (g_buf_alloc(g_buf));
+	return g_buf_put(nvram_safe_get(itemname_arr));
 }
 
 static char *
@@ -124,9 +135,7 @@ ip_conv(const char *ip_name, int idx)
 	char itemname_arr[32];
 
 	snprintf(itemname_arr, sizeof(itemname_arr), "%s%d", ip_name, idx);
-	strcpy(g_buf, nvram_safe_get(itemname_arr));
-
-	return (g_buf_alloc(g_buf));
+	return g_buf_put(nvram_safe_get(itemname_arr));
 }
 
 static char *
@@ -135,9 +144,7 @@ general_conv(const char *ip_name, int idx)
 	char itemname_arr[32];
 
 	snprintf(itemname_arr, sizeof(itemname_arr), "%s%d", ip_name, idx);
-	strcpy(g_buf, nvram_safe_get(itemname_arr));
-
-	return (g_buf_alloc(g_buf));
+	return g_buf_put(nvram_safe_get(itemname_arr));
 }
 
 static char *
@@ -272,7 +279,8 @@ iprange_ex_conv(const char *ip_name, int idx)
 	i=j=k=0;
 	mask=32;
 
-	while (*(ip+i)) {
+	/* padavan-tw：startip／endip 只有 16 位元組，原本沒有上限（值太長會蓋掉堆疊） */
+	while (*(ip+i) && j < 15 && k < 15) {
 		if (*(ip+i)=='*') {
 			startip[j++] = '0';
 			endip[k++] = '0';
@@ -1396,10 +1404,20 @@ ipt_raw_rules(char *lan_if, char *lan_ip)
 	fprintf(fp, ":%s %s [0:0]\n", "PREROUTING", "ACCEPT");
 	fprintf(fp, ":%s %s [0:0]\n", "OUTPUT", "ACCEPT");
 
+	/* padavan-tw（12/6）：「強制 DNS」或黑潮積極劫持把區網送到外部的 53 埠轉給路由器（nat 表的 DNAT）時，
+	 * dnsmasq 的回覆是「來源 lan_ip:53、從 br0 出去」，會符合下面 OUTPUT 那條而被標成不追蹤，
+	 * NAT 的反向轉換就不做：裝置問 8.8.8.8，回覆卻從路由器的 IP 回來，多數解析器會丟掉而逾時。
+	 * 有轉址時不加 br0 那兩條（lo 照舊）。代價是這段改回要追蹤 */
+	int dns_dnat = nvram_match("redirect_all_dns", "1");
+#if defined (APP_KUROSHIO)
+	if (is_kuroshio_hijack())
+		dns_dnat = 1;
+#endif
+
 	if (i_notrack) {
 		fprintf(fp, "-A %s -i %s -j CT --notrack\n", "PREROUTING", "lo");
 		fprintf(fp, "-A %s -o %s -j CT --notrack\n", "OUTPUT", "lo");
-		if (lan_ip && is_valid_ipv4(lan_ip)) {
+		if (!dns_dnat && lan_ip && is_valid_ipv4(lan_ip)) {
 			fprintf(fp, "-A %s -i %s -d %s -p udp --dport %d -j CT --notrack\n", "PREROUTING", lan_if, lan_ip, 53);
 			fprintf(fp, "-A %s -o %s -s %s -p udp --sport %d -j CT --notrack\n", "OUTPUT", lan_if, lan_ip, 53);
 		}

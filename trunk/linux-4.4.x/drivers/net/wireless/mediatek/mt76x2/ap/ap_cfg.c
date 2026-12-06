@@ -4084,7 +4084,7 @@ INT RTMPAPSetInformation(
 				break;
 			}
 			req_data = (struct btm_req_data *)Buf;
-			if (sizeof(struct btm_req_data) + req_data->btm_req_len > wrq->u.data.length)
+			if (req_data->btm_req_len > wrq->u.data.length - sizeof(struct btm_req_data))	/* 原本相加會溢位（btm_req_len 接近 4G 時繞過檢查）；上面已確定 length >= sizeof */
 				Status = -EINVAL;
 			else if ((pEntry = MacTableLookup(pAd, req_data->peer_mac_addr)) == NULL)
 				Status = -ENOENT;

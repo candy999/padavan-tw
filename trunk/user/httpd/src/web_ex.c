@@ -157,6 +157,16 @@ sys_script(char *name)
 #else
 	char s_addr[INET_ADDRSTRLEN];
 #endif
+	const char *c;
+
+	/* padavan-tw：名稱來自請求參數（action_script、update.cgi 的 arg1），原本含空白就整串交給 system()，
+	 * 等於可以執行任意指令。名稱只收英數字與 _ . -（前端用到的都符合），不符就不做 */
+	if (!name || !*name || name[0] == '.')
+		return;
+	for (c = name; *c; c++) {
+		if (!isalnum((unsigned char)*c) && *c != '_' && *c != '.' && *c != '-')
+			return;
+	}
 	snprintf(scmd, sizeof(scmd), "/tmp/%s", name);
 
 	if (strcmp(name,"syscmd.sh")==0)
@@ -253,12 +263,10 @@ sys_script(char *name)
 	{
 		notify_rc("restart_dms_rescan");
 	}
-	else if (strstr(scmd, " ") == 0) // no parameter, run script with eval
+	else	// 名稱已過濾，不會有空白；照原本的做法執行 /tmp 下同名的腳本（不經 shell）
 	{
 		eval(scmd);
 	}
-	else
-		system(scmd);
 }
 
 static int
@@ -476,7 +484,8 @@ ej_nvram_get_x(int eid, webs_t wp, int argc, char **argv)
 
 	cn = nvram_safe_get(name);
 	for (c = cn; *c; c++) {
-		if (*c < 0 || (*c >= 0x20 && *c != '"' && *c != '&' && *c != '<' && *c != '>'))
+		/* padavan-tw：反斜線也轉成 &#92;（值含 \ 時，頁面上 "…" 裡的 JS 字串會壞掉，例如 PPPoE 帳號 corp\user） */
+		if (*c < 0 || (*c >= 0x20 && *c != '"' && *c != '&' && *c != '<' && *c != '>' && *c != '\\'))
 			ret += fprintf(wp, "%c", *c);
 		else
 			ret += fprintf(wp, "&#%d;", *c);
@@ -771,6 +780,9 @@ validate_cgi(webs_t wp, int sid)
 
 	/* Validate and set variables in table order */
 	for (v = GetVariables(sid); v->name != NULL; v++) {
+		/* padavan-tw：跟 update_variables_ex 一樣，非區網登入不能改敏感設定（原本這條路沒檢查） */
+		if (!get_login_safe() && (v->event_mask & EVM_BLOCK_UNSAFE))
+			continue;
 		snprintf(name, sizeof(name), "%s", v->name);
 		if ((value = websGetVar(wp, name, NULL))) {
 			if (strcmp(v->longname, "Group") && strcmp(v->longname, "File"))
@@ -1240,6 +1252,11 @@ update_variables_ex(int eid, webs_t wp, int argc, char **argv)
 			if (!strcmp(GetServiceId(sid), serviceId))
 				break;
 			sid++;
+		}
+		/* padavan-tw：不認得的服務名稱（例如已移除的 APP）原本會讓 GetVariables 回傳 NULL、httpd 當掉；略過 */
+		if (GetServiceId(sid) == NULL) {
+			sid_list = sid_list+strlen(serviceId)+1;
+			continue;
 		}
 		
 		if (!strcmp(action_mode, "  Save  ") || !strcmp(action_mode, " Apply ")) {
@@ -2473,7 +2490,17 @@ wol_action_hook(int eid, webs_t wp, int argc, char **argv)
 	{
 		wol_mac[0] = '\0';
 	}
-	
+
+	/* padavan-tw：wol_mac 會拼進指令，只收 xx:xx:xx:xx:xx:xx（原本 17 字元就原樣照用） */
+	if (wol_mac[0]) {
+		for (i = 0; i < 17; i++) {
+			if ((i % 3 == 2) ? (wol_mac[i] != ':') : !isxdigit((unsigned char)wol_mac[i])) {
+				wol_mac[0] = '\0';
+				break;
+			}
+		}
+	}
+
 	sys_result = -1;
 	
 	if (wol_mac[0])
@@ -3786,6 +3813,10 @@ apply_cgi(const char *url, webs_t wp)
 					break;
 				++sid;
 			}
+			if (GetServiceId(sid) == NULL) {	/* padavan-tw：不認得的服務名稱，略過（同上） */
+				sid_list = sid_list+strlen(serviceId)+1;
+				continue;
+			}
 			
 			if (!strcmp(value, "  Save  ") || !strcmp(value, " Apply "))
 				validate_cgi(wp, sid);
@@ -3795,7 +3826,7 @@ apply_cgi(const char *url, webs_t wp)
 				char *value1 = websGetVar(wp, "action_mode", NULL);
 				if (value1 != NULL) {
 					char groupId[64];
-					snprintf(groupId, sizeof(groupId), websGetVar(wp, "group_id", ""));
+					snprintf(groupId, sizeof(groupId), "%s", websGetVar(wp, "group_id", ""));
 					
 					if (!strncmp(value1, " Delete ", 8))
 						apply_cgi_group(wp, sid, NULL, groupId, GROUP_FLAG_DELETE);
@@ -4156,6 +4187,10 @@ do_update_cgi(const char *url, FILE *stream)
 	char *argv[16];
 
 	pattern = get_cgi("output");
+	/* padavan-tw：原本可以用請求參數呼叫任何 ej 函式（nvram_get_x 讀密碼、nvram_dump 讀任意檔並執行腳本）。
+	 * 前端只用 bandwidth、netdev（三個流量頁），只放行這兩個 */
+	if (pattern != NULL && strcmp(pattern, "bandwidth") != 0 && strcmp(pattern, "netdev") != 0)
+		pattern = NULL;
 	if (pattern != NULL) {
 		for (handler = &ej_handlers[0]; handler->pattern; handler++) {
 			if (strcmp(handler->pattern, pattern) == 0) {
@@ -4422,7 +4457,7 @@ kuroshio_view_needs_safe(const char *path)
 static void
 kuroshio_api_out(const char *url, FILE *stream)
 {
-	char cmd[1024], buf[1024];
+	char cmd[1280], buf[1024];	/* padavan-tw：q 最長 1024，原本 cmd 也是 1024，接近上限時指令被截斷、少了結尾引號 */
 	const char *op, *path, *q, *n;
 	int is_post = kuroshio_api_is_post;
 	FILE *fp;

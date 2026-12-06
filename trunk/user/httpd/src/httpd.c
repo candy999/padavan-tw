@@ -113,6 +113,52 @@ char req_referer[256] = {0};
 char req_fetch_site[16] = {0};	/* Sec-Fetch-Site：瀏覽器標的請求來源（same-origin、same-site、cross-site、none）；只有 HTTPS 才會送 */
 int req_tw_header = 0;		/* 有 X-TW-Request 標頭：後台自己的頁面用 fetch 送的（別的網站加不了自訂標頭） */
 
+/* padavan-tw：整個後台的 CSRF 防護（原本只有黑潮的三個端點有）。
+ * 瀏覽器會自動帶上 Basic 認證，別的網站只要讓已登入的瀏覽器打 /apply.cgi?action_mode=%20Reboot%20、
+ * 送表單到 start_apply.htm 或 upgrade.cgi，就能重開機、改設定、刷韌體。
+ * 回傳：1＝同源，0＝沒有來源資訊（curl 之類的工具），-1＝跨來源（含 Origin: null） */
+static int
+tw_req_origin(void)
+{
+	const char *src = req_origin[0] ? req_origin : req_referer;
+	const char *h;
+	size_t n;
+
+	if (!src[0])
+		return 0;
+	if (!req_host[0] || strcmp(src, "null") == 0)
+		return -1;
+	h = strstr(src, "://");
+	if (!h)
+		return -1;
+	h += 3;
+	n = strcspn(h, "/?#");
+	return (n == strlen(req_host) && strncasecmp(h, req_host, n) == 0) ? 1 : -1;
+}
+
+/* 要擋就回傳 1。
+ * - POST：來源明確是別的網站就擋；沒有來源資訊的照舊放行（瀏覽器跨來源 POST 一定帶 Origin，curl 腳本不帶）
+ * - 會改設定或執行動作的端點，帶參數的 GET 一定要同源：跨來源的 GET 可以用 referrerpolicy 把 Referer 拿掉，
+ *   所以不能只擋「來源不符」。後台自己的頁面（連結、$.getJSON）都會帶同源的 Referer */
+static int
+tw_csrf_block(const char *file, int is_post, const char *query)
+{
+	static const char *const side_effect[] = {
+		"apply.cgi", "start_apply.htm", "start_apply2.htm", "wol_action.asp", "applydb.cgi", NULL
+	};
+	int i, st = tw_req_origin();
+
+	if (is_post)
+		return st < 0;
+	if (!query || !*query)
+		return 0;
+	for (i = 0; side_effect[i]; i++) {
+		if (strncmp(file, side_effect[i], strlen(side_effect[i])) == 0)
+			return st != 1;
+	}
+	return 0;
+}
+
 static int daemon_exit = 0;
 static int http_has_lang = 0;
 static int http_acl_mode = 0;
@@ -1039,6 +1085,13 @@ handle_request(FILE *conn_fp, const conn_item_t *item)
 
 		if (login_state == 2)
 			http_login(&conn_ip);
+	}
+
+	if (handler->need_auth && tw_csrf_block(file, method_id == HTTP_METHOD_POST, query)) {
+		if (method_id == HTTP_METHOD_POST)
+			eat_post_data(conn_fp, clen);
+		send_error( 403, "Forbidden", NULL, "Cross-site request blocked.", conn_fp );
+		return;
 	}
 
 	if (method_id == HTTP_METHOD_POST) {

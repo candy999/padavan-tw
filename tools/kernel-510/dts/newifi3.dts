@@ -21,7 +21,7 @@
 
 	/* 跟 4.4 一樣：保留 0x0FE00000 起 1 MB 給 ramoops，說明見 4.4 的 newifi3.dts */
 	chosen {
-		bootargs = "console=ttyS0,115200 memmap=1M$0x0FE00000 ramoops.mem_address=0x0FE00000 ramoops.mem_size=0x100000 ramoops.console_size=0x80000 ramoops.record_size=0x20000 ramoops.mem_type=1";
+		bootargs = "console=ttyS0,115200 memmap=1M$0x0FE00000 ramoops.mem_address=0x0FE00000 ramoops.mem_size=0x100000 ramoops.console_size=0x80000 ramoops.record_size=0x20000 ramoops.mem_type=1 debug rootfstype=squashfs";
 	};
 
 	/* raeth 用 of_iomap 讀這段（4.4 的 ethsys 節點，0x1e000000 起 32K） */
@@ -157,9 +157,12 @@
 			reg = <0x40000 0x10000>; /* 64K */
 		};
 
-		/* padavan 的 uImage：mtdsplit 依標頭的 ih_ksz 切成 kernel＋rootfs（uimage-ksz.py） */
+		/* padavan 的 uImage：mtdsplit 依標頭的 ih_ksz 切成 kernel＋rootfs（uimage-ksz.py）。
+		 * 不能加 compatible = "denx,uimage"（12/6 審查抓到，之前的 5.10 韌體都有這行）：這份 dts 的分割直接掛在 flash 節點下
+		 * （沒有 partitions { compatible = "fixed-partitions"; } 那一層），5.10 的 ofpart 遇到這種寫法會跳過所有帶
+		 * compatible 的子節點，firmware 分割根本不會建立、找不到 rootfs。沒有 compatible 時，OpenWrt 的 400 補丁
+		 * 依名稱（CONFIG_MTD_SPLIT_FIRMWARE_NAME="firmware"）切，跟 4.4 一樣 */
 		partition@50000 {
-			compatible = "denx,uimage";
 			label = "firmware";
 			reg = <0x50000 0x17b0000>; /* 23M */
 		};

@@ -33,7 +33,7 @@ git sparse-checkout set --no-cone /target/linux/generic/ /target/linux/ramips/ &
 OW=$W/owrt/target/linux
 
 cd "$K" || exit 1
-git init -q . && git add -A && git -c user.name=k -c user.email=k@k commit -qm vanilla   # 之後用 git diff 看改了什麼
+git init -q . && git add -A && git -c user.name=k -c user.email=k@k commit -qm vanilla && git tag vanilla   # 之後用 git diff 看改了什麼（12/6 補 tag：只 commit 沒有叫 vanilla 的 ref，diffstat 一直是空的）
 
 step "放 OpenWrt 的檔案"
 cp -a "$OW/generic/files/." .
@@ -62,7 +62,7 @@ for g in backport-5.10 pending-5.10 hack-5.10; do
 done
 step "套 OpenWrt ramips/patches-5.10"
 for f in $(ls "$OW/ramips/patches-5.10"/*.patch | sort); do apply_one ramips "$f"; done
-git add -A && git -c user.name=k -c user.email=k@k commit -qm openwrt
+git add -A && git -c user.name=k -c user.email=k@k commit -qm openwrt && git tag openwrt
 
 step "放 padavan 的驅動與檔案"
 cp -a "$PAD/drivers/net/ethernet/raeth" drivers/net/ethernet/
@@ -125,7 +125,7 @@ cat "$O/sfe-hooks.log"
 python3 "$T/uimage-ksz.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
 python3 "$T/mt7621-oc.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
 python3 "$T/mt7621-er35.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
-git add -A && git -c user.name=k -c user.email=k@k commit -qm padavan
+git add -A && git -c user.name=k -c user.email=k@k commit -qm padavan && git tag padavan
 git diff --stat vanilla openwrt | tail -1 > "$O/diffstat-openwrt.txt"
 git diff --stat openwrt padavan | tail -1 > "$O/diffstat-padavan.txt"
 
@@ -167,12 +167,15 @@ if [ "${MODE:-}" = prepare ]; then
 	    -e '/^CONFIG_NET_SCH_CAKE=/d;/^# CONFIG_NET_SCH_CAKE is not set/d' \
 	    .config > "$R/trunk/configs/boards/NEWIFI3/kernel-5.10.x.config"
 	mk mrproper > /dev/null 2>&1
+	# 核心樹是 git（看 diff 用），setlocalversion 會在版本後面加「+」（5.10.276+）。放空的 .scmversion 就不加
+	touch .scmversion
 	rm -rf "$R/trunk/linux-5.10.x" && ln -s "$K" "$R/trunk/linux-5.10.x"
 	echo "核心樹已接到 trunk/linux-5.10.x"
 	exit 0
 fi
 
 step "編譯 vmlinux 與模組"
+touch .scmversion
 mk -k -j"$(nproc)" vmlinux modules > "$O/build.log" 2>&1
 echo $? > "$O/build.rc"
 grep -nE ': (fatal )?error:|undefined reference|Error [0-9]+|ERROR: modpost' "$O/build.log" | sort -u > "$O/errors.txt"
