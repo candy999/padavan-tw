@@ -19,3 +19,10 @@ config MT7621_CPU_FREQ
 	string "MT7621 CPU PLL value (padavan-tw)"
 	depends on MT7621_OC
 	default "0x312"
+
+# ER35（MT7621 L2 快取勘誤）：開機最早期把 L2 全面改成 write-through，同 4.4 head.S 的做法（不含 4.4 的低端 16 MB DMA 區）。
+# 見 tools/kernel-510/mt7621-er35.py。關掉時開機訊息仍會印出 L2 的 CCA override 狀態。
+config MT7621_L2_WT
+	bool "MT7621 L2 write-through for ER35 (padavan-tw)"
+	depends on SOC_MT7621
+	default y
