@@ -68,7 +68,7 @@ jobs:
           if grep '^FAIL' out/k510/patches.txt; then echo "❌ 有補丁套用失敗"; exit 1; fi
           if [ -s out/k510/config-check.txt ]; then cat out/k510/config-check.txt; echo "❌ newifi3.fragment 有設定沒生效"; exit 1; fi
           # 分割直接掛在 flash 節點下時帶 compatible，5.10 的 ofpart 會跳過它，firmware 分割建不出來、開不了機（12/6 審查）
-          if grep -q 'denx,uimage' tools/kernel-510/dts/newifi3.dts; then echo "❌ newifi3.dts 的 firmware 分割不能有 compatible"; exit 1; fi
+          if grep -v '^\s*\(/\*\|\*\)' tools/kernel-510/dts/newifi3.dts | grep -q '"denx,uimage"'; then echo "❌ newifi3.dts 的 firmware 分割不能有 compatible"; exit 1; fi
           C=trunk/configs/boards/NEWIFI3/kernel-5.10.x.config
           sed -i '/^CONFIG_MT7621_L2_WT=/d;/^# CONFIG_MT7621_L2_WT is not set/d' $C
           if [ "${{ matrix.er35 }}" = wt ]; then echo 'CONFIG_MT7621_L2_WT=y' >> $C; else echo '# CONFIG_MT7621_L2_WT is not set' >> $C; fi
@@ -107,7 +107,7 @@ jobs:
         if: always()
         run: |
           set +e
-          O=out/fw510; L=trunk/linux-5.10.x
+          O=out/fw510; L=trunk/linux-5.10.x; mkdir -p $O
           for f in trunk/images/*.trx; do cp "$f" "$O/$(basename "${f%.trx}")-er35${{ matrix.er35 }}.trx"; done 2>/dev/null
           (cd $O && sha256sum *.trx > SHA256SUMS.txt 2>/dev/null)
           cp $L/.config $O/kernel-config 2>/dev/null

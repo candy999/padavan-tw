@@ -158,7 +158,7 @@
 		};
 
 		/* padavan 的 uImage：mtdsplit 依標頭的 ih_ksz 切成 kernel＋rootfs（uimage-ksz.py）。
-		 * 不能加 compatible = "denx,uimage"（12/6 審查抓到，之前的 5.10 韌體都有這行）：這份 dts 的分割直接掛在 flash 節點下
+		 * 不能加 denx 的 uimage compatible（12/6 審查抓到，之前的 5.10 韌體都有這行）：這份 dts 的分割直接掛在 flash 節點下
 		 * （沒有 partitions { compatible = "fixed-partitions"; } 那一層），5.10 的 ofpart 遇到這種寫法會跳過所有帶
 		 * compatible 的子節點，firmware 分割根本不會建立、找不到 rootfs。沒有 compatible 時，OpenWrt 的 400 補丁
 		 * 依名稱（CONFIG_MTD_SPLIT_FIRMWARE_NAME="firmware"）切，跟 4.4 一樣 */
