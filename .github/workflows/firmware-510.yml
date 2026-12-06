@@ -58,6 +58,9 @@ jobs:
           MODE=prepare bash tools/kernel-510/build.sh
           # 核心補丁腳本（shortcut-fe 掛勾、uImage、超頻、ER35）有一個失敗就停
           if [ "$(cat out/k510/sfe-hooks.rc)" != 0 ]; then cat out/k510/sfe-hooks.log; echo "❌ 核心補丁腳本失敗"; exit 1; fi
+          if [ "$(cat out/k510/hooks-apply.rc)" != 0 ]; then cat out/k510/hooks-apply.log; echo "❌ 硬體 NAT 掛勾套用失敗"; exit 1; fi
+          # padavan 韌體靠 ih_ksz 切 kernel／rootfs，沒改到就開不了機（12/6 前的 5.10 韌體都漏了這個）
+          grep -q 'ih_ksz' trunk/linux-5.10.x/drivers/mtd/mtdsplit/mtdsplit_uimage.c || { echo "❌ mtdsplit_uimage.c 沒有改用 ih_ksz"; exit 1; }
           C=trunk/configs/boards/NEWIFI3/kernel-5.10.x.config
           sed -i '/^CONFIG_MT7621_L2_WT=/d;/^# CONFIG_MT7621_L2_WT is not set/d' $C
           if [ "${{ matrix.er35 }}" = wt ]; then echo 'CONFIG_MT7621_L2_WT=y' >> $C; else echo '# CONFIG_MT7621_L2_WT is not set' >> $C; fi

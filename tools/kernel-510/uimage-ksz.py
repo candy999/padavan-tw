@@ -16,9 +16,12 @@ s, n = re.subn(r'\n(\s*)uint8_t(\s+)ih_name\[IH_NMLEN\];([^\n]*)\n',
 if n != 1:
     sys.exit('uimage-ksz: 找不到 struct uimage_header 的 ih_name')
 
-s, n = re.subn(r'uimage_size = sizeof\(\*header\)\s*\+\s*be32_to_cpu\(header->ih_size\)\s*\+\s*ret;',
-               'uimage_size = header->ih_ksz ? be32_to_cpu(header->ih_ksz) + ret :\n'
-               '\t\t\t\tsizeof(*header) + be32_to_cpu(header->ih_size) + ret;', s, count=1)
+# OpenWrt 22.03 是 `sizeof(*header) + be32_to_cpu(header->ih_size) + header_offset + extralen;`（較舊的是 `+ ret`）。
+# 後面加的項目照抄，只把「標頭＋ih_size」換成 ih_ksz（ih_ksz 已含標頭）。
+# 12/6 之前寫死 `+ ret`，在 22.03 上一直沒套到（build.sh 只記 rc、沒擋），現在工作流程會擋。
+s, n = re.subn(r'uimage_size = sizeof\(\*header\)\s*\+\s*be32_to_cpu\(header->ih_size\)((?:\s*\+\s*\w+)+);',
+               r'uimage_size = header->ih_ksz ? be32_to_cpu(header->ih_ksz)\1 :' '\n'
+               r'\t\t\t\tsizeof(*header) + be32_to_cpu(header->ih_size)\1;', s, count=1)
 if n != 1:
     sys.exit('uimage-ksz: 找不到 uimage_size 的計算')
 
