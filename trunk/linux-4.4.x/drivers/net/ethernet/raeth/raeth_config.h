@@ -25,9 +25,12 @@
 #define CONFIG_QDMA_QOS_MARK
 #endif
 
-#if !defined(CONFIG_SOC_MT7621)
+/* padavan-tw：CONFIG_RAETH_MT7621_NAPI（核心設定）＝MT7621 也用 NAPI 收包（只用 napi_rx，中斷仍是 ei_interrupt） */
+#if !defined(CONFIG_SOC_MT7621) || defined(CONFIG_RAETH_MT7621_NAPI)
 #define CONFIG_RAETH_NAPI
+#if !defined(CONFIG_SOC_MT7621)
 #define CONFIG_RAETH_TX_RX_INT_SEPARATION
+#endif
 /*#define CONFIG_RAETH_NAPI_TX_RX*/
 #define CONFIG_RAETH_NAPI_RX_ONLY
 #endif
@@ -35,7 +38,9 @@
 #if defined(CONFIG_SOC_MT7621)
 #define CONFIG_GE1_RGMII_FORCE_1000
 //#define CONFIG_GE1_RGMII_FORCE_1200
+#if !defined(CONFIG_RAETH_MT7621_NAPI)
 #define CONFIG_RA_NETWORK_TASKLET_BH
+#endif
 #endif
 /*CONFIG_RA_NETWORK_TASKLET_BH*/
 /*CONFIG_RA_NETWORK_WORKQUEUE_BH*/

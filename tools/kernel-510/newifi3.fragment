@@ -8,6 +8,8 @@ CONFIG_MIPS_CMDLINE_FROM_DTB=y
 # CONFIG_CMDLINE_BOOL is not set
 # 有線網路用原廠 raeth，不用 mtk_eth_soc＋DSA（兩者都比對 mediatek,mt7621-eth）
 CONFIG_RAETH=y
+# 收包用 NAPI（原廠在 MT7621 用 HI tasklet），可再用 raeth.napi_threaded 改成核心執行緒
+CONFIG_RAETH_MT7621_NAPI=y
 # CONFIG_NET_MEDIATEK_SOC is not set
 # CONFIG_NET_DSA is not set
 # 按鍵用 gpio-button-hotplug，不能同時開核心的 gpio-keys-polled

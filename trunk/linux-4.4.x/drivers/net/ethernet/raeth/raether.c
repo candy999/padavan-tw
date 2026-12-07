@@ -709,6 +709,41 @@ static void ei_func_register(struct END_DEVICE *ei_local)
 #endif
 }
 
+#ifdef CONFIG_RAETH_MT7621_NAPI
+/*
+ * padavan-tw：MT7621 用 NAPI 收包（CONFIG_RAETH_MT7621_NAPI）。
+ * ei_interrupt 已清掉中斷狀態、關掉收包中斷，這裡收完再打開，跟 ei_receive（tasklet）一樣。
+ * rt2880_eth_recv 最多收 budget+1 包、回傳「收到的包數＋1」，撞到上限或丟包時回傳 budget+1，
+ * 所以用 budget-1 去呼叫：回傳 >= budget 就當還有，回傳 budget；否則收了 ret-1 包。
+ */
+static int raeth_poll_rx_mt7621(struct napi_struct *napi, int budget)
+{
+	struct END_DEVICE *ei_local =
+	    container_of(napi, struct END_DEVICE, napi_rx);
+	struct net_device *dev = dev_raether;
+	unsigned long reg_int_mask, flags;
+	int ret, done;
+
+	if (unlikely(ei_local->tx_ring_full))
+		return budget;	/* 跟 tasklet 一樣，送出環滿時先不收（只有 PDMA 送出會發生） */
+
+	ret = ei_local->ei_eth_recv(dev, napi, budget - 1);
+	if (ret >= budget)
+		return budget;
+	done = ret > 0 ? ret - 1 : 0;
+
+	if (napi_complete_done(napi, done)) {
+		spin_lock_irqsave(&ei_local->irq_lock, flags);
+		/* Enable RX interrupt */
+		reg_int_mask = sys_reg_read(ei_local->fe_rx_int_enable);
+		sys_reg_write(ei_local->fe_rx_int_enable,
+			      reg_int_mask | ei_local->rx_mask);
+		spin_unlock_irqrestore(&ei_local->irq_lock, flags);
+	}
+	return done;
+}
+#endif
+
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
 /*
  * padavan-tw：threaded NAPI（5.12 的功能，OpenWrt 22.03 回移到 5.10）。
@@ -790,7 +825,12 @@ static int __init ei_init(struct net_device *dev)
 			} else {
 				netif_napi_add(&ei_local->dummy_dev,
 					       &ei_local->napi_rx,
-					       raeth_poll_rx, MTK_NAPI_WEIGHT);
+#ifdef CONFIG_RAETH_MT7621_NAPI
+					       raeth_poll_rx_mt7621,
+#else
+					       raeth_poll_rx,
+#endif
+					       MTK_NAPI_WEIGHT);
 			}
 		} else {
 			netif_napi_add(&ei_local->dummy_dev, &ei_local->napi,
@@ -1327,6 +1367,10 @@ static irqreturn_t ei_interrupt(int irq, void *dev_id)
 
 		if (ei_local->features & FE_INT_WORKQ)
 			schedule_work(&ei_local->rx_wq);
+#ifdef CONFIG_RAETH_MT7621_NAPI
+		else if (ei_local->features & FE_INT_NAPI)
+			napi_schedule(&ei_local->napi_rx);
+#endif
 		else
 			tasklet_hi_schedule(&ei_local->rx_tasklet);
 	} else if (recv == 1 && ei_local->tx_ring_full == 1) {
@@ -1855,7 +1899,9 @@ static int fe_int_enable(struct net_device *dev)
 	if (ei_local->architecture & (GE1_SGMII_AN | GE2_SGMII_AN)) {
 		err0 = request_irq(ei_local->irq0, ei_fe_interrupt,
 				   MT_TRIGGER_LOW, dev->name, dev);
-	} else if (ei_local->features & FE_INT_NAPI) {
+	} else if ((ei_local->features & FE_INT_NAPI) &&
+		   !IS_ENABLED(CONFIG_RAETH_MT7621_NAPI)) {
+		/* MT7621 的 NAPI 收包仍用下面的 ei_interrupt（QDMA 的中斷暫存器只有它處理） */
 		if (ei_local->features & FE_INT_NAPI_TX_RX)
 			err0 =
 			    request_irq(ei_local->irq0, ei_interrupt_napi_sep,

@@ -90,7 +90,7 @@ jobs:
           fi
           # make 會把韌體設定再套一次到核心設定，這些少一個就是開不了機或少功能，最後再對一次
           miss=""
-          for s in RAETH=y RA_HW_NAT=m SHORTCUT_FE=y MTD_SPLIT_UIMAGE_FW=y MTD_ROOTFS_ROOT_DEV=y SQUASHFS_XZ=y \
+          for s in RAETH=y RAETH_MT7621_NAPI=y RA_HW_NAT=m SHORTCUT_FE=y MTD_SPLIT_UIMAGE_FW=y MTD_ROOTFS_ROOT_DEV=y SQUASHFS_XZ=y \
                    PCI_MT7621=y JFFS2_FS=y PSTORE_RAM=y WIREGUARD=y NET_SCH_CAKE=m DTB_TW_NEWIFI3=y; do
             grep -qxF "CONFIG_$s" trunk/linux-5.10.x/.config || miss="$miss $s"
           done
