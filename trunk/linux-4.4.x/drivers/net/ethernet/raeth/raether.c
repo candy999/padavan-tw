@@ -15,6 +15,7 @@
 #include "raether.h"
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
 #include <linux/dma-map-ops.h>	/* padavan-tw：arch_setup_dma_ops 5.10 起宣告在這裡 */
+#include <linux/rtnetlink.h>	/* padavan-tw：threaded NAPI 開關用 rtnl_lock */
 #endif
 #include "ra_mac.h"
 #include "ra_ioctl.h"
@@ -708,6 +709,46 @@ static void ei_func_register(struct END_DEVICE *ei_local)
 #endif
 }
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+/*
+ * padavan-tw：threaded NAPI（5.12 的功能，OpenWrt 22.03 回移到 5.10）。
+ * raeth 的 NAPI 掛在 dummy_dev 上，不在 eth2，所以 /sys/class/net/eth2/threaded 寫入會回 EOPNOTSUPP。
+ * 改用這個參數切換（做法同 mtk_eth_soc 在 dummy_dev 上設 threaded）：
+ *   /sys/module/raeth/parameters/napi_threaded（執行中可改）、開機參數 raeth.napi_threaded=1
+ * 預設關（跟原本一樣走軟中斷）；開了以後收包在核心執行緒 napi/raeth-N 裡做，可以被排到別的 CPU。
+ */
+static bool raeth_napi_threaded;
+static bool raeth_napi_added;
+
+static int raeth_napi_threaded_set(const char *val, const struct kernel_param *kp)
+{
+	struct END_DEVICE *ei_local;
+	bool on;
+	int err = kstrtobool(val, &on);
+
+	if (err)
+		return err;
+	if (!raeth_napi_added || !dev_raether) {
+		raeth_napi_threaded = on;	/* 還沒建 NAPI：開機參數，ei_init 時套用 */
+		return 0;
+	}
+	ei_local = netdev_priv(dev_raether);
+	rtnl_lock();
+	err = dev_set_threaded(&ei_local->dummy_dev, on);
+	rtnl_unlock();
+	if (!err)
+		raeth_napi_threaded = on;
+	return err;
+}
+
+static const struct kernel_param_ops raeth_napi_threaded_ops = {
+	.set = raeth_napi_threaded_set,
+	.get = param_get_bool,
+};
+module_param_cb(napi_threaded, &raeth_napi_threaded_ops, &raeth_napi_threaded, 0644);
+MODULE_PARM_DESC(napi_threaded, "NAPI 在核心執行緒裡跑（threaded NAPI）");
+#endif
+
 static int __init ei_init(struct net_device *dev)
 {
 	struct END_DEVICE *ei_local = netdev_priv(dev);
@@ -756,6 +797,16 @@ static int __init ei_init(struct net_device *dev)
 				       raeth_poll_full, MTK_NAPI_WEIGHT);
 		}
 	}
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+	if (ei_local->features & FE_INT_NAPI) {
+		/* 執行緒名稱 napi/raeth-N；ndo_init 時已經拿著 rtnl */
+		strlcpy(ei_local->dummy_dev.name, "raeth", IFNAMSIZ);
+		raeth_napi_added = true;
+		if (raeth_napi_threaded && dev_set_threaded(&ei_local->dummy_dev, true))
+			raeth_napi_threaded = false;
+	}
+#endif
 
 	spin_lock_init(&ei_local->page_lock);
 	spin_lock_init(&ei_local->irq_lock);
