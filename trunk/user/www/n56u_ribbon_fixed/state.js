@@ -65,6 +65,9 @@ function disableCheckChangedStatus(){
 }
 
 function update_internet_status(){
+	/* padavan-tw：新的總覽（index.asp）沒有舊網路地圖的 showMapWANStatus，只有 Main_NetMap.asp 有 */
+	if (typeof(showMapWANStatus) !== 'function')
+		return;
 	if (new_wan_internet == '1')
 		showMapWANStatus(1);
 	else if(new_wan_internet == '2')

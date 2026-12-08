@@ -166,6 +166,7 @@ wifi_clear() {
 	for d in $(wifi_devs); do
 		tc qdisc show dev $d 2>/dev/null | grep -q "qdisc prio 1:" && tc qdisc del dev $d root 2>/dev/null
 	done
+	[ -d $D ] && echo off > $D/wifi
 }
 wifi_apply() {	# 依目前 nvram；模式 0 或 twq_wifi=0 時只清掉
 	wifi_clear
