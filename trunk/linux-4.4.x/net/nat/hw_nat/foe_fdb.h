@@ -731,6 +731,9 @@ int foe_un_bind_entry(struct hwnat_args *opt);
 int foe_drop_entry(struct hwnat_args *opt);
 int foe_del_entry_by_num(uint32_t entry_num);
 void foe_tbl_clean(void);
+/* padavan-tw：MT7621 表格每 128 格有 7 格不能用（見 foe_fdb.c） */
+int foe_is_bad_entry(uint32_t index);
+void foe_mark_bad_entries(void);
 int foe_dump_cache_entry(void);
 /* EXPORT FUNCTION*/
 int32_t get_pppoe_sid(struct sk_buff *skb, uint32_t vlan_gap, uint16_t *sid, uint16_t *ppp_tag);

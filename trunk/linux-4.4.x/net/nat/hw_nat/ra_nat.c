@@ -348,13 +348,6 @@ static int foe_alloc_tbl(uint32_t num_of_entry, struct device *dev)
 #if defined(CONFIG_RA_HW_NAT_PACKET_SAMPLING)
 	u32 ps_tbl_size;
 #endif
-#if defined(CONFIG_RA_HW_NAT_IPV6) && defined(CONFIG_RALINK_MT7621)
-	struct foe_entry *entry;
-	int boundary_entry_offset[7] = { 12, 25, 38, 51, 76, 89, 102 };
-	/*these entries are bad every 128 entries */
-	int entry_base = 0;
-	int bad_entry, i, j;
-#endif
 	dma_addr_t ppe_phy_foebase_tmp;
 #if defined(CONFIG_ARCH_MT7622)
 #if defined(CONFIG_PPE_MIB)
@@ -415,17 +408,8 @@ static int foe_alloc_tbl(uint32_t num_of_entry, struct device *dev)
 	//}
 //#endif
 
-#if defined(CONFIG_RA_HW_NAT_IPV6) && defined(CONFIG_RALINK_MT7621)
-	for (i = 0; entry_base < num_of_entry; i++) {
-		/* set bad entries as static */
-		for (j = 0; j < 7; j++) {
-			bad_entry = entry_base + boundary_entry_offset[j];
-			entry = &ppe_foe_base[bad_entry];
-			entry->udib1.sta = 1;
-		}
-		entry_base = (i + 1) * 128;
-	}
-#endif
+	/* set bad entries as static（padavan-tw：抽成 foe_mark_bad_entries()，清表時也要補回，見 foe_fdb.c） */
+	foe_mark_bad_entries();
 
 #if defined(CONFIG_RA_HW_NAT_PACKET_SAMPLING)
 	ps_tbl_size = num_of_entry * sizeof(struct ps_entry);
@@ -756,6 +740,9 @@ module_param(tw_force_cpu_down, ulong, 0444);
 module_param(tw_force_cpu_err, ulong, 0444);
 module_param(tw_ka_dup, ulong, 0444);
 module_param(tw_ka_dup_wlan, ulong, 0444);
+/* padavan-tw：落在 MT7621 壞格、所以沒有綁定的次數（正常應該一直是 0，見 foe_fdb.c foe_is_bad_entry） */
+static unsigned long tw_bad_entry_skip;
+module_param(tw_bad_entry_skip, ulong, 0444);
 module_param(tw_ka_uc, ulong, 0444);
 module_param(tw_ka_mc, ulong, 0444);
 
@@ -3022,6 +3009,14 @@ int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
 	
 	if (FOE_ENTRY_NUM(skb) >= FOE_4TB_SIZ) {
 		/* pr_info("FOE_ENTRY_NUM(skb)=%x\n", FOE_ENTRY_NUM(skb)); */
+		return 1;
+	}
+
+	/* padavan-tw：MT7621 的壞格不綁定（綁了以後硬體轉送的封包會全部不見），照一般路徑走；
+	 * 正常情況壞格有 static 標記，硬體不會用到，這裡是保險（見 foe_fdb.c foe_is_bad_entry）。
+	 * 只擋「要綁定」的封包，保活、取樣等其他情況照原本處理 */
+	if (FOE_AI(skb) == HIT_UNBIND_RATE_REACH && foe_is_bad_entry(FOE_ENTRY_NUM(skb))) {
+		tw_bad_entry_skip++;
 		return 1;
 	}
 
