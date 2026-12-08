@@ -497,6 +497,7 @@ static int fast_classifier_update_protocol(struct sfe_connection_create *p_sic, 
 		p_sic->dest_td_max_end = ct->proto.tcp.seen[1].td_maxend;
 
 		if (nf_ct_tcp_no_window_check
+		    || sfe_ct_tcp_be_liberal(ct)
 		    || (ct->proto.tcp.seen[0].flags & IP_CT_TCP_FLAG_BE_LIBERAL)
 		    || (ct->proto.tcp.seen[1].flags & IP_CT_TCP_FLAG_BE_LIBERAL)) {
 			p_sic->flags |= SFE_CREATE_FLAG_NO_SEQ_CHECK;
