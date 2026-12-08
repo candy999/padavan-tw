@@ -472,6 +472,8 @@ int foe_bind_entry(struct hwnat_args *opt1)
 {
 	struct foe_entry *entry;
 
+	if (opt1->entry_num >= FOE_4TB_SIZ || foe_is_bad_entry(opt1->entry_num))
+		return HWNAT_FAIL;	/* padavan-tw：壞格不綁（見 foe_is_bad_entry） */
 	entry = &ppe_foe_base[opt1->entry_num];
 
 	/* restore right information block1 */
@@ -576,9 +578,12 @@ void foe_tbl_clean(void)
 	u32 foe_tbl_size;
 
 	foe_tbl_size = FOE_4TB_SIZ * sizeof(struct foe_entry);
+	/* padavan-tw：跟 ppe_tbl_clear 一樣，清表期間先停止建新條目，免得硬體在補回 static 前用到壞格 */
+	reg_modify_bits(PPE_FOE_CFG, ONLY_FWD_CPU, 4, 2);
 	memset(ppe_foe_base, 0, foe_tbl_size);
 	foe_mark_bad_entries();	/* padavan-tw：清表會把壞格的 static 標記一起清掉 */
 	ppe_set_cache_ebl();	/*clear HWNAT cache */
+	reg_modify_bits(PPE_FOE_CFG, FWD_CPU_BUILD_ENTRY, 4, 2);
 }
 EXPORT_SYMBOL(foe_tbl_clean);
 

@@ -743,6 +743,10 @@ module_param(tw_ka_dup_wlan, ulong, 0444);
 /* padavan-tw：落在 MT7621 壞格、所以沒有綁定的次數（正常應該一直是 0，見 foe_fdb.c foe_is_bad_entry） */
 static unsigned long tw_bad_entry_skip;
 module_param(tw_bad_entry_skip, ulong, 0444);
+/* padavan-tw：交回 CPU 的封包帶著「要綁定」的 CPU reason（QDMA 模式下是無效值）／條目不是 BIND 的次數 */
+static unsigned long tw_fcpu_stale_reach, tw_fcpu_notbind;
+module_param(tw_fcpu_stale_reach, ulong, 0444);
+module_param(tw_fcpu_notbind, ulong, 0444);
 module_param(tw_ka_uc, ulong, 0444);
 module_param(tw_ka_mc, ulong, 0444);
 
@@ -1198,6 +1202,10 @@ int hitbind_force_to_cpu_handler(struct sk_buff *skb, struct foe_entry *entry)
 	u16 vir_if_idx = 0;
 
 	tw_force_cpu++;
+	/* padavan-tw：QDMA QoS 模式下收包描述的 CPU reason／格號是無效的（見 ppe_rx_handler 的原廠註解），
+	 * 剛好是 HIT_UNBIND_RATE_REACH 時記下來（送出前會清掉，見下面） */
+	if (FOE_AI(skb) == HIT_UNBIND_RATE_REACH)
+		tw_fcpu_stale_reach++;
 	vir_if_idx = remove_vlan_tag(skb);
 	if (vir_if_idx != 65535) {
 		if (vir_if_idx >= FOE_4TB_SIZ) {
@@ -1238,8 +1246,15 @@ int hitbind_force_to_cpu_handler(struct sk_buff *skb, struct foe_entry *entry)
 		tw_trace_entry("fcpu-nonwlan", (u32)(entry - ppe_foe_base), entry, skb, -1);
 	if (!netif_running(skb->dev) || !netif_carrier_ok(skb->dev))
 		tw_force_cpu_down++;
+	if (entry->bfib1.state != BIND)
+		tw_fcpu_notbind++;
 	skb_set_network_header(skb, 0);
 	skb_push(skb, ETH_HLEN);	/* pointer to layer2 header */
+	/* padavan-tw：這個封包已經由硬體轉送完，送進 Wi-Fi 之前清掉頭尾的 FOE 資訊。
+	 * 不清的話，Wi-Fi 驅動送出時呼叫 ra_sw_nat_hook_tx → ppe_tx_handler，會拿無效的 CPU reason／格號
+	 * （QDMA 模式）當成「要綁定」，把這個封包的位址寫進別人的格，讓那條連線被硬體轉錯直到老化 */
+	hwnat_set_headroom_zero(skb);
+	hwnat_set_tailroom_zero(skb);
 	rc = dev_queue_xmit(skb);
 	if (rc < 0 || rc == NET_XMIT_DROP)
 		tw_force_cpu_err++;
