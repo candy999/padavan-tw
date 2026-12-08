@@ -757,7 +757,7 @@ module_param(tw_fcpu_notbind, ulong, 0444);
  * 「先寫其他欄位、wmb、最後寫 ib1、清快取」。預設 3。 */
 static int tw_bind_commit = 3;
 module_param(tw_bind_commit, int, 0644);
-/* padavan-tw：綁定後馬上讀回表格：狀態不是 BIND／送往 CPU 且走 QDMA 的條目 vlan_layer 變 0 的次數 */
+/* padavan-tw：綁定後馬上讀回表格（只看 IPv4）：狀態不是 BIND／送回 CPU（往 Wi-Fi）的條目 vlan_layer 變 0 的次數 */
 static unsigned long tw_bind_state_lost, tw_bind_vlan_lost;
 module_param(tw_bind_state_lost, ulong, 0444);
 module_param(tw_bind_vlan_lost, ulong, 0444);
@@ -3007,6 +3007,8 @@ int get_skb_interface(struct sk_buff *skb)
 		return 0;
 }
 /* padavan-tw：綁定用的暫存區讀寫（見 tw_bind_commit）。表格是 dma_alloc_coherent 的不快取記憶體，逐字讀寫 */
+static DEFINE_SPINLOCK(tw_cah_lock);	/* ppe_set_cache_ebl 是三次讀改寫，兩顆 CPU 同時綁定時會互蓋 */
+
 static void tw_foe_read(struct foe_entry *sw, struct foe_entry *hw)
 {
 	const volatile u32 *s = (const volatile u32 *)hw;
@@ -3028,8 +3030,13 @@ static void tw_foe_commit(struct foe_entry *hw, const struct foe_entry *sw)
 	wmb();
 	d[0] = s[0];				/* 一次寫入：時間戳、vlan_layer 等與 BIND 同時生效 */
 	wmb();
-	if (tw_bind_commit & 2)
-		ppe_set_cache_ebl();		/* 清 PPE 快取，避免硬體拿快取裡未綁定的舊內容 */
+	if (tw_bind_commit & 2) {		/* 清 PPE 快取，避免硬體拿快取裡未綁定的舊內容 */
+		unsigned long flags;
+
+		spin_lock_irqsave(&tw_cah_lock, flags);
+		ppe_set_cache_ebl();
+		spin_unlock_irqrestore(&tw_cah_lock, flags);
+	}
 }
 
 static void tw_bind_check(struct foe_entry *hw)
@@ -3039,9 +3046,8 @@ static void tw_bind_check(struct foe_entry *hw)
 	ib1.w = *(volatile u32 *)hw;
 	if (ib1.b.state != BIND)
 		tw_bind_state_lost++;
-	else if (IS_IPV4_GRP(hw) && hw->ipv4_hnapt.iblk2.fqos && hw->ipv4_hnapt.iblk2.dp == 0 &&
-		 ib1.b.vlan_layer == 0)
-		tw_bind_vlan_lost++;
+	else if (IS_IPV4_GRP(hw) && hw->ipv4_hnapt.iblk2.dp == 0 && ib1.b.vlan_layer == 0)
+		tw_bind_vlan_lost++;	/* 送回 CPU（往 Wi-Fi）的條目一定帶 vlan 層，不論 fqos；fqos=0 時掉了不會卡，fqos=1 會 */
 }
 
 int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
@@ -3327,6 +3333,8 @@ int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
 		if (entry != tw_hw) {
 			tw_foe_commit(tw_hw, entry);
 			entry = tw_hw;
+			if (debug_level >= 1)	/* ppe_set_entry_bind 裡的傾印是寫回前的表格，這裡補印寫回後的 */
+				foe_dump_entry(FOE_ENTRY_NUM(skb));
 		}
 		tw_bind_check(tw_hw);
 #if defined(CONFIG_RA_HW_NAT_PACKET_SAMPLING)
