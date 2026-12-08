@@ -1,0 +1,19 @@
+{
+ "mode": 2,
+ "state": "normal",
+ "note": "",
+ "method": "B",
+ "base_ms": 3.7,
+ "rtt_ms": 4.1,
+ "delta_ms": 0.4,
+ "dn_kbps": 2400,
+ "up_kbps": 380,
+ "cap_dn_kbps": 0,
+ "cap_up_kbps": 0,
+ "peak_dn_kbps": 512000,
+ "peak_up_kbps": 527000,
+ "lock_s": 0,
+ "threaded": "Y",
+ "wifi": "ok",
+ "events": []
+}

@@ -2366,5 +2366,11 @@ start_firewall_ex(void)
 	module_smart_unload("iptable_raw", 0);
 	module_smart_unload("iptable_mangle", 0);
 	module_smart_unload("ip6table_mangle", 0);
+
+#if defined (USE_HW_NAT)
+	/* padavan-tw：SQM（封包排序）。上面重建時清掉了 mangle 表，這裡依 nvram twq_* 重新插入分類規則、設定 QDMA 佇列，
+	 * 模式 2 另外啟動 tw-sqm-auto；也套用多線程收包。約 1 秒，可以重複執行 */
+	doSystem("/usr/bin/tw-sqm start");
+#endif
 }
 

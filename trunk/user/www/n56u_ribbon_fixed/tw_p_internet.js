@@ -222,6 +222,7 @@ function in_more_card() {
 			'手機、電腦這時通常仍優先走 IPv4，NAT66 主要讓只有 IPv6 的服務也連得到。拿到真正的前綴後會自動停用。</div>' +
 			'<div class="tw-actions">' + U.button('套用', { small: true, onclick: 'in_nat66_apply()' }) + '</div><dl class="tw-kv">';
 	}
+	b += '<dt>封包排序</dt><dd>遊戲、通話、網頁點擊這類小封包先走，大量下載照跑 · <a href="tw_sqm.asp">設定</a></dd>';
 	b +=
 		'<dt>MAC 位址</dt><dd>業者綁定網卡位址時，可以在 <a href="Advanced_WAN_Content.asp">原始 WAN 設定</a> 複製電腦的 MAC</dd></dl>';
 	return U.card({ title: 'IPv6 與其他', body: b });

@@ -2273,12 +2273,15 @@ int32_t ppe_setforce_port_info(struct sk_buff *skb, struct foe_entry *entry, int
 	else if (IS_IPV6_GRP(entry)) {
 		if (skb->mark > 63)
 			skb->mark = 0;
-#ifdef CONFIG_PSEUDO_SUPPORT
+		/* padavan-tw：IPv6 也照封包標記選 QDMA 佇列（跟上面 IPv4 一樣）。
+		 * 原本這三行包在 CONFIG_PSEUDO_SUPPORT 裡，單一 GMAC 的機種（Newifi D3）IPv6 硬體轉送一律進佇列 0，
+		 * SQM 的排序對 IPv6 無效 */
 		qidx = M2Q_table[skb->mark];
-#if defined(CONFIG_ARCH_MT7622) 
+#if defined(CONFIG_ARCH_MT7622)
 		entry->ipv6_3t_route.iblk2.qid1 = ((qidx & 0x30) >> 4);
 #endif
 		entry->ipv6_3t_route.iblk2.qid = (qidx & 0x0f);
+#ifdef CONFIG_PSEUDO_SUPPORT
 		if (lan_wan_separate == 1 && gmac_no == 2) {
 			entry->ipv6_3t_route.iblk2.qid += 8;
 #if defined(CONFIG_HW_SFQ)

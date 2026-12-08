@@ -1,0 +1,297 @@
+#!/bin/sh
+# padavan-tw：SQM 自動介入控制器（tw-sqm 在模式 2 時啟動，不要直接執行）
+#
+# 平常沒有上限。量到「延遲比平常高＋這個方向流量大」連續幾秒，才暫時把那個方向的硬體上限
+# 設在實際速率下方一點，讓排隊點從業者那端移進路由器（優先通道才有東西可排）；
+# 延遲恢復就逐步放開，最後完全解除。不丟包：上限是 QDMA 的整形，不是丟包門檻。
+#
+# - 延遲：路由器自己 ping（走即時佇列，回程不經 QDMA），每輪同時 ping 所有目標取最小值
+# - 流量：交換器 WAN 埠的硬體計數（mtk_esw 30 0）。ppp0／eth2.2 的介面計數算不到硬體 NAT 的流量（12/8 實測）
+# - 任何失效（量不到、WAN 不見、hnat_qos 被關、程式結束）一律解除上限
+# 狀態：/tmp/twq/status.json（後台頁面讀）；紀錄：/tmp/twq/events.log（只在記憶體）
+
+D=/tmp/twq
+P=/sys/module/hw_nat/parameters
+mkdir -p $D
+if [ -f $D/auto.pid ] && kill -0 "$(cat $D/auto.pid)" 2>/dev/null; then exit 0; fi
+echo $$ > $D/auto.pid
+
+num() {
+	v=$(nvram get "$1" 2>/dev/null)
+	case "$v" in ''|*[!0-9]*) echo "$2"; return ;; esac
+	[ "$v" -lt "$3" ] || [ "$v" -gt "$4" ] && { echo "$2"; return; }
+	echo "$v"
+}
+
+DN_ON=$(num twq_down_mode 1 0 1)
+UP_ON=$(num twq_up_mode 0 0 1)
+CAPM=$(nvram get twq_cap_method); [ "$CAPM" = A ] || CAPM=B
+PLAN_DN=$(( $(num twq_plan_down 0 0 1000) * 1000 ))
+PLAN_UP=$(( $(num twq_plan_up 0 0 1000) * 1000 ))
+REFS=""
+for r in $(nvram get twq_reflectors); do
+	case "$r" in *[!0-9.]*|'') continue ;; esac
+	REFS="$REFS $r"
+done
+REFS=$(echo $REFS | cut -d' ' -f1-4)
+[ -n "$REFS" ] || REFS="1.1.1.1 168.95.1.1 101.101.101.101"
+IDLE=$(num twq_idle_interval 5 2 60)
+NS=$(num twq_rtt_samples 5 3 15)
+NB=$(( $(num twq_base_window 600 60 3600) / 60 ))
+HI=$(( $(num twq_rtt_high 20 5 200) * 10 ))	# 以 0.1 ms 為單位
+LO=$(( $(num twq_rtt_low 8 2 100) * 10 ))
+[ $LO -lt $HI ] || LO=$((HI / 2))
+LOADP=$(num twq_load_pct 70 20 95)
+MINLOAD=$(( $(num twq_min_load 20 1 500) * 1000 ))
+CN=$(num twq_confirm_n 6 3 20)
+CK=$(num twq_confirm_k 4 1 20); [ $CK -le $CN ] || CK=$CN
+CTL=$(num twq_ctl_interval 2 1 10)
+SETTLE=$(num twq_settle_sec 3 1 15)
+SDN=$(num twq_step_down 5 3 30)
+SUP=$(num twq_step_up 5 1 20)
+UPH=$(num twq_up_hold 3 1 30)
+FLP=$(num twq_floor_pct 75 20 95)
+FLMIN=$(( $(num twq_floor_min 5 1 100) * 1000 ))
+MINH=$(num twq_min_hold 10 5 300)
+RELP=$(num twq_release_pct 50 10 90)
+RELS=$(num twq_release_sec 15 5 600)
+GIVE=$(num twq_giveup_sec 20 5 120)
+LOCK=$(( $(num twq_lockout_min 15 1 120) * 60 ))
+MAXH=$(num twq_max_per_hour 6 1 30)
+FAILR=$(num twq_fail_rounds 3 2 10)
+FAILH=$(num twq_fail_hold 10 0 60)
+PRIO=$(( $(num twq_prio_rate 30 1 200) * 1000 ))
+CLASSES=$(num twq_classes 4 2 4)
+
+uptime_s() { read u _ < /proc/uptime; NOW=${u%.*}; NOWCS=${u%.*}${u#*.}; }
+uptime_s
+EP0=$(( $(date +%s) - NOW ))
+
+# ---------- 硬體上限 ----------
+CAP_DN=0; CAP_UP=0
+qround() { k=$1; [ $k -ge 127000 ] && k=$((k / 10000 * 10000)); echo $k; }
+set_cap() {	# set_cap dn|up <kbps>；0＝解除
+	k=$2; [ $k -gt 0 ] && k=$(qround $k)
+	if [ $1 = dn ]; then s=0; qb=1; qp=2; qg=4; CAP_DN=$k; else s=1; qb=8; qp=9; qg=11; CAP_UP=$k; fi
+	pr=$PRIO
+	if [ $k -gt 0 ]; then
+		[ $((k * 30 / 100)) -lt $pr ] && pr=$((k * 30 / 100))
+		if [ $CAPM = A ]; then qdma sch_rate $s 1 $k >/dev/null
+		else qdma rate $qb 0 0 1 $k >/dev/null; [ $CLASSES = 4 ] && qdma rate $qg 0 0 1 $k >/dev/null
+		fi
+	else
+		if [ $CAPM = A ]; then qdma sch_rate $s 0 0 >/dev/null
+		else qdma rate $qb 0 0 0 0 >/dev/null; [ $CLASSES = 4 ] && qdma rate $qg 0 0 0 0 >/dev/null
+		fi
+	fi
+	qdma rate $qp 1 $pr 0 0 >/dev/null
+}
+uncap_all() { [ $CAP_DN -gt 0 ] && set_cap dn 0; [ $CAP_UP -gt 0 ] && set_cap up 0; CAP_DN=0; CAP_UP=0; }
+cleanup() { uncap_all; rm -f $D/auto.pid; exit 0; }
+trap cleanup TERM INT HUP
+
+# ---------- 紀錄 ----------
+NEV=0
+[ -f $D/events.log ] && NEV=$(wc -l < $D/events.log)
+event() {	# event <方向> <動作> <說明> <上限kbps>
+	echo "{\"t\":$((EP0 + NOW)),\"dir\":\"$1\",\"act\":\"$2\",\"why\":\"$3\",\"cap_kbps\":$4,\"rtt_ms\":$(ms $RTT),\"base_ms\":$(ms $BASE)}" >> $D/events.log
+	NEV=$((NEV + 1))
+	if [ $NEV -gt 60 ]; then tail -40 $D/events.log > $D/events.tmp && mv $D/events.tmp $D/events.log; NEV=40; fi
+	logger -t tw-sqm "$1 $2：$3（上限 $(($4 / 1000)) Mbps）"
+}
+ms() { [ -n "$1" ] && [ "$1" -ge 0 ] 2>/dev/null && echo "$(($1 / 10)).$(($1 % 10))" || echo null; }
+
+# ---------- 量測 ----------
+PRX=""; PTX=""; PCS=0; RATE_DN=0; RATE_UP=0
+read_rate() {
+	set -- $(mtk_esw 30 0 2>/dev/null | awk -v pr="$PRX" -v pt="$PTX" -v el=$((NOWCS - PCS)) '
+		/RxGoodOctets/ {r = $2} /TxGoodOctets/ {t = $2}
+		END {
+			if (r == "") { print "x"; exit }
+			dr = r - pr; dt = t - pt
+			if (dr < 0) dr += 4294967296; if (dt < 0) dt += 4294967296
+			if (pr == "" || el <= 0) { dr = 0; dt = 0; el = 100 }
+			printf "%s %s %d %d\n", r, t, dr * 8 / (el * 10), dt * 8 / (el * 10)
+		}')
+	[ "$1" = x ] || [ -z "$1" ] && { RATE_DN=0; RATE_UP=0; return 1; }
+	PRX=$1; PTX=$2; PCS=$NOWCS; RATE_DN=$3; RATE_UP=$4
+}
+RI=0
+ping_round() {	# ping_round all|one → RTT（0.1 ms），全部沒回應時空白
+	if [ $1 = one ]; then
+		set -- $REFS; n=$#; RI=$(( (RI % n) + 1 )); eval t=\${$RI}
+	else t=$REFS; fi
+	RTT=$( (for h in $t; do ping -c1 -W1 -q $h 2>/dev/null & done; wait) |
+		awk '/round-trip/ { split($0, a, " = "); split(a[2], b, "/"); x = b[1] * 10; if (m == "" || x < m) m = x }
+			END { if (m != "") printf "%d\n", m + 0.5 }')
+}
+
+# 延遲基準：每 60 秒一格存最小值，基準＝最近 NB 格的最小值（只在平常、低負載時更新）
+BUCKS=""; CB=""; CBT=$NOW; BASE=""
+base_add() {
+	[ -z "$CB" ] || [ $1 -lt $CB ] && CB=$1
+	if [ $((NOW - CBT)) -ge 60 ]; then
+		BUCKS=$(echo "$CB $BUCKS" | cut -d' ' -f1-$NB); CB=""; CBT=$NOW
+	fi
+	BASE=$(echo "$CB $BUCKS" | tr ' ' '\n' | grep . | sort -n | head -1)
+}
+RTTS=""; DELTA=""
+delta_calc() {
+	RTTS=$(echo "$RTT $RTTS" | cut -d' ' -f1-$NS)
+	[ -n "$BASE" ] || { DELTA=""; return; }
+	med=$(echo $RTTS | tr ' ' '\n' | sort -n | awk '{a[NR] = $1} END {print a[int((NR + 1) / 2)]}')
+	DELTA=$((med - BASE))
+}
+
+# ---------- 狀態 ----------
+PEAK_DN=0; PEAK_UP=0; PEAKT=$NOW
+STATE=normal; NOTE=""; LOCKU=0; HIST=""
+thr() { p=$1; [ $p -ge $MINLOAD ] && echo $((p * LOADP / 100)) || echo $MINLOAD; }
+loaded() {	# loaded dn|up
+	if [ $1 = dn ]; then [ $DN_ON = 1 ] && [ $RATE_DN -ge $(thr $PEAK_DN) ]
+	else [ $UP_ON = 1 ] && [ $RATE_UP -ge $(thr $PEAK_UP) ]; fi
+}
+floor() { f=$(($1 * FLP / 100)); [ $f -lt $FLMIN ] && f=$FLMIN; echo $f; }
+hour_count() {	# 最近一小時介入幾次
+	h=""; c=0
+	for x in $HIST; do [ $((NOW - x)) -lt 3600 ] && { h="$h $x"; c=$((c + 1)); }; done
+	HIST=$h; echo $c
+}
+write_status() {
+	{
+		printf '{"ok":true,"available":true,"mode":2,"state":"%s","note":"%s","method":"%s",' "$STATE" "$NOTE" "$CAPM"
+		printf '"base_ms":%s,"rtt_ms":%s,"delta_ms":%s,' "$(ms $BASE)" "$(ms $RTT)" "$(ms $DELTA)"
+		printf '"dn_kbps":%d,"up_kbps":%d,"cap_dn_kbps":%d,"cap_up_kbps":%d,"peak_dn_kbps":%d,"peak_up_kbps":%d,' $RATE_DN $RATE_UP $CAP_DN $CAP_UP $PEAK_DN $PEAK_UP
+		printf '"lock_s":%d,"threaded":"%s","wifi":"%s","ts":%d,"events":[' $(( LOCKU > NOW ? LOCKU - NOW : 0 )) "$THR" "$WIFI" $((EP0 + NOW))
+		[ -f $D/events.log ] && tail -10 $D/events.log | awk 'NR > 1 {printf ","} {printf "%s", $0}'
+		printf ']}\n'
+	} > $D/status.tmp && mv $D/status.tmp $D/status.json
+}
+
+THR=$(cat /sys/module/raeth/parameters/napi_threaded 2>/dev/null)
+WIFI=$(cat $D/wifi 2>/dev/null || echo off)
+FAILN=0; FAILT=0; CHK=0
+CF_N=0; CF_K=0; CF_SDN=0; CF_SUP=0
+T_ENTER=0; T_ADJ=0; OKN=0; FLOORT=0; LOWT_DN=0; LOWT_UP=0
+read_rate
+while :; do
+	uptime_s
+	# 每 5 秒：WAN 還在、hnat_qos 還開著
+	if [ $((NOW - CHK)) -ge 5 ]; then
+		CHK=$NOW; NOTE=""
+		if ! awk '$2 == "00000000" {f = 1} END {exit !f}' /proc/net/route; then
+			[ $STATE = control ] && event all release "網際網路斷線" 0
+			uncap_all; STATE=normal; BUCKS=""; CB=""; BASE=""; RTTS=""; NOTE="nowan"
+		elif [ "$(cat $P/hnat_qos 2>/dev/null)" != 1 ]; then
+			[ $STATE = control ] && event all release "硬體排序被關閉" 0
+			uncap_all; STATE=normal; NOTE="inactive"
+		fi
+	fi
+	read_rate
+	if [ $STATE = normal ] && [ $CAP_DN = 0 ] && [ $CAP_UP = 0 ]; then
+		[ $RATE_DN -gt $PEAK_DN ] && PEAK_DN=$RATE_DN
+		[ $RATE_UP -gt $PEAK_UP ] && PEAK_UP=$RATE_UP
+	fi
+	if [ $((NOW - PEAKT)) -ge 3600 ]; then PEAK_DN=$((PEAK_DN * 98 / 100)); PEAK_UP=$((PEAK_UP * 98 / 100)); PEAKT=$NOW; fi
+	[ $PLAN_DN -gt 0 ] && PEAK_DN=$PLAN_DN
+	[ $PLAN_UP -gt 0 ] && PEAK_UP=$PLAN_UP
+
+	busy=0
+	{ [ $RATE_DN -ge $MINLOAD ] || [ $RATE_UP -ge $MINLOAD ]; } && busy=1
+	if [ $STATE = normal ] && [ $busy = 0 ] && [ "$NOTE" != nowan ]; then ping_round one; else ping_round all; fi
+
+	if [ -z "$RTT" ]; then
+		FAILN=$((FAILN + 1))
+		if [ $FAILN -ge $FAILR ]; then
+			[ $STATE = confirm ] && STATE=normal
+			if [ $STATE = control ]; then
+				[ $FAILT = 0 ] && FAILT=$NOW
+				if [ $((NOW - FAILT)) -ge $FAILH ]; then event all release "量不到延遲" 0; uncap_all; STATE=normal; fi
+			fi
+		fi
+	else
+		FAILN=0; FAILT=0
+		if [ $STATE = normal ] && ! loaded dn && ! loaded up; then base_add $RTT; fi
+		delta_calc
+	fi
+
+	high=0; ok=0
+	[ -n "$RTT" ] && [ -n "$DELTA" ] && { [ $DELTA -gt $HI ] && high=1; [ $DELTA -le $LO ] && ok=1; }
+	ld=0; lu=0; loaded dn && ld=1; loaded up && lu=1
+
+	case $STATE in
+	normal)
+		if [ $LOCKU -gt $NOW ]; then :
+		elif [ $high = 1 ] && [ $((ld + lu)) -gt 0 ] && [ $(hour_count) -lt $MAXH ]; then
+			STATE=confirm; CF_N=0; CF_K=0; CF_SDN=0; CF_SUP=0
+		fi ;;
+	confirm)
+		CF_N=$((CF_N + 1)); CF_SDN=$((CF_SDN + RATE_DN)); CF_SUP=$((CF_SUP + RATE_UP))
+		[ $high = 1 ] && [ $((ld + lu)) -gt 0 ] && CF_K=$((CF_K + 1))
+		if [ $CF_K -ge $CK ]; then
+			STATE=control; T_ENTER=$NOW; T_ADJ=$NOW; OKN=0; FLOORT=0; LOWT_DN=0; LOWT_UP=0; HIST="$HIST $NOW"
+			for d in dn up; do
+				if [ $d = dn ]; then on=$DN_ON; avg=$((CF_SDN / CF_N)); pk=$PEAK_DN; else on=$UP_ON; avg=$((CF_SUP / CF_N)); pk=$PEAK_UP; fi
+				[ $on = 1 ] && [ $avg -ge $(thr $pk) ] || continue
+				c=$((avg * (100 - SDN) / 100)); f=$(floor $pk); [ $c -lt $f ] && c=$f
+				set_cap $d $c; event $d cap "延遲比平常高 $(ms $DELTA) ms" $c
+			done
+			[ $CAP_DN = 0 ] && [ $CAP_UP = 0 ] && STATE=normal
+		elif [ $CF_N -ge $CN ]; then STATE=normal; fi ;;
+	control)
+		if [ $((NOW - T_ADJ)) -ge $CTL ] && [ $((NOW - T_ADJ)) -ge $SETTLE ] && [ -n "$RTT" ]; then
+			if [ $high = 1 ]; then
+				OKN=0; chg=0; atf=1
+				for d in dn up; do
+					if [ $d = dn ]; then c=$CAP_DN; pk=$PEAK_DN; r=$RATE_DN; l=$ld; else c=$CAP_UP; pk=$PEAK_UP; r=$RATE_UP; l=$lu; fi
+					f=$(floor $pk)
+					if [ $c -gt 0 ]; then
+						if [ $c -gt $f ]; then n=$((c * (100 - SDN) / 100)); [ $n -lt $f ] && n=$f; set_cap $d $n; chg=1; atf=0; fi
+					elif [ $l = 1 ]; then
+						n=$((r * (100 - SDN) / 100)); [ $n -lt $f ] && n=$f; set_cap $d $n; chg=1; atf=0
+						event $d cap "另一個方向也塞" $n
+					fi
+				done
+				[ $chg = 1 ] && T_ADJ=$NOW
+				if [ $atf = 1 ]; then
+					[ $FLOORT = 0 ] && FLOORT=$NOW
+					if [ $((NOW - FLOORT)) -ge $GIVE ]; then
+						event all giveup "降到下限延遲還是高，塞車不在這段" 0
+						uncap_all; STATE=normal; LOCKU=$((NOW + LOCK))
+					fi
+				fi
+			else
+				FLOORT=0
+				if [ $ok = 1 ]; then OKN=$((OKN + 1)); else OKN=0; fi
+				if [ $OKN -ge $UPH ]; then
+					OKN=0
+					for d in dn up; do
+						if [ $d = dn ]; then c=$CAP_DN; pk=$PEAK_DN; else c=$CAP_UP; pk=$PEAK_UP; fi
+						[ $c -gt 0 ] || continue
+						n=$((c + pk * SUP / 100))
+						if [ $n -ge $pk ] && [ $((NOW - T_ENTER)) -ge $MINH ]; then
+							set_cap $d 0; event $d release "延遲恢復，上限放回到峰值" 0
+						else
+							[ $n -ge $pk ] && n=$pk; set_cap $d $n
+						fi
+					done
+					T_ADJ=$NOW
+				fi
+			fi
+		fi
+		# 需求消失：實際速率遠低於上限一段時間
+		for d in dn up; do
+			if [ $d = dn ]; then c=$CAP_DN; r=$RATE_DN; lt=$LOWT_DN; else c=$CAP_UP; r=$RATE_UP; lt=$LOWT_UP; fi
+			[ $c -gt 0 ] || continue
+			if [ $r -lt $((c * RELP / 100)) ]; then
+				[ $lt = 0 ] && lt=$NOW
+				if [ $((NOW - lt)) -ge $RELS ] && [ $((NOW - T_ENTER)) -ge $MINH ]; then set_cap $d 0; event $d release "流量變小，不需要上限" 0; lt=0; fi
+			else lt=0; fi
+			if [ $d = dn ]; then LOWT_DN=$lt; else LOWT_UP=$lt; fi
+		done
+		[ $CAP_DN = 0 ] && [ $CAP_UP = 0 ] && STATE=normal ;;
+	esac
+
+	write_status
+	if [ $STATE = normal ] && [ $busy = 0 ]; then sleep $IDLE; else sleep 1; fi
+done

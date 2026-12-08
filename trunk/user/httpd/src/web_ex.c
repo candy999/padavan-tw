@@ -4926,6 +4926,18 @@ ej_tw_api(int eid, webs_t wp, int argc, char **argv)
 		websWrite(wp, "{\"ok\":true,\"available\":true,\"warming_up\":true}");
 		return 0;
 	}
+	/* SQM 頁：tw-sqm／tw-sqm-auto 寫的 /tmp/twq/status.json（模式 2 每秒更新） */
+	if (strcmp(q, "sqm") == 0) {
+		fp = fopen("/tmp/twq/status.json", "r");
+		if (!fp) {
+			websWrite(wp, "{\"ok\":true,\"available\":true,\"warming_up\":true}");
+			return 0;
+		}
+		while ((n = fread(buf, 1, sizeof(buf), fp)) > 0)
+			fwrite(buf, 1, n, wp);
+		fclose(fp);
+		return 0;
+	}
 	/* WireGuard 伺服器的裝置連線狀態（J4，tw_api_vpn.c） */
 	if (strcmp(q, "vpn") == 0)
 		return tw_api_vpn(wp);

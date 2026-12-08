@@ -38,7 +38,7 @@ NVRAM = {
     'firmver_sub': '3.4.3.9-099_2026-11', 'computer_name': 'NEWIFI3', 'time_zone': 'CCT-8',
     'ntp_server0': 'time.stdtime.gov.tw', 'ntp_server1': 'tock.stdtime.gov.tw',
     'wl_ssid': 'padavan-tw_5G', 'rt_ssid': 'padavan-tw', 'wl_channel': '149', 'rt_channel': '6', 'wl_country_code': 'TW', 'rt_country_code': 'TW', 'wl_TxPower': '100', 'rt_TxPower': '100', 'tw_acs_daily': '1', 'kuroshio_enable': '1', 'kuroshio_domain': 'home.example.net', 'kuroshio_cf_token': 'x', 'kuroshio_dns_provider': '', 'kuroshio_takeover': '', 'kuroshio_ula': '', 'ip6_service': 'native', 'redirect_all_dns': '0', 'kuroshio_acme_provider': '', 'kuroshio_duckdns_token': '', 'kuroshio_dynu_id': '', 'kuroshio_dynu_secret': '', 'kuroshio_desec_token': '', 'ddns_hostname_x': 'home.example.net', 'ddns_hostname2_x': '', 'ddns_hostname3_x': '', 'ddns2_hname': '', 'kuroshio_ddns': '1', 'kuroshio_dot': '1', 'kuroshio_doq': '0', 'kuroshio_doh': '1', 'kuroshio_doh_port': '8443', 'kuroshio_doh_wan_port': '443', 'kuroshio_wan': '1', 'kuroshio_access': 'taiwan', 'kuroshio_log': 'warn', 'tw_roam_enable': '1', 'tw_roam_weak': '-75', 'wgs_enable': '1', 'wgs_port': '51820', 'wgs_addr': '10.66.0.1', 'wgs_host': '', 'wgs_lan_nat': '1', 'wgs_pubkey': 'xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=', 'wgs_num_x': '2', 'ddns_enable_x': '0', 'wan0_ipaddr': '1.163.20.30', 'lan_ipaddr': '192.168.2.1', 'lan_netmask': '255.255.255.0', 'tw_acs_hour': '4', 'rt_HT_BW': '0',
-    'wan_pppoe_username': '87654321@hinet.net', 'sqm_enable': '0', 'hw_nat_mode': '1',
+    'wan_pppoe_username': '87654321@hinet.net', 'sqm_enable': '0', 'hw_nat_mode': '1', 'twq_mode': '2', 'twq_threaded': '1', 'twq_wifi': '1',
     'rt_wpa_psk': 'family-2024', 'wl_wpa_psk': 'family-2024', 'rt_auth_mode': 'psk', 'wl_auth_mode': 'psk', 'rt_wpa_mode': '2', 'wl_wpa_mode': '2',
     'rt_guest_ssid': 'padavan-tw_Guest', 'wl_guest_ssid': 'padavan-tw_Guest_5G', 'rt_guest_wpa_psk': 'welcome123', 'rt_guest_auth_mode': 'psk', 'rt_guest_lan_isolate': '1',
     'rt_guest_time_x': '00002359', 'rt_guest_date_x': '1111111', 'macfilter_enable_x': '2', 'macfilter_num_x': '1',
@@ -115,7 +115,7 @@ def rstats_js():
 
 # ---------- 未來功能的模擬資料（docs/HANDOFF-UI.md 第 6 節） ----------
 MOCK = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mock')
-TIME_KEYS = {'ts', 'start', 'last_handshake_ts', 'cert_expiry_ts', 'published_ts', 'since_ts', 'last_ts', 'until_ts'}
+TIME_KEYS = {'ts', 't', 'start', 'last_handshake_ts', 'cert_expiry_ts', 'published_ts', 'since_ts', 'last_ts', 'until_ts'}
 
 
 def expand_mock(v, now, key=None):

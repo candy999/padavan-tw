@@ -1107,3 +1107,18 @@ div.main_itoggle label.disabled span { background: var(--surface-2) !important; 
 #sel_netif { width: auto !important; min-width: 240px; max-width: 100%; }
 /* 時:分 這類 2 位數小欄位：上游寫死 width: 20px，加上新樣式的內距後幾乎看不到數字（D3 實機，Wi-Fi 排程） */
 .tw-main input[type="text"]:is([maxlength="1"], [maxlength="2"]) { width: 52px !important; min-width: 52px; text-align: center; padding-left: 4px !important; padding-right: 4px !important; }
+
+/* ---------- 封包排序（tw_sqm.asp） ---------- */
+.sq-field { display: flex; flex-direction: column; gap: 8px; padding: 14px 0; border-top: 1px solid var(--line); }
+.tw-card-body > .sq-field:first-child, .tw-lead + .sq-field, .tw-adv-body > .sq-field:first-child { border-top: 0; padding-top: 4px; }
+.sq-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.sq-input { display: flex; align-items: center; gap: 8px; }
+.sq-input input { width: 100%; max-width: 320px; min-height: 40px; margin: 0; }
+.sq-input input[type="number"] { max-width: 140px; }
+.sq-vals { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.sq-vals b { display: inline-block; min-width: 88px; margin-right: 8px; color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+.sq-off { opacity: 0.45; }
+.sq-sub { font-size: 14px; font-weight: 600; margin: 18px 0 8px; }
+.sq-fold { margin-bottom: 16px; background: var(--surface); }
+.sq-bar { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg); z-index: 2; }
+@media (max-width: 600px) { .sq-vals b { display: block; min-width: 0; margin: 0; } }

@@ -1,0 +1,292 @@
+#!/bin/sh
+# padavan-tw：SQM（封包排序），tw-sqm start|stop|status
+#
+# 設計：核心移植試編/SQM演算法-Fable草案.md、SQM頁面選項說明.md（2026-12-08）
+#   - 軟體只分類（iptables mangle 鏈 TWQ，每條連線只看硬體 NAT 接手前的幾十個封包），
+#     硬體 QDMA 依標記排序；平常不限速、不額外丟包。
+#   - 模式 2 另外啟動 tw-sqm-auto：線路塞車時才暫時限速，恢復後解除。
+#   - Wi-Fi（twq_wifi）：上傳走同一組 QDMA 佇列（hnat_qos_wlan）；下載不經過 QDMA（硬體 NAT 交回 CPU 再送進無線介面），
+#     改在無線介面掛「只排序」的佇列：小封包先送，並把小封包的 DSCP 改成 CS5，無線驅動依 DSCP 前 3 位元
+#     選 WMM 等級（mt76x2 cmm_data.c），小封包就走影音等級、優先拿到空中時間。大封包照原本的 fq_codel。
+#   - 多線程收包（twq_threaded）跟模式無關，每次 start 都套用。
+# 防火牆重建會清掉 mangle 表，所以 rc 在 start_firewall_ex 最後呼叫「tw-sqm start」重新插入。
+# 「start」每次都先完全還原再依設定重建，可以重複執行。
+
+P=/sys/module/hw_nat/parameters
+D=/tmp/twq
+NAPI=/sys/module/raeth/parameters/napi_threaded
+
+nv() { v=$(nvram get "$1" 2>/dev/null); [ -n "$v" ] && echo "$v" || echo "$2"; }
+num() {	# num <名稱> <預設> <最小> <最大>：不是整數或超出範圍就用預設
+	v=$(nvram get "$1" 2>/dev/null)
+	case "$v" in ''|*[!0-9]*) echo "$2"; return ;; esac
+	[ "$v" -lt "$3" ] || [ "$v" -gt "$4" ] && { echo "$2"; return; }
+	echo "$v"
+}
+log() { logger -t tw-sqm "$*"; }
+
+# 佇列：下載（排程器 0）大量 1、互動 2、即時 3、背景 4；上傳（排程器 1）8、9、10、11。標記＝佇列編號
+Q_DN="1 2 3 4"
+Q_UP="8 9 10 11"
+
+supported() { [ -d /proc/mt7621 ] && which qdma >/dev/null 2>&1; }
+
+auto_stop() {
+	if [ -f $D/auto.pid ]; then
+		pid=$(cat $D/auto.pid)
+		[ -n "$pid" ] && kill "$pid" 2>/dev/null
+		i=0
+		while [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && [ $i -lt 30 ]; do usleep 100000; i=$((i + 1)); done
+		rm -f $D/auto.pid
+	fi
+}
+
+fw_clear() {
+	for t in iptables ip6tables; do
+		which $t >/dev/null 2>&1 || continue
+		while $t -t mangle -D FORWARD -j TWQ 2>/dev/null; do :; done
+		while $t -t mangle -D OUTPUT -j TWQ_OUT 2>/dev/null; do :; done
+		for c in TWQ TWQ_OUT TWQ_DN TWQ_UP; do $t -t mangle -F $c 2>/dev/null; done
+		for c in TWQ TWQ_OUT TWQ_DN TWQ_UP; do $t -t mangle -X $c 2>/dev/null; done
+	done
+}
+
+# 完全還原成開機時的樣子（驅動預設：M2Q 全 0、佇列 1 在 SCH2、其他在 SCH1、沒有速率與權重）
+hw_reset() {
+	supported || return 0
+	qdma sch_rate 0 0 0 >/dev/null 2>&1
+	qdma sch_rate 1 0 0 >/dev/null 2>&1
+	for q in $Q_DN $Q_UP; do
+		qdma m2q $q 0 >/dev/null 2>&1
+		qdma rate $q 0 0 0 0 >/dev/null 2>&1
+		qdma weight $q 0 >/dev/null 2>&1
+		qdma sch $q 0 >/dev/null 2>&1
+	done
+	qdma sch 1 1 >/dev/null 2>&1
+	[ -w $P/hnat_qos ] && echo 0 > $P/hnat_qos
+	[ -w $P/hnat_qos_wlan ] && echo 0 > $P/hnat_qos_wlan
+}
+
+acct_restore() {
+	if [ -f $D/acct0 ]; then
+		cat $D/acct0 > /proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null
+		rm -f $D/acct0
+	fi
+}
+
+apply_threaded() {
+	th=$(num twq_threaded 1 0 1)
+	if [ -w $NAPI ]; then
+		echo "$th" > $NAPI 2>/dev/null
+	fi
+}
+
+# 連接埠清單「tcp:22,udp:3074,udp:27000-27100」→ 每段一行「協定 埠」
+ports() {
+	echo "$1" | tr ',' '\n' | while IFS=: read -r pr pt; do
+		pr=$(echo "$pr" | tr -d ' '); pt=$(echo "$pt" | tr -d ' ' | tr '-' ':')
+		case "$pr" in tcp|udp) ;; *) continue ;; esac
+		case "$pt" in ''|*[!0-9:]*) continue ;; esac
+		echo "$pr $pt"
+	done | head -15
+}
+
+# 寫一組規則（$1＝iptables 或 ip6tables）到 TWQ 鏈
+rules() {
+	T=$1; V6=$2
+	M="-j MARK --set-xmark"
+	for dir in DN UP; do
+		$T -t mangle -N TWQ_$dir
+		if [ $dir = DN ]; then
+			BULK=1; PRIO=2; TOP=3; BG=4; PIN=--sport; HOST=-d
+		else
+			BULK=8; PRIO=9; TOP=10; BG=11; PIN=--dport; HOST=-s
+		fi
+		[ "$CLASSES" = 2 ] && { TOP=$PRIO; BG=$BULK; }
+		A="$T -t mangle -A TWQ_$dir"
+		# C0 預設大量
+		$A $M $BULK/0x3f
+		# C1 這個方向的平均（或單一）封包小 → 互動
+		if [ "$METHOD" = avg ]; then
+			$A -m conntrack --ctdir ORIGINAL -m connbytes --connbytes 0:$SMALL --connbytes-dir original --connbytes-mode avgpkt $M $PRIO/0x3f
+			$A -m conntrack --ctdir REPLY -m connbytes --connbytes 0:$SMALL --connbytes-dir reply --connbytes-mode avgpkt $M $PRIO/0x3f
+		else
+			$A -m length --length 0:$SMALL $M $PRIO/0x3f
+		fi
+		# C2 UDP（不含 443）平均封包在門檻內 → 互動（視訊通話）
+		if [ "$UDPRT" -gt 0 ] && [ "$METHOD" = avg ]; then
+			$A -p udp -m multiport ! --ports 443 -m conntrack --ctdir ORIGINAL -m connbytes --connbytes 0:$UDPRT --connbytes-dir original --connbytes-mode avgpkt $M $PRIO/0x3f
+			$A -p udp -m multiport ! --ports 443 -m conntrack --ctdir REPLY -m connbytes --connbytes 0:$UDPRT --connbytes-dir reply --connbytes-mode avgpkt $M $PRIO/0x3f
+		fi
+		# C3 信任區網裝置標的 DSCP（只看上傳）
+		if [ "$DSCP" = 1 ] && [ $dir = UP ]; then
+			for c in EF CS4 CS5 CS6 AF41 AF42 AF43; do $A -m dscp --dscp-class $c $M $PRIO/0x3f; done
+		fi
+		# C4 互動連接埠、C5 互動裝置
+		ports "$PRIO_PORTS" | while read -r pr pt; do $A -p $pr -m multiport $PIN $pt $M $PRIO/0x3f; done
+		for ip in $(echo "$PRIO_IPS" | tr ',' ' ' | cut -d' ' -f1-8); do
+			case "$ip" in *:*) [ "$V6" = 1 ] || continue ;; *) [ "$V6" = 1 ] && continue ;; esac
+			$A $HOST $ip $M $PRIO/0x3f
+		done
+		# C6 背景連接埠、背景裝置（蓋掉 C1～C5）
+		ports "$BULK_PORTS" | while read -r pr pt; do $A -p $pr -m multiport $PIN $pt $M $BG/0x3f; done
+		for ip in $(echo "$BULK_IPS" | tr ',' ' ' | cut -d' ' -f1-8); do
+			case "$ip" in *:*) [ "$V6" = 1 ] || continue ;; *) [ "$V6" = 1 ] && continue ;; esac
+			$A $HOST $ip $M $BG/0x3f
+		done
+		# C7 一律最優先：ping、DNS、DoT、NTP、TCP 連線建立／結束（這些本來就不會被硬體接手）
+		if [ "$V6" = 1 ]; then $A -p icmpv6 $M $TOP/0x3f; else $A -p icmp $M $TOP/0x3f; fi
+		$A -p udp -m multiport --ports 53,123 $M $TOP/0x3f
+		$A -p tcp -m multiport --ports 53,853 $M $TOP/0x3f
+		$A -p tcp ! --tcp-flags SYN,FIN,RST NONE $M $TOP/0x3f
+	done
+	# 轉送：區網對區網不管；進區網＝下載、從區網出去＝上傳
+	$T -t mangle -N TWQ
+	$T -t mangle -A TWQ -i $LAN -o $LAN -j RETURN
+	$T -t mangle -A TWQ -o $LAN -j TWQ_DN
+	$T -t mangle -A TWQ -i $LAN -j TWQ_UP
+	$T -t mangle -I FORWARD -j TWQ
+	# 路由器自己送的：往外的當上傳（黑潮 DNS 查詢、量延遲的 ping），往區網的不標記（留在佇列 0）
+	$T -t mangle -N TWQ_OUT
+	$T -t mangle -A TWQ_OUT -o $LAN -j RETURN
+	$T -t mangle -A TWQ_OUT -o lo -j RETURN
+	$T -t mangle -A TWQ_OUT -j TWQ_UP
+	$T -t mangle -A OUTPUT -j TWQ_OUT
+}
+
+static_status() {	# 模式 0、1 沒有控制器，start 時寫一次狀態給後台
+	printf '{"ok":true,"available":true,"mode":%s,"state":"%s","threaded":"%s","wifi":"%s","hwnat":"%s","ts":%s}
+' 		"$MODE" "$1" "$(cat $NAPI 2>/dev/null)" "$(cat $D/wifi 2>/dev/null || echo off)" "$(nvram get hw_nat_mode)" "$(date +%s)" > $D/status.json
+}
+
+# ---------- Wi-Fi 下載 ----------
+wifi_devs() { for d in /sys/class/net/ra* /sys/class/net/rai*; do [ -e "$d" ] || continue; n=${d##*/}; case "$n" in ra[0-9]*|rai[0-9]*) echo "$n" ;; esac; done; }
+wifi_clear() {
+	which tc >/dev/null 2>&1 || return 0
+	for d in $(wifi_devs); do
+		tc qdisc show dev $d 2>/dev/null | grep -q "qdisc prio 1:" && tc qdisc del dev $d root 2>/dev/null
+	done
+}
+wifi_apply() {	# 依目前 nvram；模式 0 或 twq_wifi=0 時只清掉
+	wifi_clear
+	[ "$(num twq_mode 2 0 2)" != 0 ] && [ "$(num twq_wifi 1 0 1)" = 1 ] || return 0
+	which tc >/dev/null 2>&1 || { echo "notc" > $D/wifi; return 0; }
+	s=$(num twq_small_len 256 64 600)
+	# u32 只能比對 2 的次方：門檻取最接近的 128／256／512
+	if [ $s -le 160 ]; then mk=0xff80; elif [ $s -le 384 ]; then mk=0xff00; else mk=0xfe00; fi
+	st=ok
+	for d in $(wifi_devs); do
+		if ! tc qdisc replace dev $d root handle 1: prio bands 2 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 2>/dev/null; then st=nomod; continue; fi
+		tc qdisc add dev $d parent 1:1 handle 10: pfifo limit 1000
+		tc qdisc add dev $d parent 1:2 handle 20: fq_codel
+		tc filter add dev $d parent 1: prio 1 protocol ip u32 match u16 0 $mk at 2 flowid 1:1 			action pedit ex munge ip dsfield set 0xa0 retain 0xfc pipe action csum ip 2>/dev/null ||
+			tc filter add dev $d parent 1: prio 1 protocol ip u32 match u16 0 $mk at 2 flowid 1:1
+		tc filter add dev $d parent 1: prio 2 protocol ipv6 u32 match u16 0 $mk at 4 flowid 1:1 			action pedit ex munge ip6 traffic_class set 0xa0 retain 0xfc 2>/dev/null ||
+			tc filter add dev $d parent 1: prio 2 protocol ipv6 u32 match u16 0 $mk at 4 flowid 1:1
+	done
+	echo $st > $D/wifi
+	[ $st = nomod ] && log "這個韌體沒有 sch_prio，Wi-Fi 下載排序不啟用"
+}
+
+do_start() {
+	mkdir -p $D
+	apply_threaded
+	MODE=$(num twq_mode 2 0 2)
+	auto_stop
+	fw_clear
+	hw_reset
+	wifi_apply
+	if [ "$MODE" = 0 ]; then
+		acct_restore
+		which hw_nat >/dev/null 2>&1 && hw_nat -y >/dev/null 2>&1
+		echo "off" > $D/state
+		static_status off
+		return 0
+	fi
+	if ! supported; then
+		echo "unsupported" > $D/state
+		static_status unsupported
+		log "這台沒有 QDMA，SQM 不啟用"
+		return 0
+	fi
+	LAN=$(nv lan_ifname br0)
+	CLASSES=$(num twq_classes 4 2 4); [ "$CLASSES" = 3 ] && CLASSES=4
+	PRIO_RATE=$(num twq_prio_rate 30 1 200)
+	TOP_RATE=$(num twq_top_rate 5 1 50)
+	BG_W=$(num twq_bg_weight 1 1 8)
+	WLAN=$(num twq_wifi 1 0 1)
+	SMALL=$(num twq_small_len 256 64 600)
+	METHOD=$(nv twq_class_method avg)
+	UDPRT=$(num twq_udp_rt_len 0 0 1400); [ "$UDPRT" -gt 0 ] && [ "$UDPRT" -lt 300 ] && UDPRT=300
+	DSCP=$(num twq_trust_dscp 0 0 1)
+	PRIO_PORTS=$(nv twq_prio_ports "")
+	PRIO_IPS=$(nv twq_prio_ips "")
+	BULK_PORTS=$(nv twq_bulk_ports "")
+	BULK_IPS=$(nv twq_bulk_ips "")
+
+	# 平均封包大小要連線追蹤記位元組數；只對之後新建的連線有效（下面清硬體 NAT 表，連線會重新分類）
+	if [ "$METHOD" = avg ]; then
+		A0=$(cat /proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null)
+		[ -f $D/acct0 ] || echo "${A0:-0}" > $D/acct0
+		echo 1 > /proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null
+	else
+		acct_restore
+	fi
+
+	# 佇列 → 排程器、標記 → 佇列
+	for q in $Q_DN; do qdma sch $q 0 >/dev/null; qdma m2q $q $q >/dev/null; done
+	for q in $Q_UP; do qdma sch $q 1 >/dev/null; qdma m2q $q $q >/dev/null; done
+	# 互動、即時佇列的最低保證：低於保證的佇列先送（這是下限，不是上限）
+	qdma rate 2 1 $((PRIO_RATE * 1000)) 0 0 >/dev/null
+	qdma rate 9 1 $((PRIO_RATE * 1000)) 0 0 >/dev/null
+	if [ "$CLASSES" = 4 ]; then
+		qdma rate 3 1 $((TOP_RATE * 1000)) 0 0 >/dev/null
+		qdma rate 10 1 $((TOP_RATE * 1000)) 0 0 >/dev/null
+		# 背景佇列：保證都分完之後，剩下的頻寬照權重分（其他佇列 8）
+		for q in 1 2 3 8 9 10; do qdma weight $q 8 >/dev/null; done
+		qdma weight 4 $BG_W >/dev/null
+		qdma weight 11 $BG_W >/dev/null
+	fi
+
+	rules iptables 0
+	if which ip6tables >/dev/null 2>&1 && [ -d /proc/sys/net/ipv6 ]; then
+		rules ip6tables 1 2>/dev/null
+	fi
+
+	[ -w $P/hnat_qos ] && echo 1 > $P/hnat_qos
+	[ -w $P/hnat_qos_wlan ] && echo $WLAN > $P/hnat_qos_wlan
+	which hw_nat >/dev/null 2>&1 && hw_nat -y >/dev/null 2>&1
+
+	if [ "$MODE" = 2 ]; then
+		echo "auto" > $D/state
+		rm -f $D/status.json
+		AUTO=${0%/*}/tw-sqm-auto; [ -x "$AUTO" ] || AUTO=/usr/bin/tw-sqm-auto
+		$AUTO >/dev/null 2>&1 &
+	else
+		echo "sort" > $D/state
+		static_status sort
+	fi
+	hn=$(nvram get hw_nat_mode)
+	[ "$hn" = 0 ] && log "硬體 NAT 關閉中，排序不會生效（只有硬體 NAT 轉送的連線才進 QDMA 佇列）"
+	log "啟動：模式 $MODE、$CLASSES 條通道、互動保證 $PRIO_RATE Mbps、多線程收包 $(cat $NAPI 2>/dev/null)"
+}
+
+do_status() {
+	echo "狀態：$(cat $D/state 2>/dev/null || echo off)"
+	echo "多線程收包：$(cat $NAPI 2>/dev/null || echo 不支援)"
+	echo "Wi-Fi 下載排序：$(cat $D/wifi 2>/dev/null || echo off)"
+	echo "hnat_qos：$(cat $P/hnat_qos 2>/dev/null)／wlan $(cat $P/hnat_qos_wlan 2>/dev/null)"
+	[ -f $D/status.json ] && cat $D/status.json && echo
+	grep "rate control" /proc/mt7621/qdma 2>/dev/null
+	iptables -t mangle -vnL TWQ_DN 2>/dev/null | head -20
+}
+
+case "$1" in
+	start|reload) do_start ;;
+	wifi) mkdir -p $D; wifi_apply ;;
+	stop) MODE=0; LAN=$(nv lan_ifname br0); auto_stop; fw_clear; hw_reset; acct_restore; wifi_clear
+	      which hw_nat >/dev/null 2>&1 && hw_nat -y >/dev/null 2>&1; echo off > $D/state 2>/dev/null ;;
+	status) do_status ;;
+	*) echo "用法：tw-sqm start|stop|status|wifi"; exit 1 ;;
+esac
+exit 0

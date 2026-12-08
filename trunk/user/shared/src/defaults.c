@@ -1101,6 +1101,55 @@ struct nvram_pair router_defaults[] = {
 #endif
 	{ "hw_nat_mode", "1" },	/* padavan-tw：有線與 Wi-Fi 都卸載（效能最佳）。Wi-Fi 下載卡住的根本原因（硬體 NAT 表 16K）已改成 4K 並鎖死（docs/WIFI-STABILITY.md） */
 	{ "sw_nat_mode", "0" },
+#if defined(USE_HW_NAT)
+	/* padavan-tw：SQM（封包排序，tw-sqm）。預設取向：低延遲、小封包優先、盡量跑滿速（不是速度最大化）。
+	 * 設計與每個值的意義：核心移植試編/SQM頁面選項說明.md。軟體只分類、硬體 QDMA 排序；平常不限速、不額外丟包 */
+	{ "twq_mode", "2" },	/* 0 關閉、1 只排序、2 排序＋自動介入 */
+	{ "twq_threaded", "1" },	/* 多線程收包：1 低延遲、0 最大速率 */
+	{ "twq_wifi", "1" },	/* Wi-Fi 也排序（上傳進 QDMA、下載在無線介面排序＋WMM） */
+	{ "twq_classes", "4" },
+	{ "twq_prio_rate", "30" },	/* Mbps */
+	{ "twq_top_rate", "5" },	/* Mbps */
+	{ "twq_bg_weight", "1" },
+	{ "twq_small_len", "256" },	/* 位元組 */
+	{ "twq_class_method", "avg" },
+	{ "twq_udp_rt_len", "0" },
+	{ "twq_trust_dscp", "0" },
+	{ "twq_prio_ports", "" },
+	{ "twq_prio_ips", "" },
+	{ "twq_bulk_ports", "" },
+	{ "twq_bulk_ips", "" },
+	{ "twq_down_mode", "1" },
+	{ "twq_up_mode", "0" },	/* 12/8 實測：限上傳時交換器叫正在上傳的電腦暫停，它自己的延遲變 309～621 ms，預設不介入 */
+	{ "twq_cap_method", "B" },
+	{ "twq_plan_down", "0" },
+	{ "twq_plan_up", "0" },
+	{ "twq_reflectors", "1.1.1.1 168.95.1.1 101.101.101.101" },	/* Cloudflare、HiNet、TWNIC（跟 tw-stats 同一組） */
+	{ "twq_idle_interval", "5" },
+	{ "twq_rtt_samples", "5" },
+	{ "twq_base_window", "600" },
+	{ "twq_rtt_high", "20" },
+	{ "twq_rtt_low", "8" },
+	{ "twq_load_pct", "70" },
+	{ "twq_min_load", "20" },
+	{ "twq_confirm_n", "6" },
+	{ "twq_confirm_k", "4" },
+	{ "twq_ctl_interval", "2" },
+	{ "twq_settle_sec", "3" },
+	{ "twq_step_down", "5" },
+	{ "twq_step_up", "5" },
+	{ "twq_up_hold", "3" },
+	{ "twq_floor_pct", "75" },
+	{ "twq_floor_min", "5" },
+	{ "twq_min_hold", "10" },
+	{ "twq_release_pct", "50" },
+	{ "twq_release_sec", "15" },
+	{ "twq_giveup_sec", "20" },
+	{ "twq_lockout_min", "15" },
+	{ "twq_max_per_hour", "6" },
+	{ "twq_fail_rounds", "3" },
+	{ "twq_fail_hold", "10" },
+#endif
 	/* padavan-tw：每天自動重選頻道（只在頻道設為自動、Wi-Fi 閒置時；預設凌晨 4 點） */
 	{ "tw_acs_daily", "1" },
 	/* padavan-tw：輕量漫遊中控（觀察模式：只記錄、不引導） */

@@ -760,6 +760,10 @@ restart_wifi_wl(int radio_on, int need_reload_conf)
 		LED_CONTROL(LED_SW5G, LED_ON);
 	}
 	system("/usr/bin/iappd.sh restart");
+#if defined (USE_HW_NAT)
+	/* padavan-tw：SQM 的 Wi-Fi 下載排序掛在無線介面上，Wi-Fi 重啟後重新套用 */
+	doSystem("/usr/bin/tw-sqm wifi");
+#endif
 #endif
 }
 
@@ -806,6 +810,10 @@ restart_wifi_rt(int radio_on, int need_reload_conf)
 		LED_CONTROL(LED_SW2G, LED_ON);
 	}
 	system("/usr/bin/iappd.sh restart");
+#if defined (USE_HW_NAT)
+	/* padavan-tw：SQM 的 Wi-Fi 下載排序掛在無線介面上，Wi-Fi 重啟後重新套用 */
+	doSystem("/usr/bin/tw-sqm wifi");
+#endif
 }
 
 int is_need_8021x(char *auth_mode)
