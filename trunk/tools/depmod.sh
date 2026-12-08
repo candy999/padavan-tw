@@ -28,6 +28,11 @@ mkdir -p "${INSTALL_MOD_PATH}/lib/modules/${KERNELRELEASE}/kernel/net/netfilter/
 cp -f "$ipset_dir/xt_set.ko" "${INSTALL_MOD_PATH}/lib/modules/${KERNELRELEASE}/kernel/net/netfilter"
 cp -f "$ipset_dir/ipset/"*.ko "${INSTALL_MOD_PATH}/lib/modules/${KERNELRELEASE}/kernel/net/netfilter/ipset"
 
+# padavan-tw：韌體設定（trunk/.config）的變數 make 沒有匯出給核心的 modules_install，這裡自己讀
+if [ -z "$CONFIG_FIRMWARE_INCLUDE_ANTFS" ] && [ -f "${PROJECT_CONFIG:-$ROOTDIR/.config}" ]; then
+	CONFIG_FIRMWARE_INCLUDE_ANTFS=$(sed -n 's/^CONFIG_FIRMWARE_INCLUDE_ANTFS=//p' "${PROJECT_CONFIG:-$ROOTDIR/.config}")
+fi
+
 if [ "$CONFIG_FIRMWARE_INCLUDE_ANTFS" = "y" ] ; then
 	antfs_dir="${ROOTDIR}/build/antfs-07.19"
 	mkdir -p "${INSTALL_MOD_PATH}/lib/modules/${KERNELRELEASE}/kernel/antfs"
