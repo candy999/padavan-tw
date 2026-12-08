@@ -364,7 +364,7 @@ void restart_vlmcsd(void){
 
 #if defined(APP_IPERF3)
 int is_iperf3_run(void){
-	if (check_if_file_exist("/usr/bin/iperf3"))
+	if (check_if_file_exist("/bin/iperf3"))
 	{
 		if (pids("iperf3"))
 			return 1;

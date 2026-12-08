@@ -36,7 +36,10 @@ USE=$RUN/use		# kuroshio＝dnsmasq 轉給黑潮 DNS；fallback＝業者 DNS（rc
 DNSMASQ_EXTRA=$RUN/dnsmasq.conf
 BACKUP=$ETC/backup.kuroshio
 RWFS=/media/mtd_rwfs		# CR6608：rc 開機時掛載（nvram mtd_rwfs_mount=1）
-JFFS2=/media/kuroshio		# D3：Kuroshio 分割區
+JFFS2=/mnt/kuroshio		# D3：Kuroshio 分割區
+# 2026-12-08 起掛在 /mnt（原本 /media/kuroshio）：/media 是 USB 碟的根目錄，FTP 匿名登入（預設可寫）、
+# Samba「分享整個 /media」模式、minidlna 都會把它一起分享出去，區網（FTP 開放外網時連 WAN）就讀寫得到
+# 學習資料與 ACME 帳號金鑰。資料在分割區裡，換掛載點不影響內容
 PORT=5335
 ACME=/usr/lib/acme/acme.sh
 CA=/usr/lib/acme/cacert.pem
