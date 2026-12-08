@@ -177,8 +177,10 @@ wifi_apply() {	# 依目前 nvram；模式 0 或 twq_wifi=0 時只清掉
 	st=ok
 	for d in $(wifi_devs); do
 		if ! tc qdisc replace dev $d root handle 1: prio bands 2 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 2>/dev/null; then st=nomod; continue; fi
-		tc qdisc add dev $d parent 1:1 handle 10: pfifo limit 1000
-		tc qdisc add dev $d parent 1:2 handle 20: fq_codel
+		# replace 碰到參數相同的既有 prio 會保留它（連同過濾規則），先清掉再加，重複執行也不會疊
+		tc filter del dev $d parent 1: 2>/dev/null
+		tc qdisc replace dev $d parent 1:1 handle 10: pfifo limit 1000
+		tc qdisc replace dev $d parent 1:2 handle 20: fq_codel
 		tc filter add dev $d parent 1: prio 1 protocol ip u32 match u16 0 $mk at 2 flowid 1:1 			action pedit ex munge ip dsfield set 0xa0 retain 0xfc pipe action csum ip 2>/dev/null ||
 			tc filter add dev $d parent 1: prio 1 protocol ip u32 match u16 0 $mk at 2 flowid 1:1
 		tc filter add dev $d parent 1: prio 2 protocol ipv6 u32 match u16 0 $mk at 4 flowid 1:1 			action pedit ex munge ip6 traffic_class set 0xa0 retain 0xfc 2>/dev/null ||
@@ -261,7 +263,8 @@ do_start() {
 		echo "auto" > $D/state
 		rm -f $D/status.json
 		AUTO=${0%/*}/tw-sqm-auto; [ -x "$AUTO" ] || AUTO=/usr/bin/tw-sqm-auto
-		$AUTO >/dev/null 2>&1 &
+		$AUTO </dev/null >/dev/null 2>&1 &
+		echo $! > $D/auto.pid
 	else
 		echo "sort" > $D/state
 		static_status sort
@@ -280,6 +283,22 @@ do_status() {
 	grep "rate control" /proc/mt7621/qdma 2>/dev/null
 	iptables -t mangle -vnL TWQ_DN 2>/dev/null | head -20
 }
+
+# 防火牆重建與 Wi-Fi 啟動可能同時呼叫（開機時就會），排隊執行，不然 tc／iptables 規則會疊兩份
+LK=/tmp/twq.lock
+lock() {
+	i=0
+	while ! mkdir $LK 2>/dev/null; do
+		o=$(cat $LK/pid 2>/dev/null)
+		if [ -n "$o" ] && ! kill -0 "$o" 2>/dev/null; then rm -rf $LK; continue; fi
+		i=$((i + 1)); [ $i -ge 60 ] && { log "等鎖逾時（$o 還在跑），照樣執行"; rm -rf $LK; continue; }
+		sleep 1
+	done
+	echo $$ > $LK/pid
+	trap 'rm -rf $LK' EXIT
+	trap 'exit 1' INT TERM
+}
+case "$1" in start|reload|wifi|stop) lock ;; esac
 
 case "$1" in
 	start|reload) do_start ;;

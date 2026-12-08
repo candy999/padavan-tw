@@ -13,7 +13,9 @@
 D=/tmp/twq
 P=/sys/module/hw_nat/parameters
 mkdir -p $D
-if [ -f $D/auto.pid ] && kill -0 "$(cat $D/auto.pid)" 2>/dev/null; then exit 0; fi
+# 只留一個控制器：PID 檔已經是別的活著的控制器就退出（tw-sqm 啟動時會先用 $! 寫好 PID 檔）
+o=$(cat $D/auto.pid 2>/dev/null)
+if [ -n "$o" ] && [ "$o" != $$ ] && kill -0 "$o" 2>/dev/null; then exit 0; fi
 echo $$ > $D/auto.pid
 
 num() {
@@ -87,7 +89,7 @@ set_cap() {	# set_cap dn|up <kbps>；0＝解除
 	qdma rate $qp 1 $pr 0 0 >/dev/null
 }
 uncap_all() { [ $CAP_DN -gt 0 ] && set_cap dn 0; [ $CAP_UP -gt 0 ] && set_cap up 0; CAP_DN=0; CAP_UP=0; }
-cleanup() { uncap_all; rm -f $D/auto.pid; exit 0; }
+cleanup() { uncap_all; [ "$(cat $D/auto.pid 2>/dev/null)" = $$ ] && rm -f $D/auto.pid; exit 0; }
 trap cleanup TERM INT HUP
 
 # ---------- 紀錄 ----------
@@ -293,5 +295,7 @@ while :; do
 	esac
 
 	write_status
-	if [ $STATE = normal ] && [ $busy = 0 ]; then sleep $IDLE; else sleep 1; fi
+	# 背景 sleep＋wait：收到 TERM 時馬上處理（前景 sleep 要睡完才跑 trap）
+	if [ $STATE = normal ] && [ $busy = 0 ]; then sleep $IDLE & else sleep 1 & fi
+	wait $!
 done
