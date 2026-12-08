@@ -64,6 +64,16 @@ is_valid_storage_device(const char *devname)
 	return 0;
 }
 
+/* padavan-tw：CR6608 的黑潮 DNS 把學習資料（含 ACME 帳號金鑰）放在 RWFS（/media/mtd_rwfs/kuroshio）。
+ * /media 是 FTP 匿名登入的根目錄、也是 Samba「分享整個 /media」的路徑，RWFS 有掛載時要把 kuroshio 擋掉。
+ * RWFS 是上游給使用者存東西用的（也放 /opt），掛載點不搬，只擋這一個目錄。D3 的資料區已改掛 /mnt，不受影響 */
+#define TW_KUROSHIO_HIDE	"kuroshio"
+static int
+tw_hide_kuroshio(void)
+{
+	return check_if_dir_exist(MP_MTD_RWFS);
+}
+
 #if defined (APP_FTPD)
 int
 is_ftp_run(void)
@@ -137,6 +147,11 @@ write_vsftpd_conf(void)
 	fprintf(fp, "hide_ids=%s\n", "YES");
 	fprintf(fp, "utf8=%s\n", "YES");
 	fprintf(fp, "idle_session_timeout=%d\n", 600);
+	/* deny_file 不加大括號：vsftpd 會把整個字串當子字串比對，路徑裡有 kuroshio 的讀、寫、切換目錄都拒絕 */
+	if (tw_hide_kuroshio()) {
+		fprintf(fp, "hide_file=%s\n", TW_KUROSHIO_HIDE);
+		fprintf(fp, "deny_file=%s\n", TW_KUROSHIO_HIDE);
+	}
 
 	i_maxuser = nvram_get_int("st_max_user");
 	if (i_maxuser < 1) i_maxuser = 1;
@@ -270,7 +285,9 @@ write_smb_conf(void)
 	fprintf(fp, "dos filetimes = yes\n");
 	fprintf(fp, "dos filetime resolution = yes\n");
 	fprintf(fp, "access based share enum = yes\n");
-	fprintf(fp, "veto files = /Thumbs.db/.DS_Store/._*/.apdisk/.TemporaryItems/");
+	/* padavan-tw：上游這行少了換行，跟下一行黏在一起（delete veto files 沒生效）；RWFS 有掛載時一併擋 kuroshio */
+	fprintf(fp, "veto files = /Thumbs.db/.DS_Store/._*/.apdisk/.TemporaryItems/%s\n",
+		tw_hide_kuroshio() ? TW_KUROSHIO_HIDE "/" : "");
 	fprintf(fp, "delete veto files = yes\n");
 	fprintf(fp, "\n");
 

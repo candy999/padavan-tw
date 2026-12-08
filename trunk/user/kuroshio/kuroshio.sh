@@ -157,6 +157,9 @@ prepare_rwfs() {
 	fi
 	mkdir -p "$RWFS"
 	mount -t ubifs "/dev/ubi${n}_0" "$RWFS" 2>/dev/null || return 1
+	# rc 開機時沒掛（第一次使用）→ FTP／Samba 已經照「沒有 RWFS」產生設定，重新產生才會把 kuroshio 擋掉
+	[ "$(nv enable_ftp)" = 1 ] && notify_rc restart_ftpd
+	[ "$(nv enable_samba)" = 1 ] && notify_rc restart_smbd
 	if [ "$(nv mtd_rwfs_mount)" != "1" ]; then
 		nvram set mtd_rwfs_mount=1
 		nvram commit
