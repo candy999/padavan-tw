@@ -2343,11 +2343,12 @@ defined(CONFIG_ARCH_MT7622) || defined(CONFIG_ARCH_MT7623)
 #else
 			ppe_set_infoblk2(&entry->ipv4_hnapt.iblk2, 0, 0x3F, 0x3F);	/* 0=PDMA */
 #endif
-			if (FOE_SP(skb) == 5) {	/* wifi to wifi not go to pse port6 */
-				entry->ipv4_hnapt.iblk2.fqos = 0;
-			} else {
-				entry->ipv4_hnapt.iblk2.fqos = hnat_qos_wlan ? 1 : 0;	/* padavan-tw: runtime switch */
-			}
+			/* padavan-tw：目的地是 Wi-Fi 的條目（下載）一律不經 QDMA 佇列，直接交回 CPU。
+			 * 原本跟著 hnat_qos_wlan 開 fqos，下載也進 QDMA 佇列再回 CPU；D3 5.10 實測這條路會讓整條連線
+			 * 的硬體轉送封包消失直到條目老化（小檔下載卡約 14 秒）：hnat_qos_wlan=1 時 27/2113 次，
+			 * =0 時 1/823 次（2.2 秒）。tw-sqm 的設計本來就是 Wi-Fi 下載不經 QDMA（交回 CPU 後由 rai0／ra0
+			 * 的佇列管），所以這裡固定 0；hnat_qos_wlan 只管從 Wi-Fi 來的上傳（見 ppe_setforce_port_info 下半）。 */
+			entry->ipv4_hnapt.iblk2.fqos = 0;
 #endif
 #if defined(CONFIG_ARCH_MT7622_WIFI_HW_NAT)
 			if (gmac_no == 3) {
@@ -2440,11 +2441,8 @@ defined(CONFIG_ARCH_MT7622) || defined(CONFIG_ARCH_MT7623)
 			}
 #else
 			ppe_set_infoblk2(&entry->ipv6_3t_route.iblk2, 0, 0x3F, 0x3F);	/* 0=PDMA */
-			if (FOE_SP(skb) == 5) {
-				entry->ipv6_3t_route.iblk2.fqos = 0;	/* wifi to wifi not go to pse port6 */
-			} else {
-				entry->ipv6_3t_route.iblk2.fqos = hnat_qos_wlan ? 1 : 0;	/* padavan-tw: runtime switch */
-			}
+			/* padavan-tw：目的地是 Wi-Fi 的條目不經 QDMA 佇列（同上面 IPv4 的說明） */
+			entry->ipv6_3t_route.iblk2.fqos = 0;
 #endif
 #endif
 
