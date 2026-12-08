@@ -87,3 +87,10 @@ CONFIG_INIT_STACK_NONE=y
 CONFIG_HZ_PERIODIC=y
 # CONFIG_NO_HZ_IDLE is not set
 # CONFIG_NO_HZ_FULL is not set
+# ipset（2026-12-08）：韌體有 ipset 指令、rc 開機會載入 xt_set 與 ip_set_hash_ip／mac／net，4.4 跟 5.10 原本都沒開，
+# ipset 一律回「Kernel error received: Invalid argument」。configs/tw/kernel-NEWIFI3.config 也補了，這裡寫明讓 config-check 檢查
+CONFIG_IP_SET=m
+CONFIG_IP_SET_HASH_IP=m
+CONFIG_IP_SET_HASH_MAC=m
+CONFIG_IP_SET_HASH_NET=m
+CONFIG_NETFILTER_XT_SET=m
