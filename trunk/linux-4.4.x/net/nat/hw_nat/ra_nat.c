@@ -754,8 +754,10 @@ module_param(tw_fcpu_notbind, ulong, 0444);
  * vlan_layer 到設 BIND 中間隔了好幾次讀改寫，這段時間同一條連線的封包還在進來，硬體一回寫就把 vlan_layer
  * 等欄位蓋掉。送往 Wi-Fi 且走 QDMA 的條目全靠 0x5678 標籤（vlan_layer≥1）讓 CPU 認回封包，標籤沒了封包
  * 就被當成別人的封包丟掉，整條連線卡到條目老化。上游 Linux mtk_ppe.c __mtk_foe_entry_commit() 也是
- * 「先寫其他欄位、wmb、最後寫 ib1、清快取」。預設 3。 */
-static int tw_bind_commit = 3;
+ * 「先寫其他欄位、wmb、最後寫 ib1、清快取」。
+ * D3 實測（2026-12-09，Wi-Fi 下載走 QDMA，100 kB 下載迴圈各 15 分鐘）：0＝969 次卡 11 次、tw_bind_vlan_lost 也是 11；
+ * 1＝1215 次 0 卡；3＝1231 次 0 卡。只寫法就夠，清快取沒有額外效果，原廠也從不在綁定時清，所以預設 1。 */
+static int tw_bind_commit = 1;
 module_param(tw_bind_commit, int, 0644);
 /* padavan-tw：綁定後馬上讀回表格（只看 IPv4）：狀態不是 BIND／送回 CPU（往 Wi-Fi）的條目 vlan_layer 變 0 的次數 */
 static unsigned long tw_bind_state_lost, tw_bind_vlan_lost;

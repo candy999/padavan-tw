@@ -5,8 +5,10 @@
 #   - 軟體只分類（iptables mangle 鏈 TWQ，每條連線只看硬體 NAT 接手前的幾十個封包），
 #     硬體 QDMA 依標記排序；平常不限速、不額外丟包。
 #   - 模式 2 另外啟動 tw-sqm-auto：線路塞車時才暫時限速，恢復後解除。
-#   - Wi-Fi（twq_wifi）：上傳走同一組 QDMA 佇列（hnat_qos_wlan）；下載不經過 QDMA（硬體 NAT 交回 CPU 再送進無線介面），
-#     改在無線介面掛「只排序」的佇列：小封包先送，並把小封包的 DSCP 改成 CS5，無線驅動依 DSCP 前 3 位元
+#   - Wi-Fi（twq_wifi）：上傳、下載都走同一組 QDMA 佇列（hnat_qos_wlan＝3：位元 0 上傳、位元 1 下載）。下載的封包排完
+#     QDMA 佇列後交回 CPU 再送進無線介面，所以自動模式限速時 Wi-Fi 下載也會被管到（不走 QDMA 時會繞過上限）。
+#     下載走 QDMA 要 hw_nat 的綁定寫法修正（tw_bind_commit，2026-12-09）才安全，否則偶爾整條連線卡到條目老化。
+#     無線介面另外掛「只排序」的佇列：小封包先送，並把小封包的 DSCP 改成 CS5，無線驅動依 DSCP 前 3 位元
 #     選 WMM 等級（mt76x2 cmm_data.c），小封包就走影音等級、優先拿到空中時間。大封包照原本的 fq_codel。
 #   - 多線程收包（twq_threaded）跟模式無關，每次 start 都套用。
 # 防火牆重建會清掉 mangle 表，所以 rc 在 start_firewall_ex 最後呼叫「tw-sqm start」重新插入。
@@ -257,7 +259,7 @@ do_start() {
 	fi
 
 	[ -w $P/hnat_qos ] && echo 1 > $P/hnat_qos
-	[ -w $P/hnat_qos_wlan ] && echo $WLAN > $P/hnat_qos_wlan
+	[ -w $P/hnat_qos_wlan ] && echo $((WLAN * 3)) > $P/hnat_qos_wlan	# 3＝上傳＋下載（舊 hw_nat 只看非 0）
 	which hw_nat >/dev/null 2>&1 && hw_nat -y >/dev/null 2>&1
 
 	if [ "$MODE" = 2 ]; then
