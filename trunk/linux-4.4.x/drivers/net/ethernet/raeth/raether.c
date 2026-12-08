@@ -219,6 +219,9 @@ static int rt2880_eth_recv(struct net_device *dev,
 	unsigned int rx_dma_owner_idx, rx_next_idx;
 	void *rx_data, *rx_data_next, *new_data;
 	unsigned int skb_size;
+#if defined(CONFIG_RA_HW_NAT)  || defined(CONFIG_RA_HW_NAT_MODULE)
+	int (*nat_rx)(struct sk_buff *);
+#endif
 
 #ifdef CONFIG_RAETH_RW_PDMAPTR_FROM_VAR
 	rx_dma_owner_idx = (ei_local->rx_calc_idx[0] + 1) % num_rx_desc;
@@ -266,7 +269,10 @@ static int rt2880_eth_recv(struct net_device *dev,
 		rx_skb = raeth_build_skb(rx_data, skb_size);
 
 		if (unlikely(!rx_skb)) {
-			put_page(virt_to_head_page(rx_data));
+			/* rx_data 還掛在接收環上（skb_err 會拿它重新給硬體），不能釋放；要收的是這輪新配的 new_data。原本的 put_page 對 kmalloc 的緩衝區也不對 */
+			dma_unmap_single(dev->dev.parent, dma_addr,
+					 MAX_RX_LENGTH, DMA_FROM_DEVICE);
+			raeth_free_skb_data(new_data);
 			pr_err("build_skb failed\n");
 			goto skb_err;
 		}
@@ -334,8 +340,9 @@ static int rt2880_eth_recv(struct net_device *dev,
  * ra_sw_nat_hook_rx return 0 --> FWD & without netif_rx
  */
 #if defined(CONFIG_RA_HW_NAT)  || defined(CONFIG_RA_HW_NAT_MODULE)
-		if ((!ra_sw_nat_hook_rx) ||
-		    (ra_sw_nat_hook_rx && ra_sw_nat_hook_rx(rx_skb))) {
+		/* hw_nat 卸載時會把掛勾設成 NULL；只讀一次，不會在判斷與呼叫之間被清掉 */
+		nat_rx = READ_ONCE(ra_sw_nat_hook_rx);
+		if (!nat_rx || nat_rx(rx_skb)) {
 #endif
 			if (!(ei_local->features & FE_SW_LRO)) {
 				if (ei_local->features & FE_INT_NAPI)

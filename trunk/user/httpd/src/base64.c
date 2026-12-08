@@ -63,7 +63,7 @@ b64_decode(const char* str, unsigned char* space, int size )
 	space_idx = 0;
 	phase = 0;
 	for ( cp = str; *cp != '\0'; ++cp ) {
-		d = (int)b64_decode_table[(int)*cp];
+		d = (int)b64_decode_table[(unsigned char)*cp];	/* padavan-tw：char 有號，0x80 以上原本會變負的索引（認證之前） */
 		if ( d != -1 ) {
 			switch ( phase )
 			{

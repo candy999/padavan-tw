@@ -660,11 +660,13 @@ int ei_pdma_start_xmit(struct sk_buff *skb, struct net_device *dev, int gmac_no)
 	unsigned int tx_cpu_cal_idx;
 
 #if defined(CONFIG_RA_HW_NAT)  || defined(CONFIG_RA_HW_NAT_MODULE)
-	if (ra_sw_nat_hook_tx) {
+	int (*nat_tx)(struct sk_buff *, int) = READ_ONCE(ra_sw_nat_hook_tx);	/* 只讀一次，理由同 raether.c */
+
+	if (nat_tx) {
 #if defined(CONFIG_RA_HW_NAT) || defined(CONFIG_RA_HW_NAT_MODULE)
 		if (FOE_MAGIC_TAG(skb) != FOE_MAGIC_PPE)
 #endif
-			if (ra_sw_nat_hook_tx(skb, gmac_no) != 1) {
+			if (nat_tx(skb, gmac_no) != 1) {
 				dev_kfree_skb_any(skb);
 				return 0;
 			}

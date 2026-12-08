@@ -300,7 +300,12 @@ uint16_t remove_vlan_tag(struct sk_buff *skb)
 	if (skb_vlan_tag_present(skb)) { //hw vlan rx enable
 		vir_if_idx = skb_vlan_tag_get(skb) & 0x3fff;
 		skb->vlan_proto = 0;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,0,0)
+		/* 5.0 起「有沒有標籤」是另外的 vlan_present 位元，只清 vlan_tci 會留下 VID 0 的標籤 */
+		__vlan_hwaccel_clear_tag(skb);
+#else
 		skb->vlan_tci = 0;
+#endif
 		return vir_if_idx;
 	}
 
@@ -314,17 +319,13 @@ uint16_t remove_vlan_tag(struct sk_buff *skb)
 	/*we just want to get vid*/
 	vir_if_idx = ntohs(veth->h_vlan_TCI) & 0x3fff;
 
-	if (skb_cloned(skb) || skb_shared(skb)) {
-		struct sk_buff *new_skb;
-
-		new_skb = skb_copy(skb, GFP_ATOMIC);
-		kfree_skb(skb);
-		if (!new_skb)
-			return 65535;
-		skb = new_skb;
-		/*logic error*/
-		//kfree_skb(new_skb);
-	}
+	/* 原本這裡 skb_copy 後就把原封包 kfree_skb 掉，但呼叫端手上還是原本那個指標（之後照樣用、照樣送），
+	 * 等於用已釋放的記憶體；改過標頭的複本又沒人拿到。改成就地取得私有標頭：pskb_expand_head 不換
+	 * skb 指標，呼叫端不受影響。共用中（users > 1）的不能改，當成沒有標籤 */
+	if (skb_shared(skb))
+		return 65535;
+	if (skb_cloned(skb) && pskb_expand_head(skb, 0, 0, GFP_ATOMIC))
+		return 65535;
 
 	/* remove VLAN tag */
 	skb->data = skb_mac_header(skb);
@@ -4466,6 +4467,7 @@ static int32_t ppe_init_mod(void)
 #endif
 	/* Set PPE FOE Hash Mode */
 	if (!ppe_setfoe_hash_mode(DFL_FOE_HASH_MODE, &pdev->dev)) {
+		platform_device_put(pdev);
 		pr_info("memory allocation failed\n");
 		return -ENOMEM;	/* memory allocation failed */
 	}
@@ -4554,6 +4556,12 @@ static void ppe_cleanup_mod(void)
 	ppe_dev_register_hook = NULL;
 	ppe_dev_unregister_hook = NULL;
 #endif
+	/* padavan-tw：掛勾清掉後，等正在 raeth／Wi-Fi 收送路徑裡跑本模組程式的封包都跑完，才能放掉 dst_port
+	 * 的網卡參考、讓模組被卸下。netevent 通知與 3 秒後恢復 FWD_CPU_BUILD_ENTRY 的計時器也要先停，
+	 * 不然卸載後計時器到期會跳進已經不在的模組程式（原本完全沒有刪計時器） */
+	synchronize_net();
+	unregister_netevent_notifier(&Hnat_netevent_nb);
+	del_timer_sync(&hwnat_clear_entry_timer);
 
 	/* Restore PPE related register */
 	/* ppe_eng_stop(); */
@@ -4576,7 +4584,6 @@ static void ppe_cleanup_mod(void)
 #if defined (CONFIG_HW_NAT_IPI)
 	HnatIPIDeInit();
 #endif
-    unregister_netevent_notifier(&Hnat_netevent_nb);
 }
 
 module_init(ppe_init_mod);

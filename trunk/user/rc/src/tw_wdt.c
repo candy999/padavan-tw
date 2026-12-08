@@ -37,6 +37,10 @@
 
 #define TW_WDT_DEV	"/dev/watchdog"
 #define TW_WDT_PID	"/var/run/tw-wdt.pid"
+/* padavan-tw：刷機中的旗標。tw_wdt_disarm_for_flash() 建立，有它就不啟動看門狗：
+ * 寫入的約 70 秒裡，WAN 重新取得位址會經 wan_up → 補啟動 rc watchdog → tw_wdt_check 把看門狗叫回來，
+ * 這時 squashfs 正被覆寫，tw-wdt 若卡住，60 秒後重開進寫一半的韌體。寫入失敗也保留（可能已寫了一部分） */
+#define TW_WDT_FLASHING	"/tmp/.tw-flashing"
 #define TW_WDT_TIMEOUT	60	/* MT7621 最長約 65 秒；取 60 秒，負載很重時也不會誤重開 */
 #define TW_WDT_FEED	5
 #define TW_WDT_LOG	"看門狗"
@@ -211,6 +215,9 @@ tw_wdt_main(int argc, char *argv[])
 
 	(void)argc; (void)argv;
 
+	if (access(TW_WDT_FLASHING, F_OK) == 0)
+		return 1;
+
 	if (daemon(0, 0) < 0)
 		return 1;
 
@@ -268,7 +275,7 @@ void
 start_tw_wdt(void)
 {
 	/* 鎖定開啟（tw_migrate.c 的鎖定表），不看 watchdog_cpu */
-	if (is_tw_wdt_run())
+	if (is_tw_wdt_run() || access(TW_WDT_FLASHING, F_OK) == 0)
 		return;
 	if (tw_wdt_flash_unsafe()) {
 		logmessage(TW_WDT_LOG, "這台的 SPI Flash 使用 4-byte 位址模式，看門狗重開後開機程式會讀不到韌體而卡住，所以不啟動硬體看門狗");
@@ -293,7 +300,7 @@ stop_tw_wdt(void)
 void
 tw_wdt_check(void)
 {
-	if (!is_tw_wdt_run() && !tw_wdt_flash_unsafe())
+	if (!is_tw_wdt_run() && !tw_wdt_flash_unsafe() && access(TW_WDT_FLASHING, F_OK) != 0)
 		eval("/sbin/tw-wdt");
 }
 
@@ -304,6 +311,7 @@ tw_wdt_disarm_for_flash(void)
 	int i;
 	char *svcs[] = { "tw-wdt", NULL };
 
+	close(open(TW_WDT_FLASHING, O_WRONLY | O_CREAT, 0644));
 	kill_services(svcs, 3, 1);
 	for (i = 0; i < 5; i++) {
 		if (!is_tw_wdt_run() && tw_wdt_magic_close() == 0) {
@@ -316,5 +324,6 @@ tw_wdt_disarm_for_flash(void)
 	if (access(TW_WDT_DEV, F_OK) != 0)
 		return 0;
 	logmessage(TW_WDT_LOG, "刷機前無法確定看門狗已停止（%s），這次不刷機", strerror(errno));
+	unlink(TW_WDT_FLASHING);	/* 什麼都沒寫，看門狗可以照常補開 */
 	return -1;
 }

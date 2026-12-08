@@ -599,7 +599,7 @@ int rt2880_qdma_eth_send(struct END_DEVICE *ei_local, struct net_device *dev,
 {
 	unsigned int length = skb->len;
 	struct QDMA_txdesc *cpu_ptr, *prev_cpu_ptr;
-	struct QDMA_txdesc dummy_desc;
+	struct QDMA_txdesc dummy_desc = {};	/* 沒設到的位元（VLAN_TAG、TUI_CO、VQID0…）不能是堆疊殘值 */
 	struct PSEUDO_ADAPTER *p_ad;
 	unsigned long flags;
 	unsigned int next_txd_idx, qidx;
@@ -723,11 +723,11 @@ int rt2880_qdma_eth_send(struct END_DEVICE *ei_local, struct net_device *dev,
 			}
 		} else {
 			ei_local->stat.tx_packets++;
-			ei_local->stat.tx_bytes += skb->len;
+			ei_local->stat.tx_bytes += length;	/* 寫完 QTX_CTX_PTR 後 skb 可能已被送完釋放 */
 		}
 	} else {
 		ei_local->stat.tx_packets++;
-		ei_local->stat.tx_bytes += skb->len;
+		ei_local->stat.tx_bytes += length;
 	}
 	if (ei_local->features & FE_INT_NAPI) {
 		if (ei_local->tx_full == 1) {
@@ -745,8 +745,8 @@ int rt2880_qdma_eth_send_tso(struct END_DEVICE *ei_local,
 {
 	unsigned int length = skb->len;
 	struct QDMA_txdesc *cpu_ptr, *prev_cpu_ptr;
-	struct QDMA_txdesc dummy_desc;
-	struct QDMA_txdesc init_dummy_desc;
+	struct QDMA_txdesc dummy_desc = {};	/* 沒設到的位元（VLAN_TAG、TUI_CO、VQID0…）不能是堆疊殘值 */
+	struct QDMA_txdesc init_dummy_desc = {};
 	int ctx_idx;
 	struct iphdr *iph = NULL;
 	struct QDMA_txdesc *init_cpu_ptr;
@@ -1052,11 +1052,11 @@ int rt2880_qdma_eth_send_tso(struct END_DEVICE *ei_local,
 			}
 		} else {
 			ei_local->stat.tx_packets++;
-			ei_local->stat.tx_bytes += skb->len;
+			ei_local->stat.tx_bytes += length;	/* 寫完 QTX_CTX_PTR 後 skb 可能已被送完釋放 */
 		}
 	} else {
 		ei_local->stat.tx_packets++;
-		ei_local->stat.tx_bytes += skb->len;
+		ei_local->stat.tx_bytes += length;
 	}
 	if (ei_local->features & FE_INT_NAPI) {
 		if (ei_local->tx_full == 1) {
@@ -1249,12 +1249,16 @@ int ei_qdma_start_xmit(struct sk_buff *skb, struct net_device *dev, int gmac_no)
 	struct skb_frag_struct *frag;
 	struct PSEUDO_ADAPTER *p_ad;
 	int ring_no;
+#if defined(CONFIG_RA_HW_NAT)  || defined(CONFIG_RA_HW_NAT_MODULE)
+	int (*nat_tx)(struct sk_buff *, int);
+#endif
 
 	ring_no = skb->queue_mapping + (gmac_no - 1) * gmac1_txq_num;
 
 #if defined(CONFIG_RA_HW_NAT)  || defined(CONFIG_RA_HW_NAT_MODULE)
-	if (ra_sw_nat_hook_tx) {
-		if (ra_sw_nat_hook_tx(skb, gmac_no) != 1) {
+	nat_tx = READ_ONCE(ra_sw_nat_hook_tx);	/* 只讀一次，理由同 raether.c */
+	if (nat_tx) {
+		if (nat_tx(skb, gmac_no) != 1) {
 			dev_kfree_skb_any(skb);
 			return 0;
 		}

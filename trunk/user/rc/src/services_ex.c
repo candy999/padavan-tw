@@ -635,7 +635,14 @@ start_dns_dhcpd(int is_ap_mode)
 		 * stderr 仍收進檔案，真的是設定錯誤時寫進系統記錄 */
 		char *dnsmasq_argv[] = { "/usr/sbin/dnsmasq", NULL };
 		int ret;
-		doSystem("echo $$ > %s", DNSMASQ_STARTING);
+		{
+			/* 內容放開機後的秒數（單調時鐘）：開機時 NTP 對時會讓牆上時間跳好幾年，不能用 mtime 判斷新舊 */
+			FILE *fp = fopen(DNSMASQ_STARTING, "w");
+			if (fp) {
+				fprintf(fp, "%ld\n", (long)uptime());
+				fclose(fp);
+			}
+		}
 		ret = _eval(dnsmasq_argv, ">/tmp/dnsmasq.start.err", 0, NULL);
 		if (ret != 0) {
 			logmessage("dnsmasq", "啟動失敗（結束碼 %d），1 秒後再試", ret);
@@ -677,8 +684,24 @@ restart_dns(void)
 
 	/* dnsmasq 正在啟動（start_dns_dhcpd 放的標記）：等它啟動完再送 SIGHUP，最多 5 秒。
 	 * 啟動中的 dnsmasq 還沒裝訊號處理，SIGHUP 會直接把它結束（2026-12-01 開機時每次都這樣） */
-	for (i = 0; i < 50 && check_if_file_exist(DNSMASQ_STARTING); i++)
+	for (i = 0; i < 50 && check_if_file_exist(DNSMASQ_STARTING); i++) {
+		/* 啟動流程中途被砍掉時標記會留著，之後每次 restart_dns 都白等 5 秒；啟動最多約 1～2 秒，
+		 * 標記超過 15 秒（開機後秒數，見 start_dns_dhcpd）當成殘留 */
+		if (i == 0) {
+			FILE *fp = fopen(DNSMASQ_STARTING, "r");
+			long t0 = -1;
+			if (fp) {
+				if (fscanf(fp, "%ld", &t0) != 1)
+					t0 = -1;
+				fclose(fp);
+			}
+			if (t0 < 0 || (long)uptime() - t0 > 15) {
+				unlink(DNSMASQ_STARTING);
+				break;
+			}
+		}
 		usleep(100000);
+	}
 
 	if (!is_dns_dhcpd_run())
 		return -1;

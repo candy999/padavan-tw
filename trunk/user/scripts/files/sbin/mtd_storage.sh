@@ -86,21 +86,26 @@ func_save()
 		rm -f $tmp
 		return 0
 	fi
-	md5sum $tmp > $hsh
+	# padavan-tw：雜湊等寫進 Flash 成功才更新。原本先寫，寫入失敗或檔案太大時，之後每次存檔都判定「沒變」而跳過，
+	# 設定永遠沒進 Flash，也不會再報錯
+	newhash=`md5sum $tmp`
 	bzip2 -9 $tmp 2>/dev/null
 	fsz=`stat -c %s $tbz 2>/dev/null`
 	if [ -n "$fsz" ] && [ $fsz -ge 16 ] && [ $fsz -le $mtd_part_size ] ; then
 		mtd_write write $tbz $mtd_part_name
 		if [ $? -eq 0 ] ; then
+			echo "$newhash" > $hsh
 			echo "Done."
 			logger -t "設定存檔" "完成"
 		else
 			result=1
+			rm -f $hsh
 			echo "Error! MTD write FAILED"
 			logger -t "設定存檔" "寫入 Flash 分區失敗：$mtd_part_dev"
 		fi
 	else
 		result=1
+		rm -f $hsh
 		echo "Error! Invalid storage final data size: $fsz"
 		logger -t "設定存檔" "存檔大小不對：$fsz"
 	fi
@@ -706,17 +711,29 @@ load)
 	func_mdir
 	func_load
 	;;
+# padavan-tw：save、backup 共用 /tmp/storage.tar(.bz2)，兩個同時跑（後台存檔、黑潮、tw-bpdu-snap、rc 關機存檔）
+# 會一個在 rm、一個在 tar／bzip2，可能把截斷的壓縮檔寫進 Flash。用同一把鎖排隊
 save)
 	[ -f "$slk" ] && exit 1
-	func_get_mtd
-	func_mdir
-	func_tarb
-	func_save
+	(
+		flock 9
+		func_get_mtd
+		func_mdir
+		func_tarb
+		func_save
+		exit $result
+	) 9>/tmp/.mtd_storage.lock
+	result=$?
 	;;
 backup)
-	func_mdir
-	func_tarb
-	func_backup
+	(
+		flock 9
+		func_mdir
+		func_tarb
+		func_backup
+		exit $result
+	) 9>/tmp/.mtd_storage.lock
+	result=$?
 	;;
 restore)
 	func_get_mtd

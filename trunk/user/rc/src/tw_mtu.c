@@ -122,7 +122,7 @@ icmp_cksum(const void *data, int len)
 	return (unsigned short)~sum;
 }
 
-static long
+static long long	/* padavan-tw：同 tw_stats.c，避免開機 24.86 天後溢位 */
 now_ms(void)
 {
 	struct timespec ts;
@@ -141,7 +141,7 @@ probe_once(int fd, struct in_addr dst, int size, unsigned short id, unsigned sho
 	struct sockaddr_in to, from;
 	struct icmphdr *icmp = (struct icmphdr *)buf;
 	int plen = size - 20;	/* ICMP 部分（IP 標頭 20 位元組） */
-	long deadline;
+	long long deadline;
 
 	if (plen < (int)sizeof(struct icmphdr) || plen > (int)sizeof(buf))
 		return 0;
