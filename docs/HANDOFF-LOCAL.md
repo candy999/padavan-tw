@@ -39,10 +39,10 @@
 ```bash
 git clone https://github.com/candy999/padavan-tw.git
 cd padavan-tw
-git checkout claude/zealous-feynman-bhwrbf
+git checkout main
 git pull
 ```
-- 開發分支：`claude/zealous-feynman-bhwrbf`。`main` 只合併到 PR #1（很早期）；要合併時由使用者決定、開 PR
+- 分支（2026-12-09 起）：`main` 是 Linux 5.10（Newifi D3），5.10 的工作直接在 main 上做；`legacy/4.4` 是 4.4 舊分支（所有 4.4 機型，只收 bug 修正與黑潮 DNS 更新）。原本的開發分支 `claude/zealous-feynman-bhwrbf` 與 `probe/port-5.10` 已在合併後刪除
 - 推送前一律 `git pull --rebase`
 - Commit 訊息：繁體中文，第一行「範圍: 摘要」（例如 `kuroshio: …`、`www: …`、`D3: …`、`docs: …`），內文寫原因與驗證方式
 

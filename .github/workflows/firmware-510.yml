@@ -3,7 +3,7 @@
 # 2. 照正式流程 make NEWIFI3-K510（範本 configs/templates/NEWIFI3-K510.config、台灣版差異 configs/tw/NEWIFI3-K510.config）
 # 3. 編兩版：標準版（880 MHz）與 -oc1000 超頻版（1000 MHz）。ER35 的 L2 write-through 一律關
 #    （12/7 D3 實測開的版本會當機，關的版本 ER35 資料測試全對，見 tools/kernel-510/glue/ralink.Kconfig）
-# - 推送到 main、probe/port-5.10：韌體放在 Actions 的 Artifacts（保留 14 天）
+# - 推送到 main：韌體放在 Actions 的 Artifacts（保留 14 天）
 # - 推送 v* 標籤：編譯並發布到 GitHub Releases（標籤打在 main 這條線的提交上；legacy/4.4 的標籤由那邊的 build.yml 處理）
 # - 手動執行可選擇是否發布（不打標籤時發成 build-日期 的預先發布版）
 name: Firmware 5.10
@@ -12,7 +12,6 @@ on:
   push:
     branches:
       - main
-      - "probe/port-5.10"
     tags:
       - "v*"
     paths:
