@@ -1,14 +1,20 @@
-# 5.10 核心試驗韌體（Newifi3，只在 probe/port-5.10 分支；不發布、不打 tag）
+# padavan-tw 5.10 韌體（Newifi D3，main 的正式建置；4.4 機型在 legacy/4.4 分支，用它自己的 build.yml）
 # 1. tools/kernel-510/build.sh 用 MODE=prepare 組出 5.10 核心樹，接到 trunk/linux-5.10.x，設定放成 kernel-5.10.x.config
 # 2. 照正式流程 make NEWIFI3-K510（範本 configs/templates/NEWIFI3-K510.config、台灣版差異 configs/tw/NEWIFI3-K510.config）
-# 3. 同時編兩版：ER35 的 L2 write-through 開（wt）、關（off），比對 ER35 對資料正確性與效能的影響
-# 結果（韌體、大小、模組清單、核心最終設定、建置紀錄）放在 artifact fw510-wt、fw510-off
-name: Firmware 5.10 (probe)
+# 3. 編兩版：標準版（880 MHz）與 -oc1000 超頻版（1000 MHz）。ER35 的 L2 write-through 一律關
+#    （12/7 D3 實測開的版本會當機，關的版本 ER35 資料測試全對，見 tools/kernel-510/glue/ralink.Kconfig）
+# - 推送到 main、probe/port-5.10：韌體放在 Actions 的 Artifacts（保留 14 天）
+# - 推送 v* 標籤：編譯並發布到 GitHub Releases（標籤打在 main 這條線的提交上；legacy/4.4 的標籤由那邊的 build.yml 處理）
+# - 手動執行可選擇是否發布（不打標籤時發成 build-日期 的預先發布版）
+name: Firmware 5.10
 
 on:
   push:
     branches:
+      - main
       - "probe/port-5.10"
+    tags:
+      - "v*"
     paths:
       - "tools/kernel-510/**"
       - "tools/kernel-probe/hooks-5.10.patch"
@@ -25,12 +31,19 @@ on:
       - "Makefile"
       - ".github/workflows/firmware-510.yml"
   workflow_dispatch:
+    inputs:
+      release:
+        description: "發布到 GitHub Releases"
+        type: boolean
+        default: false
+
+concurrency:
+  group: fw510-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   TOOLCHAIN: mipsel-linux-musl
   TOOLCHAIN_URL: https://github.com/TurBoTse/padavan/releases/download/toolchain/mipsel-linux-musl.tar.xz
-  # D3 跑的是超頻版（1000 MHz），5.10 跟著用，才能跟 4.4 對照；要標準版（880 MHz）就留空
-  OC: "1000"
 
 jobs:
   build:
@@ -39,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        er35: [wt, off]
+        variant: [std, oc1000]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,23 +84,24 @@ jobs:
           if grep -v '^\s*\(/\*\|\*\)' tools/kernel-510/dts/newifi3.dts | grep -q '"denx,uimage"'; then echo "❌ newifi3.dts 的 firmware 分割不能有 compatible"; exit 1; fi
           C=trunk/configs/boards/NEWIFI3/kernel-5.10.x.config
           sed -i '/^CONFIG_MT7621_L2_WT=/d;/^# CONFIG_MT7621_L2_WT is not set/d' $C
-          if [ "${{ matrix.er35 }}" = wt ]; then echo 'CONFIG_MT7621_L2_WT=y' >> $C; else echo '# CONFIG_MT7621_L2_WT is not set' >> $C; fi
+          echo '# CONFIG_MT7621_L2_WT is not set' >> $C
 
       - name: 編韌體
         run: |
           mkdir -p out/fw510
           set -o pipefail
+          if [ "${{ matrix.variant }}" = oc1000 ]; then OC=1000; else OC=""; fi
           make NEWIFI3-K510 TOOLCHAIN=$TOOLCHAIN TOOLCHAIN_URL=$TOOLCHAIN_URL ${OC:+OC=$OC} 2>&1 | tee out/fw510/make.log
           # 要求超頻卻沒進核心設定就算失敗（曾被設定檔裡的「is not set」蓋掉）
           if [ -n "$OC" ] && ! grep -q '^CONFIG_MT7621_OC=y' trunk/linux-5.10.x/.config; then
             echo "❌ OC=$OC 沒有進核心設定" | tee -a out/fw510/make.log; exit 1
           fi
-          # ER35 開關要跟這一版一致；開的那版 head.S 要真的有那段
-          if [ "${{ matrix.er35 }}" = wt ]; then
-            grep -q '^CONFIG_MT7621_L2_WT=y' trunk/linux-5.10.x/.config && grep -q 'CONFIG_MT7621_L2_WT' trunk/linux-5.10.x/arch/mips/kernel/head.S               || { echo "❌ ER35 write-through 沒有進核心" | tee -a out/fw510/make.log; exit 1; }
-          else
-            ! grep -q '^CONFIG_MT7621_L2_WT=y' trunk/linux-5.10.x/.config               || { echo "❌ 關 ER35 的版本卻開了" | tee -a out/fw510/make.log; exit 1; }
+          # 標準版不能帶到超頻
+          if [ -z "$OC" ] && grep -q '^CONFIG_MT7621_OC=y' trunk/linux-5.10.x/.config; then
+            echo "❌ 標準版卻開了超頻" | tee -a out/fw510/make.log; exit 1
           fi
+          # ER35 write-through 一律關（開的版本在 D3 上會當機）
+          ! grep -q '^CONFIG_MT7621_L2_WT=y' trunk/linux-5.10.x/.config || { echo "❌ ER35 write-through 被打開了" | tee -a out/fw510/make.log; exit 1; }
           # make 會把韌體設定再套一次到核心設定，這些少一個就是開不了機或少功能，最後再對一次
           miss=""
           for s in RAETH=y RAETH_MT7621_NAPI=y RA_HW_NAT=m SHORTCUT_FE=y MTD_SPLIT_UIMAGE_FW=y MTD_ROOTFS_ROOT_DEV=y SQUASHFS_XZ=y \
@@ -108,12 +122,22 @@ jobs:
         run: |
           set +e
           O=out/fw510; L=trunk/linux-5.10.x; mkdir -p $O
-          for f in trunk/images/*.trx; do cp "$f" "$O/$(basename "${f%.trx}")-er35${{ matrix.er35 }}.trx"; done 2>/dev/null
+          # 檔名跟 4.4 版一致：padavan-tw-<機型>[-oc1000]-<日期>-<提交>.trx
+          SUFFIX=""; [ "${{ matrix.variant }}" = oc1000 ] && SUFFIX=-oc1000
+          D=$(TZ='Asia/Taipei' date +%Y%m%d); N="NEWIFI3-K510${SUFFIX}"
+          mkdir -p out/release
+          i=1
+          for f in trunk/images/*.trx; do
+            [ -f "$f" ] || continue
+            x=""; [ $i -gt 1 ] && x="-$i"
+            cp "$f" "out/release/padavan-tw-${N}-${D}-${GITHUB_SHA::7}${x}.trx"; cp "$f" "$O/"; i=$((i+1))
+          done
+          (cd out/release && ls *.trx >/dev/null 2>&1 && sha256sum *.trx > SHA256SUMS-${N}.txt)
           (cd $O && sha256sum *.trx > SHA256SUMS.txt 2>/dev/null)
           cp $L/.config $O/kernel-config 2>/dev/null
           cp trunk/.config $O/firmware-config 2>/dev/null
           {
-            echo "# 5.10 試驗韌體"
+            echo "# 5.10 韌體（${{ matrix.variant }}）"
             echo
             echo "## 大小（位元組）"
             ls -l trunk/images/ 2>/dev/null
@@ -138,6 +162,64 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: fw510-${{ matrix.er35 }}
-          path: out/
+          name: fw510-${{ matrix.variant }}
+          path: |
+            out/
+            !out/release/
           retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.variant }}
+          path: out/release/*
+          retention-days: 14
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: out
+          merge-multiple: true
+      # GPL-3.0：韌體裡的黑潮 DNS 要一併提供對應版本的原始碼（同 build.yml）
+      - uses: actions/checkout@v4
+        with:
+          path: src
+          sparse-checkout: trunk/user/kuroshio/Makefile
+          sparse-checkout-cone-mode: false
+      - name: 附上黑潮 DNS 原始碼（GPL-3.0）
+        run: |
+          mk=src/trunk/user/kuroshio/Makefile
+          ver=$(sed -n 's/^KUROSHIO_VER[[:space:]]*:=[[:space:]]*//p' "$mk")
+          sha=$(sed -n 's/^KUROSHIO_SRC_SHA256[[:space:]]*:=[[:space:]]*//p' "$mk")
+          f="kuroshio-dns-${ver#v}-source.tar.xz"
+          curl -fsSL --retry 3 -o "out/$f" "https://github.com/candy999/kuroshio-dns/releases/download/${ver}/$f"
+          echo "$sha  out/$f" | sha256sum -c -
+          # 兩個版本都要在，少一個就不發布
+          ls out/padavan-tw-NEWIFI3-K510-[0-9]*.trx out/padavan-tw-NEWIFI3-K510-oc1000-*.trx
+          ls -l out
+      - name: 標籤名稱
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "TAG=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+          else
+            echo "TAG=build-$(TZ='Asia/Taipei' date +%Y%m%d-%H%M)" >> "$GITHUB_ENV"
+          fi
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ env.TAG }}
+          name: ${{ env.TAG }}
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          files: out/*
+          body: |
+            padavan-tw 韌體（${{ env.TAG }}，Linux 5.10）
+            - 機型：Newifi D3（NEWIFI3-K510）；小米 CR6608 與其他機型請用 legacy/4.4 分支的版本
+            - 原始碼：${{ github.sha }}
+            - 檔名有 -oc1000 的是超頻版（CPU 1000 MHz），其餘為標準版（880 MHz）；不確定就用標準版
+            - 刷機前請先比對 SHA256SUMS
+            - 韌體內含黑潮 DNS（GPL-3.0），對應版本的原始碼附在 kuroshio-dns-*-source.tar.xz
