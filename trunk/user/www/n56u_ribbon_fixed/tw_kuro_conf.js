@@ -1,6 +1,6 @@
 /*
  * padavan-tw：黑潮 DNS 的設定類分頁（基本設定、連線來源、廣告過濾、CDN 台灣節點、進階）
- * 欄位名稱、合法值、預設值照黑潮 DNS 的 LuCI（settings.js、access.js、filter.js、cdn.js、advanced.js；3.2.0 起移植，跟到 3.6.2）
+ * 欄位名稱、合法值、預設值照黑潮 DNS 的 LuCI（settings.js、access.js、filter.js、cdn.js、advanced.js；3.2.0 起移植，跟到 3.6.3）
  * Padavan 不同的地方（docs/HANDOFF-UI.md 13.2、13.4）：
  * - 網域、DNS 業者與各家的 Token、DDNS、DoT/DoQ/DoH、開放外網、來源模式、日誌等級用 nvram（KuroshioConf），不是 UCI
  * - DNS 接管方式、DNS 埠、管理 API 埠、資料目錄、憑證來源、IP 來源由 kuroshio.sh 決定，不顯示
