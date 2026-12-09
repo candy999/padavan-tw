@@ -32,7 +32,9 @@ function sy_fw_show(r) {
 	else if (r.error) h = U.stateBox('error', '無法連到 GitHub（' + r.error + '）。這台電腦要能上網才查得到。');
 	else if (r.none) h = U.stateBox('empty', '還沒有發布正式版本。測試版可以在 GitHub Actions 下載。') + '<div class="tw-actions">' + U.button('開啟 GitHub', { small: true, href: 'https://github.com/' + SY.repo + '/actions' }) + '</div>';
 	else {
-		var cur = U.unent(NV.firmver), tag = r.tag_name || '', same = tag && cur.indexOf(tag.replace(/^v/, '')) >= 0;
+		// 版本字串是「核心版本-編號_提交」，沒有發布日期：用發布檔名裡的提交編號（-<7 碼>.trx）判斷是不是同一版
+		var cur = U.unent(NV.firmver), tag = r.tag_name || '', m = /_([0-9a-f]{7})$/.exec(cur), sha = m && m[1];
+		var same = !!tag && (cur.indexOf(tag.replace(/^v/, '')) >= 0 || !!sha && (r.assets || []).some(function (a) { return String(a.name || '').indexOf('-' + sha + '.trx') >= 0; }));
 		h = U.conclusion({ state: same ? 'ok' : 'warn', title: same ? '已經是最新版本' : '有新版本：' + tag, sub: U.esc((r.name || '') + (r.published_at ? ' · ' + r.published_at.slice(0, 10) : '')) });
 		if (!same && r.body) h += '<details><summary class="tw-small">更新說明</summary><pre style="white-space:pre-wrap;background:var(--surface-2);color:var(--text);border:0;border-radius:8px;padding:12px;font-size:12.5px;max-height:240px;overflow:auto">' + U.esc(r.body) + '</pre></details>';
 		if (!same) h += '<div class="tw-actions">' + U.button('下載新版本', { small: true, href: r.html_url }) + U.button('先備份設定', { small: true, href: 'Settings_' + U.unent(NV.productid) + '.CFG' }) + '</div>';

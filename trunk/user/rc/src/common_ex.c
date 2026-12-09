@@ -25,6 +25,7 @@
 #include <sys/sysinfo.h>
 #include <sys/stat.h>
 #include <sys/mount.h>
+#include <sys/utsname.h>
 #include <syslog.h>
 #include <stdarg.h>
 #include <unistd.h>
@@ -318,6 +319,17 @@ get_eeprom_params(void)
 			sprintf(fwver_sub, "%d.%d.%d.%d", buffer[0], buffer[1], buffer[2], buffer[3]);
 		
 		sprintf(fwver, "%d.%d.%d.%d", buffer[0], buffer[1], buffer[2], buffer[3]);
+
+		/* padavan-tw：5.x 核心的版本號照實際核心顯示（例如 5.10.276）。
+		 * 標頭每一段只有一個位元組（最大 255），放不下 276；後兩段又是 4.4.198 留下的 198.9，
+		 * 照舊會顯示成 5.10.198.9，看起來像核心 5.10.198。4.4 照舊。 */
+		if (buffer[0] >= 5) {
+			struct utsname un;
+			if (uname(&un) == 0 && un.release[0]) {
+				snprintf(fwver, sizeof(fwver), "%s", un.release);
+				snprintf(fwver_sub, sizeof(fwver_sub), "%s", fwver);
+			}
+		}
 	}
 
 #if defined(FWBLDSTR)
