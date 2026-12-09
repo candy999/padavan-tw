@@ -1106,7 +1106,7 @@ struct nvram_pair router_defaults[] = {
 	 * 設計與每個值的意義：核心移植試編/SQM頁面選項說明.md。軟體只分類、硬體 QDMA 排序；平常不限速、不額外丟包 */
 	{ "twq_mode", "2" },	/* 0 關閉、1 只排序、2 排序＋自動介入 */
 	{ "twq_threaded", "1" },	/* 多線程收包：1 低延遲、0 最大速率 */
-	{ "twq_wifi", "1" },	/* Wi-Fi 也排序（上傳進 QDMA、下載在無線介面排序＋WMM） */
+	{ "twq_wifi", "1" },	/* Wi-Fi 也排序（上傳、下載都進 QDMA；下載另在無線介面排序＋WMM） */
 	{ "twq_classes", "4" },
 	{ "twq_prio_rate", "30" },	/* Mbps */
 	{ "twq_top_rate", "5" },	/* Mbps */
