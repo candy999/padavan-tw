@@ -1,7 +1,7 @@
 {
  "cpu_pct": 18,
  "mem_used_pct": 36,
- "mem_total_kb": 262144,
+ "mem_total_kb": 508560,
  "uptime_s": 2002320,
  "load": [
   0.21,
@@ -9,7 +9,7 @@
   0.15
  ],
  "conntrack_count": 3412,
- "conntrack_max": 16384,
+ "conntrack_max": 65536,
  "temp_c": null,
  "cpu_series": {
   "step": 900,
