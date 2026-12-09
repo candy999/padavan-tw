@@ -2427,6 +2427,11 @@ defined(CONFIG_ARCH_MT7622) || defined(CONFIG_ARCH_MT7623)
 #if defined(CONFIG_RA_HW_NAT_IPV6)
 		else if (IS_IPV6_GRP(entry)) {
 #if defined(CONFIG_RAETH_QDMA)
+			/* padavan-tw：同上面 IPv4，標籤類型要用條目裡的 etype（0x5678）。原本只有 IPv4 改，IPv6 留著
+			 * ppe_fill_L2_info 設的 0x8100；經 QDMA 佇列繞回 CPU 時 ppe_rx_handler 認不出 0x5678，
+			 * 掉進 ppe_extif_pingpong_handler 把條目編號當介面編號（tw_pingpong_unknown），封包丟掉。
+			 * D3 5.10 實測：Wi-Fi 用戶端 IPv6 下載傳 3–90 kB 後卡住，hnat_qos_wlan 位元 1 關掉就正常 */
+			entry->bfib1.vpm = 0;	/* etype remark */
 #if defined(CONFIG_RAETH_QDMATX_QDMARX)
 #if defined(CONFIG_ARCH_MT7622_WIFI_HW_NAT)
 			if (gmac_no == 3) {
