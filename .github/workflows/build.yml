@@ -1,5 +1,5 @@
 # padavan-tw 韌體編譯
-# - 推送到 main / claude/** 分支：編譯 NEWIFI3 與 CR660x，韌體放在 Actions 的 Artifacts（保留 14 天）
+# - 推送到 main / claude/** / legacy/** 分支：編譯 NEWIFI3 與 CR660x，韌體放在 Actions 的 Artifacts（保留 14 天）
 # - 推送 v* 標籤（例如 v2026.11.12）：編譯並發布到 GitHub Releases
 # - 手動執行（Actions → Build Firmware → Run workflow）：可以選任何一個 configs/templates 機型、可以選擇是否發布
 # 所有機型編譯時都會套用 trunk/configs/tw/common.config（台灣版共用設定）
@@ -11,6 +11,7 @@ on:
     branches:
       - main
       - "claude/**"
+      - "legacy/**"
     tags:
       - "v*"
     paths-ignore:

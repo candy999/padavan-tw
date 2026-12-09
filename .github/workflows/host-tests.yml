@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - "claude/**"
+      - "legacy/**"
     paths:
       - "trunk/user/rc/src/tw_roam*"
       - "trunk/user/rc/tests/**"
