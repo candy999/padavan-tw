@@ -759,10 +759,18 @@ module_param(tw_fcpu_notbind, ulong, 0444);
  * 1＝1215 次 0 卡；3＝1231 次 0 卡。只寫法就夠，清快取沒有額外效果，原廠也從不在綁定時清，所以預設 1。 */
 static int tw_bind_commit = 1;
 module_param(tw_bind_commit, int, 0644);
-/* padavan-tw：綁定後馬上讀回表格（只看 IPv4）：狀態不是 BIND／送回 CPU（往 Wi-Fi）的條目 vlan_layer 變 0 的次數 */
+/* padavan-tw：綁定後馬上讀回表格：狀態不是 BIND／送回 CPU（往 Wi-Fi）的條目 vlan_layer 變 0 的次數 */
 static unsigned long tw_bind_state_lost, tw_bind_vlan_lost;
 module_param(tw_bind_state_lost, ulong, 0444);
 module_param(tw_bind_vlan_lost, ulong, 0444);
+/* padavan-tw：vlan_layer 變 0 的條目要不要當場作廢（預設要）。這種條目往 Wi-Fi 的封包經 QDMA 回到 CPU 時沒有 0x5678
+ * 標籤，認不出來就丟掉，整條連線卡到條目老化（約 14 秒）。作廢後連線回到 CPU 轉送，之後硬體重新學、重新綁定。
+ * D3 5.10 實測（2026-12-10，電腦 5G 8 條平行 100 kB 下載 2 分鐘，約 8500 次）：每次 vlan_lost 17～36、卡約 14 秒 2～8 次；
+ * tw_bind_commit=3（清快取）、hnat_qos_wlan=2（上傳不經 QDMA）都一樣 */
+static int tw_bind_vlan_fix = 1;
+module_param(tw_bind_vlan_fix, int, 0644);
+static unsigned long tw_bind_vlan_fixed;
+module_param(tw_bind_vlan_fixed, ulong, 0444);
 module_param(tw_ka_uc, ulong, 0444);
 module_param(tw_ka_mc, ulong, 0444);
 
@@ -3046,21 +3054,51 @@ static void tw_foe_commit(struct foe_entry *hw, const struct foe_entry *sw)
 	}
 }
 
-static void tw_bind_check(struct foe_entry *hw)
+static void tw_bind_check(struct foe_entry *hw, u32 want, u32 idx)
 {
 	union { u32 w; struct bf_info_blk1 b; } ib1;
+	union { u32 w; struct ud_info_blk1 u; } ub;
+	u32 ib2;
 
 	ib1.w = *(volatile u32 *)hw;
-	if (ib1.b.state != BIND)
+	if (ib1.b.state != BIND) {
 		tw_bind_state_lost++;
-	else if (IS_IPV4_GRP(hw) && hw->ipv4_hnapt.iblk2.dp == 0 && ib1.b.vlan_layer == 0)
-		tw_bind_vlan_lost++;	/* 送回 CPU（往 Wi-Fi）的條目一定帶 vlan 層，不論 fqos；fqos=0 時掉了不會卡，fqos=1 會 */
+		return;
+	}
+	if (IS_IPV4_GRP(hw))
+		ib2 = hw->ipv4_hnapt.info_blk2;
+	else if (IS_IPV6_3T_ROUTE(hw) || IS_IPV6_5T_ROUTE(hw))
+		ib2 = hw->ipv6_5t_route.info_blk2;	/* 3T、5T 的 info_blk2 在同一個位置 */
+	else
+		return;
+	/* 送回 CPU（往 Wi-Fi）的條目一定帶 vlan 層，不論 fqos；fqos=0 時掉了不會卡，fqos=1 會 */
+	if (((struct _info_blk2 *)&ib2)->dp != 0 || ib1.b.vlan_layer != 0)
+		return;
+	tw_bind_vlan_lost++;
+	/* 印出要寫的與讀回的第一個字，分辨是組條目時就錯了（want 的 vlan_layer 也是 0）還是寫完被蓋掉 */
+	if (net_ratelimit())
+		pr_info("TWHNAT vlan_lost idx=%u cpu=%d want=%08x got=%08x ib2=%08x\n",
+			idx, smp_processor_id(), want, ib1.w, ib2);
+	if (tw_bind_vlan_fix) {
+		unsigned long flags;
+
+		ub.w = ib1.w;
+		ub.u.state = INVALID;
+		ub.u.time_stamp = reg_read(FOE_TS) & 0xFF;
+		*(volatile u32 *)hw = ub.w;
+		wmb();
+		spin_lock_irqsave(&tw_cah_lock, flags);
+		ppe_set_cache_ebl();
+		spin_unlock_irqrestore(&tw_cah_lock, flags);
+		tw_bind_vlan_fixed++;
+	}
 }
 
 int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
 {
 	struct foe_entry *entry;
 	struct foe_entry *tw_hw, tw_sw;	/* padavan-tw：綁定時的表格位置／暫存區 */
+	u32 tw_want;			/* padavan-tw：要寫進表格的第一個字（見 tw_bind_check） */
 #if defined(CONFIG_RA_HW_NAT_PACKET_SAMPLING)
 	struct ps_entry *ps_entry;
 #endif
@@ -3337,13 +3375,14 @@ int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
 		set_ppe_table_done(entry);
 		wmb();
 #endif
+		tw_want = *(u32 *)entry;
 		if (entry != tw_hw) {
 			tw_foe_commit(tw_hw, entry);
 			entry = tw_hw;
 			if (debug_level >= 1)	/* ppe_set_entry_bind 裡的傾印是寫回前的表格，這裡補印寫回後的 */
 				foe_dump_entry(FOE_ENTRY_NUM(skb));
 		}
-		tw_bind_check(tw_hw);
+		tw_bind_check(tw_hw, tw_want, FOE_ENTRY_NUM(skb));
 #if defined(CONFIG_RA_HW_NAT_PACKET_SAMPLING)
 /*add sampling policy here*/
 		ps_entry->en = 0x1 << 1;
