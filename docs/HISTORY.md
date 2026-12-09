@@ -24,6 +24,7 @@
 - [x] v2026.12.05：黑潮 DNS 3.6.2；DDNS 與憑證支援 DuckDNS、Dynu、deSEC；黑潮「積極劫持」接管方式（IPv4＋IPv6，IPv6 用 ULA）
 - [x] v2026.12.05.2：積極劫持改回「dnsmasq 上游」後 ULA 留到重新開機（裝置記住的 IPv6 DNS 照樣查得到）
 - [x] v2026.12.09：第一個 Linux 5.10 版（Newifi D3）：SQM、硬體 NAT 讓 Wi-Fi 下載卡住的兩個修正、網頁與 rc 安全修正、黑潮 DNS 3.6.3、韌體版本照實際核心顯示
+- [x] v2026.12.09.2：修 Wi-Fi 用戶端 IPv6 下載傳幾十 kB 就卡住（硬體 NAT 經 QDMA 佇列的 IPv6 條目標籤類型沒設對）
 - [ ] 小米 CR6608 實機測試（legacy/4.4）
 - [x] 社群機型相容度預測（[docs/COMPAT.md](COMPAT.md)、`tools/compat/predict.py`）
 - [ ] AP 互助漫遊：AP 在區網互相交換資訊，用 11k Beacon Report 比較、11v 只建議不踢；暫時掉到 2.4G 的手機建議回 5G（設計見 [docs/ROAM-COOP.md](ROAM-COOP.md)）。程式已完成；D3＋手機實機（2026-11-21～22）兩個頻段都問得到 Beacon Report、手機會回 11v 建議，**多台 AP 實測還沒做**
