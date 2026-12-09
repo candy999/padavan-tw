@@ -131,7 +131,7 @@ CR660x 的設定檔理論上也適用 CR6606、CR6609。
 - 無線：閉源驅動、Beamforming（TxBF，原廠有校正資料的機型才有）、802.11k/v/r（預設開，實際支援程度依機型，見下方說明）、AP 中繼自動重連
 - 漫遊：**AP 互助漫遊**（`tw-roamd`）：家裡多台 padavan-tw 自動互相找到、交換頻段與裝置資訊；「建議」模式用 11k 請手機量附近的 AP，明顯比較好時用 11v 建議它換過去，暫時掉到 2.4G 的手機回來後建議回 5G；**永遠不踢人**（預設觀察模式，在 Wi-Fi 頁切換）
 - **IoT 網路**：訪客網路那一格改成 `<家用名稱>_IoT`，不宣告 11k/v/r，給舊的智慧家電、出單機連；可選 2.4G／5G、同名、能不能連區網
-- DNS：**[黑潮 DNS](https://github.com/candy999/kuroshio-dns)**（預設開啟，目前 3.6.2；見下方「黑潮 DNS」）
+- DNS：**[黑潮 DNS](https://github.com/candy999/kuroshio-dns)**（預設開啟，目前 3.6.3；見下方「黑潮 DNS」）
   - 找出台灣 CDN 節點、每天挑最快且沒汙染的上游、過濾廣告與詐騙網站
   - 串接模式預設開：前面還有一台跑黑潮的路由器時，共用它的評測結果與 CDN 節點
   - 選用：DoT／DoH／DoQ 加密 DNS、DDNS 與 Let's Encrypt 憑證（Cloudflare、DuckDNS、Dynu、deSEC）
@@ -250,6 +250,7 @@ make CR660x
 - [x] v2026.12.02：修 5G 驅動收到沒附 beacon 內容的 Beacon Report 會核心當機（D3 長測實際遇到），Beacon Report 格式不對時不讀出界；每日選頻掃描 5G 時掉到 2.4G 的裝置掃完請回 5G
 - [x] v2026.12.05：黑潮 DNS 3.6.2；DDNS 與憑證支援 DuckDNS、Dynu、deSEC；黑潮「積極劫持」接管方式（IPv4＋IPv6，IPv6 用 ULA）
 - [x] v2026.12.05.2：積極劫持改回「dnsmasq 上游」後 ULA 留到重新開機（裝置記住的 IPv6 DNS 照樣查得到）
+- [x] v4.4-2026.12.09：4.4 線第一版（只修 bug）：網頁與 rc 安全修正、NTFS／ipset 模組沒進韌體、iperf3 開關、黑潮資料目錄被分享；黑潮 DNS 3.6.3
 - [ ] 小米 CR6608 實機測試
 - [x] 社群機型相容度預測（[docs/COMPAT.md](docs/COMPAT.md)、`tools/compat/predict.py`）
 - [ ] AP 互助漫遊：AP 在區網互相交換資訊，用 11k Beacon Report 比較、11v 只建議不踢；暫時掉到 2.4G 的手機建議回 5G（設計見 [docs/ROAM-COOP.md](docs/ROAM-COOP.md)）。程式已完成；D3＋手機實機（2026-11-21～22）兩個頻段都問得到 Beacon Report、手機會回 11v 建議，**多台 AP 實測還沒做**
