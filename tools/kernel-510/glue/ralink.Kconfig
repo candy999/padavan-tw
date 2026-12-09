@@ -22,7 +22,9 @@ config MT7621_CPU_FREQ
 
 # ER35（MT7621 L2 快取勘誤）：開機最早期把 L2 全面改成 write-through，同 4.4 head.S 的做法（不含 4.4 的低端 16 MB DMA 區）。
 # 見 tools/kernel-510/mt7621-er35.py。關掉時開機訊息仍會印出 L2 的 CCA override 狀態。
+# 預設關：12/7 D3 實測開的版本會當機（驅動的 DMA 描述子也被 L2 快取，Wi-Fi 指令逾時、閒著也當），
+# 關的版本 ER35 資料測試全對。CI 會明確指定開或關，這裡的預設只影響自己在電腦上編的人。
 config MT7621_L2_WT
 	bool "MT7621 L2 write-through for ER35 (padavan-tw)"
 	depends on SOC_MT7621
-	default y
+	default n
