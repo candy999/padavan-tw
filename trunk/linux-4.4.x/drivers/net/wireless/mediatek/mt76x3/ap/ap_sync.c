@@ -81,7 +81,8 @@ VOID APPeerProbeReqAction(
 
 
 	if (PeerProbeReqSanity(pAd, Elem->Msg, Elem->MsgLen, &ProbeReqParam) == FALSE) {
-DBGPRINT(RT_DEBUG_OFF, ("%s():shiang! PeerProbeReqSanity failed!\n", __FUNCTION__));
+		/* padavan-tw：鄰近裝置送來格式不合的 probe 很常見，原本一定會印，D3 待機 3.6 天洗版 1794 次（佔核心訊息 84%） */
+		DBGPRINT(RT_DEBUG_TRACE, ("%s():shiang! PeerProbeReqSanity failed!\n", __FUNCTION__));
 		return;
 	}
 

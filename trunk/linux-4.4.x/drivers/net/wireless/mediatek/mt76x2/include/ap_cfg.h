@@ -5,7 +5,7 @@
 #include "rt_config.h"
 
 #ifdef CONFIG_RA_HW_NAT_WIFI_NEW_ARCH
-INT set_hnat_register(RTMP_ADAPTER *pAd, PSTRING *arg);
+INT set_hnat_register(RTMP_ADAPTER *pAd, PSTRING arg);
 #endif /* (CONFIG_RA_HW_NAT_WIFI_NEW_ARCH) */
 
 INT RTMPAPPrivIoctlSet(

@@ -33,6 +33,12 @@
 #include <net/netfilter/nf_conntrack_core.h>
 #include <net/netfilter/nf_conntrack_ecache.h>
 
+#if defined(CONFIG_NF_CONNTRACK_CHAIN_EVENTS) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 0, 0)
+/* padavan-tw：5.x 的多接收者 chain 是另外加的（單一接收者留給 ctnetlink），這裡改掛 chain */
+#define nf_conntrack_register_notifier nf_conntrack_register_chain_notifier
+#define nf_conntrack_unregister_notifier nf_conntrack_unregister_chain_notifier
+#endif
+
 #define HASH_2(x, y) ((x + y) / 2 * (x + y + 1) + y)
 
 #define HASHTABLE_BUCKET_BITS 10

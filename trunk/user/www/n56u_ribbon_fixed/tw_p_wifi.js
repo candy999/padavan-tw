@@ -26,7 +26,7 @@ function wf_sub() {
 	var on = [];
 	if (NV.rt_radio == '1') on.push('2.4 GHz');
 	if (wf_has5() && NV.wl_radio == '1') on.push('5 GHz');
-	return on.length ? '開啟中：' + on.join('、') + (NV.rt_g_on == '1' || NV.wl_g_on == '1' ? ' · 訪客網路開啟' : '') : 'Wi-Fi 目前關閉';
+	return on.length ? '開啟中：' + on.join('、') + (NV.rt_g_on == '1' || NV.wl_g_on == '1' ? ' · IoT 網路開啟' : '') : 'Wi-Fi 目前關閉';
 }
 
 /* ---------- 名稱與密碼 ---------- */
@@ -81,7 +81,7 @@ function wf_name_apply() {
 /* ---------- 分享 ---------- */
 function wf_share_card() {
 	var b = '<div class="tw-seg" role="group" aria-label="要分享哪個網路"><button type="button" id="wf-sh-main" aria-pressed="true" onclick="wf_share_pick(\'main\')">家用網路</button>' +
-		'<button type="button" id="wf-sh-guest" aria-pressed="false" onclick="wf_share_pick(\'guest\')">訪客網路</button></div><div id="wf-share"></div>';
+		'<button type="button" id="wf-sh-guest" aria-pressed="false" onclick="wf_share_pick(\'guest\')">IoT 網路</button></div><div id="wf-share"></div>';
 	return TW.card({ title: '分享 Wi-Fi', lead: '手機相機掃描 QR 碼就能連線，不用唸密碼', body: b });
 }
 function wf_share_pick(w) {
@@ -94,7 +94,7 @@ function wf_share_render() {
 	var U = TW, ssid, psk, auth;
 	if (WF.share == 'guest') {
 		if (NV.rt_g_on != '1' && NV.wl_g_on != '1') {
-			U.set('wf-share', U.stateBox('empty', '訪客網路還沒開啟') + '<div class="tw-actions">' + U.button('設定訪客網路', { small: true, href: '#guest' }) + '</div>');
+			U.set('wf-share', U.stateBox('empty', 'IoT 網路還沒開啟') + '<div class="tw-actions">' + U.button('設定 IoT 網路', { small: true, href: '#guest' }) + '</div>');
 			return;
 		}
 		var useRt = NV.rt_g_on == '1';
@@ -108,49 +108,78 @@ function wf_share_render() {
 		U.button('列印', { small: true, icon: 'download', onclick: 'window.print()' }) + '</div></div></div>');
 }
 
-/* ---------- 訪客網路 ---------- */
+/* ---------- IoT 網路（用原本的訪客網路那一格） ---------- */
+/* 給智慧家電、印表機、出單機等舊裝置：這個 SSID 固定不宣告 802.11k／v／r（rc 的 ralink.c 寫 dat 時處理） */
+function wf_iot_default_name(main) {
+	return (main || '').replace(/_IoT$/, '') + '_IoT';
+}
 function wf_guest_card() {
-	var U = TW, on = NV.rt_g_on == '1' || NV.wl_g_on == '1';
-	var b = '<label class="tw-switch"><input type="checkbox" id="wf-g-on"' + (on ? ' checked' : '') + ' onchange="TW.$(\'wf-g-form\').hidden=!this.checked"><span class="tw-track"></span>開啟訪客網路</label>';
-	b += '<div id="wf-g-form"' + (on ? '' : ' hidden') + ' style="display:flex;flex-direction:column;gap:14px">';
-	b += '<div class="tw-fields"><div class="tw-field"><label for="wf-g-ssid">名稱</label><input type="text" id="wf-g-ssid" maxlength="32" value="' + U.esc(NV.rt_g_ssid || (NV.rt_ssid + '_Guest')) + '"></div>' +
-		'<div class="tw-field"><label for="wf-g-psk">密碼</label><div class="tw-pwd"><input type="password" id="wf-g-psk" maxlength="63" autocomplete="new-password" value="' + U.esc(NV.rt_g_auth == 'open' ? '' : NV.rt_g_psk) + '">' +
-		'<button type="button" class="tw-btn tw-btn-sm" onclick="wf_peek(\'wf-g-psk\', this)">顯示</button></div><div class="tw-help">留空就是不用密碼（不建議）。</div></div></div>';
-	b += '<div class="tw-field"><span class="tw-field-label">開放多久</span><div class="tw-seg" role="group" aria-label="開放多久">' +
-		'<button type="button" disabled title="之後的版本才有">2 小時</button><button type="button" disabled title="之後的版本才有">到今天結束</button><button type="button" aria-pressed="true">一直開著</button></div>' +
-		'<div class="tw-help">到時間自動關閉之後的版本才能使用；目前可以在原始訪客網路頁設定每天開放的時段。</div></div>';
-	b += '<label class="tw-switch"><input type="checkbox" id="wf-g-lan"' + (NV.rt_g_iso == '1' ? '' : ' checked') + '><span class="tw-track"></span>允許連到家裡的裝置（印表機、電視投影）</label>';
-	b += '<div class="tw-help" style="margin-top:-8px">關閉時，訪客只能上網，看不到家裡的電腦、NAS 和攝影機（建議）。</div>';
+	var U = TW, on2 = NV.rt_g_on == '1', on5 = NV.wl_g_on == '1', has5 = wf_has5(), any = on2 || on5;
+	/* 還沒開過（或是原本訪客網路的名稱）就預設「家用名稱＋_IoT」 */
+	var name2 = on2 && NV.rt_g_ssid ? NV.rt_g_ssid : wf_iot_default_name(NV.rt_ssid);
+	var name5 = on5 && NV.wl_g_ssid ? NV.wl_g_ssid : name2;
+	var same = !has5 || name5 == name2;
+	var psk = (NV.rt_g_auth != 'open' && NV.rt_g_psk) ? NV.rt_g_psk : (NV.rt_auth != 'open' ? NV.rt_psk : '');
+	var lan = any ? NV.rt_g_iso != '1' : true, peer = any ? NV.rt_g_apiso != '1' : true;
+	var sw = function (id, checked, text, extra) {
+		return '<label class="tw-switch"><input type="checkbox" id="' + id + '"' + (checked ? ' checked' : '') + (extra || '') + '><span class="tw-track"></span>' + text + '</label>';
+	};
+	var b = sw('wf-g-on2', on2, '2.4G 開啟 IoT 網路', ' onchange="wf_iot_sync()"');
+	if (has5) b += sw('wf-g-on5', on5, '5G 也開啟（大多數 IoT 只有 2.4G）', ' onchange="wf_iot_sync()"');
+	b += '<div id="wf-g-form"' + (any ? '' : ' hidden') + ' style="display:flex;flex-direction:column;gap:14px">';
+	b += '<div class="tw-fields"><div class="tw-field"><label for="wf-g-ssid">名稱</label><input type="text" id="wf-g-ssid" maxlength="32" value="' + U.esc(name2) + '"></div>' +
+		'<div class="tw-field"><label for="wf-g-psk">密碼</label><div class="tw-pwd"><input type="password" id="wf-g-psk" maxlength="63" autocomplete="new-password" value="' + U.esc(psk) + '">' +
+		'<button type="button" class="tw-btn tw-btn-sm" onclick="wf_peek(\'wf-g-psk\', this)">顯示</button></div><div class="tw-help">預設跟家用網路相同，舊裝置改連新名稱時密碼照舊。留空就是不用密碼（不建議）。</div></div></div>';
+	if (has5) {
+		b += sw('wf-g-same', same, '2.4G 和 5G 用同一個名稱', ' onchange="wf_iot_sync()"').replace('<label class="tw-switch">', '<label class="tw-switch"' + (on2 && on5 ? '' : ' hidden') + '>');
+		b += '<div class="tw-field" id="wf-g-f5"' + (same || !on5 ? ' hidden' : '') + '><label for="wf-g-ssid5">5G 的名稱</label><input type="text" id="wf-g-ssid5" maxlength="32" value="' + U.esc(same ? name2 + '_5G' : name5) + '"></div>';
+	}
+	b += sw('wf-g-lan', lan, '可以連到家裡的裝置（手機 App 控制、印表機、出單機）');
+	b += '<div class="tw-help" style="margin-top:-8px">關閉時，IoT 裝置只能上網，看不到家裡的電腦、NAS 和攝影機；手機 App 要在家裡直接控制的裝置要打開。</div>';
+	b += sw('wf-g-peer', peer, 'IoT 裝置之間可以互相連線');
+	b += '<div class="tw-help" style="margin-top:-8px">例如出單機和收銀平板都連 IoT 網路時要打開。</div>';
+	b += '<div class="tw-note">這個網路固定不宣告 802.11k／v／r（快速漫遊），看不懂這些新功能的舊裝置也連得上。手機、電腦請連家用網路，才有漫遊加速。</div>';
 	b += '</div><div id="wf-g-err" class="tw-small" style="color:var(--bad)"></div><div class="tw-actions">' + U.button('套用', { primary: true, onclick: 'wf_guest_apply()' }) +
 		U.button('每天開放時段、更多設定', { small: true, ghost: true, href: 'Advanced_WGuest2g_Content.asp' }) + '</div>';
-	return U.card({ id: 'guest', title: '訪客網路', lead: '給客人用的 Wi-Fi：和家裡的網路分開，不用給家裡的密碼', body: b });
+	return U.card({ id: 'guest', title: 'IoT 網路', lead: '給智慧家電、印表機、出單機等舊裝置用的 Wi-Fi：名稱加上 _IoT，不宣告快速漫遊功能', body: b });
+}
+function wf_iot_sync() {
+	var U = TW, on5 = U.$('wf-g-on5'), same = U.$('wf-g-same');
+	U.$('wf-g-form').hidden = !(U.$('wf-g-on2').checked || (on5 && on5.checked));
+	if (same) {
+		same.parentNode.hidden = !(on5 && on5.checked && U.$('wf-g-on2').checked);
+		U.$('wf-g-f5').hidden = same.checked || !(on5 && on5.checked);
+	}
 }
 function wf_guest_apply() {
-	var U = TW, err = U.$('wf-g-err'), on = U.$('wf-g-on').checked;
-	var ssid = U.$('wf-g-ssid').value, psk = U.$('wf-g-psk').value, iso = U.$('wf-g-lan').checked ? '0' : '1';
+	var U = TW, err = U.$('wf-g-err'), has5 = wf_has5();
+	var on2 = U.$('wf-g-on2').checked, on5 = has5 && U.$('wf-g-on5').checked;
+	var ssid = U.$('wf-g-ssid').value, psk = U.$('wf-g-psk').value;
+	var same = !has5 || !on2 || U.$('wf-g-same').checked, ssid5 = same ? ssid : U.$('wf-g-ssid5').value;
+	var iso = U.$('wf-g-lan').checked ? '0' : '1', apiso = U.$('wf-g-peer').checked ? '0' : '1';
 	err.textContent = '';
-	if (on) {
-		if (!ssid.trim()) { err.textContent = '名稱不能空白'; return; }
-		if (wf_bytes(ssid) > 32) { err.textContent = '名稱太長'; return; }
-		if (psk && (psk.length < 8 || psk.length > 63)) { err.textContent = '密碼要 8～63 個字元'; return; }
+	var names = [];
+	if (on2 || (on5 && same)) names.push(ssid);
+	if (on5 && !same) names.push(ssid5);
+	for (var k = 0; k < names.length; k++) {
+		if (!names[k].trim()) { err.textContent = '名稱不能空白'; return; }
+		if (wf_bytes(names[k]) > 32) { err.textContent = '名稱太長'; return; }
+		if (names[k] == NV.rt_ssid || names[k] == NV.wl_ssid) { err.textContent = '名稱不能跟家用網路一樣'; return; }
 	}
-	var f = { rt_guest_enable: on ? '1' : '0' };
-	if (on) {
-		f.rt_guest_ssid = ssid; f.rt_guest_lan_isolate = iso;
-		if (psk) { f.rt_guest_auth_mode = 'psk'; f.rt_guest_wpa_mode = '2'; f.rt_guest_crypto = 'aes'; f.rt_guest_wpa_psk = psk; }
-		else f.rt_guest_auth_mode = 'open';
-	}
-	var sid = 'WLANConfig11b;';
-	if (wf_has5()) {
-		sid += 'WLANConfig11a;';
-		f.wl_guest_enable = f.rt_guest_enable;
-		if (on) {
-			f.wl_guest_ssid = ssid; f.wl_guest_lan_isolate = iso; f.wl_guest_auth_mode = f.rt_guest_auth_mode;
-			if (psk) { f.wl_guest_wpa_mode = '2'; f.wl_guest_crypto = 'aes'; f.wl_guest_wpa_psk = psk; }
-		}
-	}
-	U.apply({ sid: sid, fields: f, title: on ? '開啟訪客網路？' : '關閉訪客網路？',
-		impacts: ['Wi-Fi 重新啟動約 10 秒，所有 Wi-Fi 裝置會短暫斷線'].concat(on ? (psk ? [] : ['沒有設密碼：附近任何人都能連上訪客網路（建議設定密碼）']) : ['正在用訪客網路的裝置會斷線']) });
+	if ((on2 || on5) && psk && (psk.length < 8 || psk.length > 63)) { err.textContent = '密碼要 8～63 個字元'; return; }
+	var f = {}, sid = 'WLANConfig11b;';
+	var fill = function (p, on, name) {
+		f[p + '_guest_enable'] = on ? '1' : '0';
+		if (!on) return;
+		f[p + '_guest_ssid'] = name; f[p + '_guest_lan_isolate'] = iso; f[p + '_guest_ap_isolate'] = apiso;
+		if (psk) { f[p + '_guest_auth_mode'] = 'psk'; f[p + '_guest_wpa_mode'] = '2'; f[p + '_guest_crypto'] = 'aes'; f[p + '_guest_wpa_psk'] = psk; }
+		else f[p + '_guest_auth_mode'] = 'open';
+	};
+	fill('rt', on2, ssid);
+	if (has5) { sid += 'WLANConfig11a;'; fill('wl', on5, ssid5); }
+	var any = on2 || on5;
+	U.apply({ sid: sid, fields: f, title: any ? '套用 IoT 網路？' : '關閉 IoT 網路？',
+		impacts: ['Wi-Fi 重新啟動約 10 秒，所有 Wi-Fi 裝置會短暫斷線'].concat(any ? (psk ? [] : ['沒有設密碼：附近任何人都能連上 IoT 網路（建議設定密碼）']).concat(['原本連家用網路的舊裝置要改連「' + names.join('」「') + '」']) : ['正在用 IoT 網路的裝置會斷線']) });
 }
 
 /* ---------- 頻道與干擾 ---------- */
@@ -196,7 +225,7 @@ function wf_neighbors(id, ab) {
 	var U = TW, s = WF.scan[id];
 	if (ab && ab.neighbors) return wf_nb_chart(id, ab.neighbors.by_channel, ab.neighbors.strongest, ab.channel, '鄰近 AP（每 30 秒更新）');
 	if (s && s.loading) return U.stateBox('loading', '掃描中，約 5 秒…');
-	if (s && s.broken) return U.stateBox('unavailable', '這個韌體的掃描結果無法正確讀取，鄰近 AP 之後的版本才看得到');
+	if (s && s.broken) return U.stateBox('unavailable', '掃描結果的格式讀不懂（驅動回報的格式跟預期不同），請重新掃描一次');
 	if (s && s.list) {
 		var by = {};
 		s.list.forEach(function (a) { by[a.ch] = (by[a.ch] || 0) + 1; });
@@ -256,30 +285,73 @@ function wf_channel_apply() {
 }
 
 /* ---------- 多台 AP 與漫遊 ---------- */
+function wf_ft_apply(el) {
+	var on = el.checked, f = { rt_HT_80211R: on ? '1' : '0' }, sid = 'WLANConfig11b;';
+	if (wf_has5()) { f.wl_HT_80211R = on ? '1' : '0'; sid += 'WLANConfig11a;'; }
+	TW.apply({ sid: sid, fields: f, title: on ? '開啟快速漫遊（802.11r）？' : '關閉快速漫遊（802.11r）？',
+		impacts: ['Wi-Fi 重新啟動約 10 秒，所有 Wi-Fi 裝置會短暫斷線'].concat(on ? ['舊裝置連不上時，請改連 IoT 網路（Wi-Fi 頁「IoT 網路」）'] : []) })
+		.then(function (ok) { if (!ok) el.checked = !on; });
+}
+function wf_roam_mode(v) {
+	if (v == (NV.roam_on || '0')) return;
+	var f = { tw_roam_enable: v };
+	TW.apply({ sid: wf_has5() ? 'WLANConfig11a;' : 'WLANConfig11b;', fields: f,
+		title: { '0': '關閉漫遊中控？', '1': '改成觀察模式？', '2': '改成建議模式？' }[v],
+		impacts: v == '2' ? ['不會重新啟動 Wi-Fi；約 30 秒內生效', '支援 11k／11v 的手機會收到「換到比較好的 AP／頻段」的建議，手機可以不理會', '建議與結果都記在「查看漫遊紀錄」'] :
+			['不會重新啟動 Wi-Fi；約 30 秒內生效'] });
+}
 function wf_roam_render(r) {
 	var U = TW, h = '';
 	if (r && r.available !== false && !r.warming_up && r.aps) {
 		h += U.table({ cols: [{ key: 'ap', label: 'AP', cls: 'tw-cell-main' }, { key: 'ip', label: 'IP' }, { key: 'st', label: '狀態' }, { key: 'n', label: '裝置（2.4G／5G）' }],
 			rows: r.aps.map(function (a) {
 				return { ap: '<b>' + U.esc(a.name) + '</b>' + (a.self ? ' ' + U.chip('info', '這台') : '') + '<span class="tw-dev-sub">' + U.esc(a.model || '') + '</span>',
-					ip: '<span class="tw-num">' + U.esc(a.ip) + '</span>', st: a.online ? U.chip('ok', '在線') : U.chip('bad', '離線'), n: a.clients_24 + ' / ' + a.clients_5 };
+					ip: '<span class="tw-num">' + U.esc(a.ip) + '</span>', st: '<span class="tw-inline">' + (a.online ? U.chip('ok', '在線') : U.chip('bad', '離線')) + (a.steer_capable ? U.chip('info', '11v') : '') + (a.ft ? U.chip('info', '11r') : '') + '</span>',
+					n: a.clients_24 + ' / ' + a.clients_5 };
 			}) });
+		if (r.stats) {
+			var st = r.stats;
+			h += '<div class="tw-help">' + (r.mode == 'steer' ? '建議模式' : '觀察模式') + '｜開機以來：問 ' + st.ask + ' 次、收到回報 ' + st.report + ' 筆、建議 ' + st.suggest + ' 次、換過去 ' + st.moved +
+				' 次（回 5G ' + st.back5 + ' 次）、不理會 ' + st.ignored + ' 次；這一小時 ' + st.hour + '／' + st.hour_max + ' 次' + (r.driver && r.driver.name ? '｜驅動 ' + U.esc(r.driver.name) : '') + '</div>';
+		}
+		if (r.clients && r.clients.length) {
+			var cap = function (x) { return x > 0 ? '✓' : x == 0 ? '✗' : '?'; };
+			var stx = { pending: U.chip('info', '等建議結果'), backoff: U.chip('warn', '退避中'), stopped: U.chip('unknown', '不再建議') };
+			h += '<details><summary class="tw-small">連在這台的裝置（' + r.clients.length + ' 台）</summary>' + U.table({ cols: [{ key: 'd', label: '裝置', cls: 'tw-cell-main' }, { key: 'b', label: '頻段' }, { key: 's', label: '訊號' }, { key: 'kv', label: '11k／11v' }, { key: 'st', label: '狀態' }],
+				rows: r.clients.map(function (c) {
+					return { d: U.esc(c.name), b: '<span class="tw-inline">' + (c.band == 5 ? '5G' : '2.4G') + (c.band == 2 && c.seen5 ? '<span class="tw-dev-sub">24 小時內連過 5G</span>' : '') + '</span>',
+						s: '<span class="tw-inline"><span class="tw-num">' + c.rssi + ' dBm</span>' + (c.psm ? '<span class="tw-dev-sub">省電中</span>' : '') + '</span>',
+						kv: cap(c.k) + '／' + cap(c.v), st: (stx[c.state] || '') + (c.suggested ? ' <span class="tw-dev-sub">建議 ' + c.suggested + ' 次、換過去 ' + c.moved + ' 次</span>' : '') };
+				}) }) + '</details>';
+		}
 		(r.advice || []).forEach(function (a) { h += '<div class="tw-note tw-s-' + (a.level || 'warn') + '"><b>' + U.esc(a.title) + '</b><br>' + U.esc(a.detail) + '</div>'; });
 		h += '<h3 class="tw-small tw-muted" style="margin-top:4px">最近的漫遊</h3>' + U.timeline((r.events || []).map(function (e) {
 			return { ts: e.ts, type: 'roam', level: e.type == 'sticky' ? 'warn' : 'ok', device: e.name,
-				text: e.type == 'sticky' ? e.name + ' 停在比較遠的 ' + e.to + '（' + e.rssi_to + ' dBm）' : e.name + ' 從 ' + e.from + ' 換到 ' + e.to + '（' + e.rssi_from + ' → ' + e.rssi_to + ' dBm）' };
+				text: e.type == 'sticky' ? e.name + ' 停在比較遠的 ' + e.to + '（' + e.rssi_to + ' dBm）' :
+					e.type == 'band' ? e.name + ' 換頻段 ' + e.from + ' → ' + e.to + '（' + e.rssi_from + ' → ' + e.rssi_to + ' dBm）' :
+					e.name + ' 從 ' + e.from + ' 換到 ' + e.to + '（' + e.rssi_from + ' → ' + e.rssi_to + ' dBm）' };
 		}), '最近沒有漫遊');
+		h += '<div class="tw-actions"><button type="button" class="tw-btn tw-btn-sm" onclick="tw_roam_show(this)">查看完整紀錄</button></div>' +
+			'<pre id="tw_roam_out" style="display:none;white-space:pre-wrap;background:var(--surface-2);color:var(--text);border:0;border-radius:8px;padding:12px;font-size:12.5px"></pre>';
 	} else {
-		var why = r && r.warming_up ? '資料收集中' : 'AP 清單與漫遊事件的圖表之後的版本才有';
-		h += '<div class="tw-inline">' + U.dot(NV.roam_on == '1' ? 'ok' : 'off') + '<b>漫遊中控：' + (NV.roam_on == '1' ? '觀察模式（只記錄，不引導）' : '關閉') + '</b></div>';
+		var why = r && r.warming_up ? '資料收集中（漫遊中控剛啟動）' : r && r.reason == 'disabled' ? '漫遊中控已關閉' : '這台的韌體還沒有漫遊資料';
+		h += '<div class="tw-inline">' + U.dot(NV.roam_on == '2' ? 'ok' : NV.roam_on == '1' ? 'info' : 'off') + '<b>漫遊中控：' +
+			(NV.roam_on == '2' ? '建議模式（11k 問裝置、11v 建議換，不踢人）' : NV.roam_on == '1' ? '觀察模式（只記錄，不引導）' : '關閉') + '</b></div>';
 		h += '<div class="tw-partial">' + U.icon('info', 14) + '<span>' + why + '。現在可以先看文字紀錄：</span></div>';
 		h += '<div class="tw-actions"><button type="button" class="tw-btn tw-btn-sm" onclick="tw_roam_show(this)">查看漫遊紀錄</button></div>' +
 			'<pre id="tw_roam_out" style="display:none;white-space:pre-wrap;background:var(--surface-2);color:var(--text);border:0;border-radius:8px;padding:12px;font-size:12.5px"></pre>';
 	}
-	h += '<hr class="tw-sep"><div class="tw-field"><span class="tw-field-label">引導裝置換到比較近的 AP</span><div class="tw-seg" role="group" aria-label="漫遊模式">' +
-		'<button type="button" aria-pressed="' + (NV.roam_on != '1') + '" disabled>關閉</button><button type="button" aria-pressed="' + (NV.roam_on == '1') + '" disabled>觀察</button>' +
-		'<button type="button" disabled title="之後的版本才有">引導（11k＋11v）</button></div>' +
-		'<div class="tw-help">「引導」會建議裝置換到訊號比較好的 AP，不會強制踢除；之後的版本才有，而且每台 AP 都要是 padavan-tw（CR6608 支援）。觀察模式的開關與弱訊號門檻在 ' +
-		'<a href="Advanced_Wireless_Content.asp">原始 5 GHz 設定頁</a>。</div></div>';
+	var m = NV.roam_on == '2' ? '2' : NV.roam_on == '1' ? '1' : '0';
+	h += '<hr class="tw-sep"><div class="tw-field"><span class="tw-field-label">引導裝置換到比較好的 AP 或頻段</span><div class="tw-seg" role="group" aria-label="漫遊模式">' +
+		['0', '1', '2'].map(function (v) {
+			return '<button type="button" aria-pressed="' + (m == v) + '" onclick="wf_roam_mode(\'' + v + '\')">' + { '0': '關閉', '1': '觀察', '2': '建議（11k＋11v）' }[v] + '</button>';
+		}).join('') + '</div>' +
+		'<div class="tw-help">「建議」會用 11k 請手機量附近的 AP，明顯比較好時用 11v 建議它換過去（也包括暫時掉到 2.4G、回來後建議回 5G）。' +
+		'<b>永遠不踢人</b>：手機不理會就退避，不支援 11k／11v 的裝置完全不碰；每台裝置每天最多 6 次，每台 AP 每小時超過 12 次會自動退回觀察。' +
+		'2.4G 與 5G 要同名同密碼才有效。IoT 網路不參與。弱訊號門檻在 <a href="Advanced_Wireless_Content.asp">原始 5 GHz 設定頁</a>。</div></div>';
+	var ft = NV.rt_ft == '1' || (wf_has5() && NV.wl_ft == '1');
+	h += '<div class="tw-field"><label class="tw-switch"><input type="checkbox" id="wf-ft"' + (ft ? ' checked' : '') + ' onchange="wf_ft_apply(this)"><span class="tw-track"></span>快速漫遊（802.11r）</label>' +
+		'<div class="tw-help">換 AP 或換頻段時省掉重新驗證，通話、視訊比較不會卡一下。家裡每台 padavan-tw 同名同密碼時自動在同一個漫遊群組。' +
+		'少數舊裝置（智慧家電、印表機、出單機）看到 802.11r 會連不上：請讓它們改連 <b>IoT 網路</b>（不宣告 802.11k/v/r）。切換會重新啟動 Wi-Fi。</div></div>';
 	U.set('wf-roam', h);
 }

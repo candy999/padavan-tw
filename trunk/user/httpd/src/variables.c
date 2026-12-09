@@ -274,6 +274,8 @@
 			{"di_port3", "", NULL, EVM_RESTART_DI},
 			{"di_port4", "", NULL, EVM_RESTART_DI},
 			{"di_port5", "", NULL, EVM_RESTART_DI},
+			{"tw_wan_watch", "", NULL, FALSE},	/* padavan-tw：連外中斷自動重新連線（tw-stats 每輪讀，不用重啟） */
+			{"tw_wan_watch_sec", "", NULL, FALSE},
 			{"ez_action_short", "", NULL, FALSE},
 			{"ez_action_long", "", NULL, FALSE},
 			{"fn1_action_short", "", NULL, FALSE},
@@ -538,6 +540,7 @@
 			{"url_num_x", "", NULL, EVM_RESTART_FIREWALL},
 			{"macfilter_enable_x", "", NULL, EVM_RESTART_FIREWALL},
 			{"macfilter_num_x", "", NULL, EVM_RESTART_FIREWALL},
+			{"tw_pause_until", "", NULL, FALSE},	/* padavan-tw：暫停上網的定時恢復（watchdog 的 tw_pause_check） */
 			{"ftpd_wopen", "", NULL, EVM_RESTART_FIREWALL},
 			{"ftpd_wport", "", NULL, EVM_RESTART_FIREWALL},
 			{"sshd_wopen", "", NULL, EVM_RESTART_FIREWALL},
@@ -1203,11 +1206,69 @@
 		};
 #endif
 
+#if defined(USE_HW_NAT)
+	/* padavan-tw：SQM（封包排序）。全部走防火牆重建：rc 在 start_firewall_ex 最後呼叫 tw-sqm start（約 1 秒，不斷線） */
+	struct variable variables_TwqConf[] = {
+			{"twq_mode", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_threaded", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_wifi", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_classes", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_prio_rate", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_top_rate", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_bg_weight", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_small_len", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_class_method", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_udp_rt_len", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_trust_dscp", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_prio_ports", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_prio_ips", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_bulk_ports", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_bulk_ips", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_down_mode", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_up_mode", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_cap_method", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_plan_down", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_plan_up", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_reflectors", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_idle_interval", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_rtt_samples", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_base_window", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_rtt_high", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_rtt_low", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_load_pct", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_min_load", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_confirm_n", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_confirm_k", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_ctl_interval", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_settle_sec", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_step_down", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_step_up", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_up_hold", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_floor_pct", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_floor_min", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_min_hold", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_release_pct", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_release_sec", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_giveup_sec", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_lockout_min", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_max_per_hour", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_fail_rounds", "", NULL, EVM_RESTART_FIREWALL},
+			{"twq_fail_hold", "", NULL, EVM_RESTART_FIREWALL},
+			{0,0,0,0}
+		};
+#endif
+
 #if defined(APP_KUROSHIO)
 	struct variable variables_KuroshioConf[] = {
 			{"kuroshio_enable", "", NULL, EVM_RESTART_KUROSHIO|EVM_RESTART_DHCPD|EVM_RESTART_FIREWALL},
 			{"kuroshio_domain", "", NULL, EVM_RESTART_KUROSHIO},
 			{"kuroshio_cf_token", "", NULL, EVM_RESTART_KUROSHIO},
+			{"kuroshio_dns_provider", "", NULL, EVM_RESTART_KUROSHIO},
+			{"kuroshio_acme_provider", "", NULL, EVM_RESTART_KUROSHIO},
+			{"kuroshio_duckdns_token", "", NULL, EVM_RESTART_KUROSHIO},
+			{"kuroshio_dynu_id", "", NULL, EVM_RESTART_KUROSHIO},
+			{"kuroshio_dynu_secret", "", NULL, EVM_RESTART_KUROSHIO},
+			{"kuroshio_desec_token", "", NULL, EVM_RESTART_KUROSHIO},
 			{"kuroshio_acme_email", "", NULL, EVM_RESTART_KUROSHIO},
 			{"kuroshio_ddns", "", NULL, EVM_RESTART_KUROSHIO},
 			{"kuroshio_dot", "", NULL, EVM_RESTART_KUROSHIO|EVM_RESTART_FIREWALL},
@@ -1217,6 +1278,7 @@
 			{"kuroshio_doh_wan_port", "", NULL, EVM_RESTART_KUROSHIO|EVM_RESTART_FIREWALL},
 			{"kuroshio_wan", "", NULL, EVM_RESTART_KUROSHIO|EVM_RESTART_FIREWALL},
 			{"kuroshio_access", "", NULL, EVM_RESTART_KUROSHIO},
+			{"kuroshio_takeover", "", NULL, EVM_RESTART_KUROSHIO|EVM_RESTART_DHCPD|EVM_RESTART_FIREWALL},
 			{"kuroshio_log", "", NULL, EVM_RESTART_KUROSHIO},
 			{"kuroshio.kuroshio.uci", "File", NULL, EVM_RESTART_KUROSHIO},
 			/* 自訂規則：黑潮 DNS 3 秒內自己重新載入；評測名單：下次評測時讀。都不用重新啟動 */
@@ -1441,6 +1503,9 @@
 #endif
 #if defined(APP_SMARTDNS)
 		{"SmartdnsConf",		variables_SmartdnsConf},
+#endif
+#if defined(USE_HW_NAT)
+		{"TwqConf",		variables_TwqConf},
 #endif
 #if defined(APP_KUROSHIO)
 		{"KuroshioConf",		variables_KuroshioConf},

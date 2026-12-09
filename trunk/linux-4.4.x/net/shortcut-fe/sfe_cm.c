@@ -140,7 +140,12 @@ int sfe_cm_recv(struct sk_buff *skb)
 	 * If ingress Qdisc configured, and packet not processed by ingress Qdisc yet
 	 * We cannot accelerate this packet.
 	 */
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 14, 0))
 	if (dev->ingress_queue && !(skb->tc_verd & TC_NCLS)) {
+#else
+	/* padavan-tw：4.14 起沒有 tc_verd；有 ingress qdisc（例如 cake 的 IFB 下行整形）就不加速，讓 tc 處理 */
+	if (rcu_access_pointer(dev->miniq_ingress) && !skb->tc_skip_classify) {
+#endif
 		return 0;
 	}
 #endif
@@ -492,6 +497,7 @@ static unsigned int sfe_cm_post_routing(struct sk_buff *skb, int is_v4)
 		sic.dest_td_max_end = ct->proto.tcp.seen[1].td_maxend;
 
 		if (nf_ct_tcp_no_window_check
+		    || sfe_ct_tcp_be_liberal(ct)
 		    || (ct->proto.tcp.seen[0].flags & IP_CT_TCP_FLAG_BE_LIBERAL)
 		    || (ct->proto.tcp.seen[1].flags & IP_CT_TCP_FLAG_BE_LIBERAL)) {
 			sic.flags |= SFE_CREATE_FLAG_NO_SEQ_CHECK;

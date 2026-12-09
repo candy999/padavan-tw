@@ -844,6 +844,10 @@ VOID RRM_BeaconReportHandler(
 		PRRM_SUBFRAME_INFO pRrmSubFrame;
 		pRrmSubFrame = (PRRM_SUBFRAME_INFO)ptr;
 
+		/* padavan-tw：子元素長度超過剩下的長度（裝置送來的報告格式不對）就停，不讀到報告外面 */
+		if (RemainLen < 2 || ((LONG)pRrmSubFrame->Length + 2) > RemainLen)
+			break;
+
 		switch(pRrmSubFrame->SubId)
 		{
 			case 1:

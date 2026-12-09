@@ -130,10 +130,16 @@ static int mt762x_wdt_probe(struct platform_device *pdev)
 	if (IS_ERR(mt762x_wdt_base))
 		return PTR_ERR(mt762x_wdt_base);
 
+	/* padavan-tw：開機原因要在 device_reset() 之前讀，並把原始值印出來。2026-12-01 D3 看門狗觸發重開後，
+	 * bootstatus 沒有標出 WDIOF_CARDRESET（tw-wdt 因此沒寫「上次是看門狗觸發的」）；
+	 * 印出 RSTSTAT 才分得出是重設看門狗時被清掉，還是開機程式（Breed）已經清掉 */
+	mt762x_wdt_dev.bootstatus = mt762x_wdt_bootcause();
+	dev_info(&pdev->dev, "reset status 0x%08x%s\n", rt_sysc_r32(SYSC_RSTSTAT),
+		 mt762x_wdt_dev.bootstatus ? " (watchdog reset)" : "");
+
 	device_reset(&pdev->dev);
 
 	mt762x_wdt_dev.dev = &pdev->dev;
-	mt762x_wdt_dev.bootstatus = mt762x_wdt_bootcause();
 	mt762x_wdt_dev.max_timeout = (0xfffful / 1000);
 	mt762x_wdt_dev.timeout = mt762x_wdt_dev.max_timeout;
 

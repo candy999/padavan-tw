@@ -157,6 +157,16 @@ sys_script(char *name)
 #else
 	char s_addr[INET_ADDRSTRLEN];
 #endif
+	const char *c;
+
+	/* padavan-tw：名稱來自請求參數（action_script、update.cgi 的 arg1），原本含空白就整串交給 system()，
+	 * 等於可以執行任意指令。名稱只收英數字與 _ . -（前端用到的都符合），不符就不做 */
+	if (!name || !*name || name[0] == '.')
+		return;
+	for (c = name; *c; c++) {
+		if (!isalnum((unsigned char)*c) && *c != '_' && *c != '.' && *c != '-')
+			return;
+	}
 	snprintf(scmd, sizeof(scmd), "/tmp/%s", name);
 
 	if (strcmp(name,"syscmd.sh")==0)
@@ -253,12 +263,10 @@ sys_script(char *name)
 	{
 		notify_rc("restart_dms_rescan");
 	}
-	else if (strstr(scmd, " ") == 0) // no parameter, run script with eval
+	else	// 名稱已過濾，不會有空白；照原本的做法執行 /tmp 下同名的腳本（不經 shell）
 	{
 		eval(scmd);
 	}
-	else
-		system(scmd);
 }
 
 static int
@@ -476,7 +484,8 @@ ej_nvram_get_x(int eid, webs_t wp, int argc, char **argv)
 
 	cn = nvram_safe_get(name);
 	for (c = cn; *c; c++) {
-		if (*c < 0 || (*c >= 0x20 && *c != '"' && *c != '&' && *c != '<' && *c != '>'))
+		/* padavan-tw：反斜線也轉成 &#92;（值含 \ 時，頁面上 "…" 裡的 JS 字串會壞掉，例如 PPPoE 帳號 corp\user） */
+		if (*c < 0 || (*c >= 0x20 && *c != '"' && *c != '&' && *c != '<' && *c != '>' && *c != '\\'))
 			ret += fprintf(wp, "%c", *c);
 		else
 			ret += fprintf(wp, "&#%d;", *c);
@@ -771,6 +780,9 @@ validate_cgi(webs_t wp, int sid)
 
 	/* Validate and set variables in table order */
 	for (v = GetVariables(sid); v->name != NULL; v++) {
+		/* padavan-tw：跟 update_variables_ex 一樣，非區網登入不能改敏感設定（原本這條路沒檢查） */
+		if (!get_login_safe() && (v->event_mask & EVM_BLOCK_UNSAFE))
+			continue;
 		snprintf(name, sizeof(name), "%s", v->name);
 		if ((value = websGetVar(wp, name, NULL))) {
 			if (strcmp(v->longname, "Group") && strcmp(v->longname, "File"))
@@ -1240,6 +1252,11 @@ update_variables_ex(int eid, webs_t wp, int argc, char **argv)
 			if (!strcmp(GetServiceId(sid), serviceId))
 				break;
 			sid++;
+		}
+		/* padavan-tw：不認得的服務名稱（例如已移除的 APP）原本會讓 GetVariables 回傳 NULL、httpd 當掉；略過 */
+		if (GetServiceId(sid) == NULL) {
+			sid_list = sid_list+strlen(serviceId)+1;
+			continue;
 		}
 		
 		if (!strcmp(action_mode, "  Save  ") || !strcmp(action_mode, " Apply ")) {
@@ -2473,7 +2490,17 @@ wol_action_hook(int eid, webs_t wp, int argc, char **argv)
 	{
 		wol_mac[0] = '\0';
 	}
-	
+
+	/* padavan-tw：wol_mac 會拼進指令，只收 xx:xx:xx:xx:xx:xx（原本 17 字元就原樣照用） */
+	if (wol_mac[0]) {
+		for (i = 0; i < 17; i++) {
+			if ((i % 3 == 2) ? (wol_mac[i] != ':') : !isxdigit((unsigned char)wol_mac[i])) {
+				wol_mac[0] = '\0';
+				break;
+			}
+		}
+	}
+
 	sys_result = -1;
 	
 	if (wol_mac[0])
@@ -2780,13 +2807,19 @@ ej_firmware_caps_hook(int eid, webs_t wp, int argc, char **argv)
 	int has_btn_mode = 0;
 #if defined (USE_WID_5G) && (USE_WID_5G==7610 || USE_WID_5G==7612 || USE_WID_5G==7615 || USE_WID_5G==7915)
 	int has_5g_vht = 1;
+	/* padavan-tw：頻段導引只有 7615／7915 的驅動有編（MT7612 沒有 CONFIG_RT_BAND_STEERING，rc 也只對 7615／7915 寫 dat），D3 不顯示 */
+#if (USE_WID_5G==7615 || USE_WID_5G==7915)
 	int has_5g_band_steering = 1;
+#else
+	int has_5g_band_steering = 0;
+#endif
 #else
 	int has_5g_vht = 0;
 	int has_5g_band_steering = 0;
 #endif
 #if defined (USE_WID_5G) && (USE_WID_5G==7612 || USE_WID_5G==7615 || USE_WID_5G==7915)
-	int has_5g_mumimo = 1;
+	/* padavan-tw：MU-MIMO 只有 7615／7915 會寫進 dat（MT7612 的 nvram 也沒有這個鍵），D3 不顯示 */
+	int has_5g_mumimo = (USE_WID_5G != 7612);
 	int has_5g_txbf = 1;
 #if defined (BOARD_MT7615_DBDC) || defined (BOARD_MT7915_DBDC)
 	int has_5g_160mhz = 0;
@@ -2805,7 +2838,8 @@ ej_firmware_caps_hook(int eid, webs_t wp, int argc, char **argv)
 #if defined (USE_WID_2G) && (USE_WID_2G==7615 || USE_WID_2G==7915)
 	int has_2g_band_steering = 1;
 	int has_2g_turbo_qam = 1;
-	int has_2g_airtimefairness = 1;
+	/* padavan-tw：rc 沒有讀 rt_airtimefairness（ralink.c 固定寫 VOW_Airtime_Fairness_En=0），設了也沒用，不顯示 */
+	int has_2g_airtimefairness = 0;
 #else
 	int has_2g_band_steering = 0;
 	int has_2g_turbo_qam = 0;
@@ -3144,9 +3178,38 @@ static int login_state_hook(int eid, webs_t wp, int argc, char **argv) {
 	return 0;
 }
 
+/* padavan-tw：清單的值放進頁面 <script> 裡的 JS 字串。上游原樣輸出，值含 " 或 \ 時整段 JS 語法錯誤
+ * （D3 實測：WireGuard 裝置名稱含引號，「遠端與分享」頁顯示 NV is not defined），含 </script> 時還能跳出 script。
+ * 引號、反斜線、控制字元跳脫，< > & 轉成 \u00XX；JS 讀到的仍是原本的字串，各頁行為不變。UTF-8 中文原樣輸出 */
+static void
+tw_js_str(webs_t wp, const char *s)
+{
+	const unsigned char *p = (const unsigned char *)(s ? s : "");
+
+	fputc('"', wp);
+	for (; *p; p++) {
+		switch (*p) {
+		case '"':  fputs("\\\"", wp); break;
+		case '\\': fputs("\\\\", wp); break;
+		case '\n': fputs("\\n", wp); break;
+		case '\r': fputs("\\r", wp); break;
+		case '\t': fputs("\\t", wp); break;
+		case '<': case '>': case '&':
+			fprintf(wp, "\\u%04x", *p);
+			break;
+		default:
+			if (*p < 0x20 || *p == 0x7f)
+				fprintf(wp, "\\u%04x", *p);
+			else
+				fputc(*p, wp);
+		}
+	}
+	fputc('"', wp);
+	fflush(wp);
+}
+
 static int ej_get_nvram_list(int eid, webs_t wp, int argc, char **argv) {
 	struct variable *v, *gv;
-	char buf[NVRAM_MAX_VALUE_LEN];
 	char *serviceId, *groupName, *hiddenVar;
 	int i, groupCount, sid;
 	int firstRow, firstItem;
@@ -3191,10 +3254,9 @@ static int ej_get_nvram_list(int eid, webs_t wp, int argc, char **argv) {
 				websWrite(wp, ", ");
 			
 			if (hiddenVar && strcmp(hiddenVar, gv->name) == 0)
-				sprintf(buf, "\"%s\"", "*");
+				websWrite(wp, "\"*\"");
 			else
-				snprintf(buf, sizeof(buf), "\"%s\"", nvram_get_list_x(gv->name, i));
-			websWrite(wp, "%s", buf);
+				tw_js_str(wp, nvram_get_list_x(gv->name, i));
 		}
 		
 		websWrite(wp, "]");
@@ -3239,7 +3301,7 @@ static int ej_get_static_client(int eid, webs_t wp, int argc, char **argv)
 					websWrite(wp, ", ");
 				
 				if (strlen(field) > 0)
-					websWrite(wp, "\"%s\"", field);
+					tw_js_str(wp, field);	/* padavan-tw：名稱來自裝置本身，跳脫後再放進 JS */
 				else
 					websWrite(wp, "null");
 				
@@ -3309,7 +3371,10 @@ static int ej_get_vpns_client(int eid, webs_t wp, int argc, char **argv)
 		else
 			websWrite(wp, ", ");
 		
-		websWrite(wp, "[\"%s\", \"%s\", \"%s\", \"%s\"]", addr_l, addr_r, peer_name, ifname);
+		/* padavan-tw：VPN 帳號名稱跳脫後再放進 JS */
+		websWrite(wp, "[\"%s\", \"%s\", ", addr_l, addr_r);
+		tw_js_str(wp, peer_name);
+		websWrite(wp, ", \"%s\"]", ifname);
 	}
 
 	fclose(fp);
@@ -3462,7 +3527,7 @@ static int ej_system_status_hook(int eid, webs_t wp, int argc, char **argv)
 			      "idle: 0x%llx, iowait: 0x%llx, irq: 0x%llx, sirq: 0x%llx, total: 0x%llx}, "
 			"wifi2: {state: %d, guest: %d}, "
 			"wifi5: {state: %d, guest: %d}, "
-			"logmt: %ld }",
+			"logmt: %lld }",
 			LOAD_INT(info.loads[0]), LOAD_FRAC(info.loads[0]),
 			LOAD_INT(info.loads[1]), LOAD_FRAC(info.loads[1]),
 			LOAD_INT(info.loads[2]), LOAD_FRAC(info.loads[2]),
@@ -3472,7 +3537,7 @@ static int ej_system_status_hook(int eid, webs_t wp, int argc, char **argv)
 			cpu.busy, cpu.user, cpu.nice, cpu.system, cpu.idle, cpu.iowait, cpu.irq, cpu.sirq, cpu.total,
 			wifi2.radio, wifi2.ap_guest,
 			wifi5.radio, wifi5.ap_guest,
-			log.st_mtime
+			(long long)log.st_mtime	/* time_t 是 64 位元 */
 		);
 
 	return 0;
@@ -3748,6 +3813,10 @@ apply_cgi(const char *url, webs_t wp)
 					break;
 				++sid;
 			}
+			if (GetServiceId(sid) == NULL) {	/* padavan-tw：不認得的服務名稱，略過（同上） */
+				sid_list = sid_list+strlen(serviceId)+1;
+				continue;
+			}
 			
 			if (!strcmp(value, "  Save  ") || !strcmp(value, " Apply "))
 				validate_cgi(wp, sid);
@@ -3757,7 +3826,7 @@ apply_cgi(const char *url, webs_t wp)
 				char *value1 = websGetVar(wp, "action_mode", NULL);
 				if (value1 != NULL) {
 					char groupId[64];
-					snprintf(groupId, sizeof(groupId), websGetVar(wp, "group_id", ""));
+					snprintf(groupId, sizeof(groupId), "%s", websGetVar(wp, "group_id", ""));
 					
 					if (!strncmp(value1, " Delete ", 8))
 						apply_cgi_group(wp, sid, NULL, groupId, GROUP_FLAG_DELETE);
@@ -4118,6 +4187,10 @@ do_update_cgi(const char *url, FILE *stream)
 	char *argv[16];
 
 	pattern = get_cgi("output");
+	/* padavan-tw：原本可以用請求參數呼叫任何 ej 函式（nvram_get_x 讀密碼、nvram_dump 讀任意檔並執行腳本）。
+	 * 前端只用 bandwidth、netdev（三個流量頁），只放行這兩個 */
+	if (pattern != NULL && strcmp(pattern, "bandwidth") != 0 && strcmp(pattern, "netdev") != 0)
+		pattern = NULL;
 	if (pattern != NULL) {
 		for (handler = &ej_handlers[0]; handler->pattern; handler++) {
 			if (strcmp(handler->pattern, pattern) == 0) {
@@ -4371,7 +4444,7 @@ static int
 kuroshio_view_needs_safe(const char *path)
 {
 	static const char *const paths[] = {
-		"/api/trace", "/api/community/invite", "/api/paths", "/api/interfaces", NULL
+		"/api/trace", "/api/community/invite", "/api/paths", "/api/interfaces", "/api/querylog", NULL
 	};
 	int i;
 
@@ -4384,7 +4457,7 @@ kuroshio_view_needs_safe(const char *path)
 static void
 kuroshio_api_out(const char *url, FILE *stream)
 {
-	char cmd[1024], buf[1024];
+	char cmd[1280], buf[1024];	/* padavan-tw：q 最長 1024，原本 cmd 也是 1024，接近上限時指令被截斷、少了結尾引號 */
 	const char *op, *path, *q, *n;
 	int is_post = kuroshio_api_is_post;
 	FILE *fp;
@@ -4468,13 +4541,18 @@ out:
 	init_cgi(NULL);
 }
 
-/* 上傳的學習資料備份（do_kuroshio_import_post 收下、檢查過開頭）：交給黑潮 DNS 合併，之後刪除 */
+/*
+ * 上傳的學習資料備份（do_kuroshio_import_post 收下、檢查過開頭）：交給黑潮 DNS 合併，之後刪除
+ * 黑潮 3.5.3 起分兩個入口（同 OpenWrt rpcd.sh 的 backup_import mode）：kuroshio_import.cgi-restore＝還原完整備份，
+ * 其他（kuroshio_import.cgi）＝匯入分享資料。POST 的網址查詢字串這裡讀不到，所以放在路徑
+ */
 static void
 do_kuroshio_import_cgi(const char *url, FILE *stream)
 {
 	char buf[1024];
 	FILE *fp;
 	size_t len;
+	int restore = (url && strcmp(url, "kuroshio_import.cgi-restore") == 0);
 
 	if (kuroshio_cross_site())
 		fputs("{\"ok\":false,\"error\":\"請從路由器後台的頁面操作（不是後台頁面送的請求；剛更新韌體的話請重新整理頁面）\"}", stream);
@@ -4484,7 +4562,7 @@ do_kuroshio_import_cgi(const char *url, FILE *stream)
 		fputs("{\"ok\":false,\"error\":\"這個操作只能從區網或 VPN 登入後使用\"}", stream);
 	else if (!kuroshio_same_origin())
 		fputs("{\"ok\":false,\"error\":\"請從路由器後台的頁面操作（來源網頁不符）\"}", stream);
-	else if ((fp = popen("/usr/bin/kuroshio.sh import-upload", "r")) != NULL) {
+	else if ((fp = popen(restore ? "/usr/bin/kuroshio.sh import-upload restore" : "/usr/bin/kuroshio.sh import-upload share", "r")) != NULL) {
 		while ((len = fread(buf, 1, sizeof(buf), fp)) > 0)
 			fwrite(buf, 1, len, stream);
 		pclose(fp);
@@ -4806,6 +4884,63 @@ ej_tw_api(int eid, webs_t wp, int argc, char **argv)
 		fclose(fp);
 		return 0;
 	}
+	/* 漫遊頁：tw-roamd 每 5 秒寫一次 /tmp/tw-roamd.json */
+	if (strcmp(q, "roam") == 0) {
+		if (nvram_get_int("tw_roam_enable") == 0) {
+			websWrite(wp, "{\"ok\":true,\"available\":false,\"reason\":\"disabled\",\"mode\":\"off\"}");
+			return 0;
+		}
+		fp = fopen("/tmp/tw-roamd.json", "r");
+		if (!fp) {
+			websWrite(wp, "{\"ok\":true,\"available\":true,\"warming_up\":true}");
+			return 0;
+		}
+		while ((n = fread(buf, 1, sizeof(buf), fp)) > 0)
+			fwrite(buf, 1, n, wp);
+		fclose(fp);
+		return 0;
+	}
+	/* 裝置頁：tw-roamd 每分鐘寫 /tmp/tw-roamd.devices（每台一行「MAC JSON」），找到那一行就送出 */
+	if (strcmp(q, "device") == 0) {
+		const char *mac = websGetVar(wp, "mac", "");
+		char line[4096];
+		int i, ok = (strlen(mac) == 17);
+
+		for (i = 0; ok && i < 17; i++)
+			ok = (i % 3 == 2) ? (mac[i] == ':') : isxdigit((unsigned char)mac[i]);
+		if (!ok || nvram_get_int("tw_roam_enable") == 0) {
+			websWrite(wp, "{\"_fallback\":true}");
+			return 0;
+		}
+		fp = fopen("/tmp/tw-roamd.devices", "r");
+		if (fp) {
+			while (fgets(line, sizeof(line), fp)) {
+				if (strlen(line) > 18 && strncasecmp(line, mac, 17) == 0 && line[17] == ' ') {
+					websWrite(wp, "%s", line + 18);
+					fclose(fp);
+					return 0;
+				}
+			}
+			fclose(fp);
+		}
+		websWrite(wp, "{\"ok\":true,\"available\":true,\"warming_up\":true}");
+		return 0;
+	}
+	/* SQM 頁：tw-sqm／tw-sqm-auto 寫的 /tmp/twq/status.json（模式 2 每秒更新） */
+	if (strcmp(q, "sqm") == 0) {
+		fp = fopen("/tmp/twq/status.json", "r");
+		if (!fp) {
+			websWrite(wp, "{\"ok\":true,\"available\":true,\"warming_up\":true}");
+			return 0;
+		}
+		while ((n = fread(buf, 1, sizeof(buf), fp)) > 0)
+			fwrite(buf, 1, n, wp);
+		fclose(fp);
+		return 0;
+	}
+	/* WireGuard 伺服器的裝置連線狀態（J4，tw_api_vpn.c） */
+	if (strcmp(q, "vpn") == 0)
+		return tw_api_vpn(wp);
 	websWrite(wp, "{\"_fallback\":true}");
 	return 0;
 }
@@ -4850,6 +4985,7 @@ struct ej_handler ej_handlers[] =
 	{ "get_vpns_client", ej_get_vpns_client},
 #endif
 	{ "wl_auth_list", ej_wl_auth_list},
+	{ "tw_wl_detail", ej_tw_wl_detail},	/* padavan-tw：裝置頁的 Wi-Fi 明細（頻段、速率、連線時間） */
 #if BOARD_HAS_5G_RADIO
 	{ "wl_scan_5g", ej_wl_scan_5g},
 	{ "wl_bssid_5g", ej_wl_bssid_5g},

@@ -30,14 +30,15 @@ INJECT = ('\n<meta name="viewport" content="width=device-width, initial-scale=1,
 
 # 範例 nvram（Newifi D3、中華電信 PPPoE）
 NVRAM = {
+    'tw_pause_until': '5CE50C000077=%d' % (int(time.time()) + 5400),  # 小明的 Switch 暫停到 1.5 小時後
     'sw_mode': '1', 'wan_route_x': 'IP_Routed', 'wan_proto': 'pppoe', 'lan_proto_x': '0',
     'log_float_ui': '0', 'preferred_lang': 'TW', 'rt_radio_x': '1', 'wl_radio_x': '1',
     'rt_guest_enable': '0', 'wl_guest_enable': '0', 'nvram_manual': '0', 'link_internet': '1',
     'lan_ipaddr': '192.168.2.1', 'lan_netmask': '255.255.255.0', 'productid': 'NEWIFI3',
-    'firmver_sub': '3.4.3.9-099_2026-11', 'computer_name': 'NEWIFI3', 'time_zone': 'CCT-8',
+    'firmver_sub': '5.10.276-100_8cd049b', 'computer_name': 'NEWIFI3', 'time_zone': 'CCT-8',
     'ntp_server0': 'time.stdtime.gov.tw', 'ntp_server1': 'tock.stdtime.gov.tw',
-    'wl_ssid': 'padavan-tw_5G', 'rt_ssid': 'padavan-tw', 'wl_channel': '149', 'rt_channel': '6', 'wl_country_code': 'TW', 'rt_country_code': 'TW', 'wl_TxPower': '100', 'rt_TxPower': '100', 'tw_acs_daily': '1', 'kuroshio_enable': '1', 'kuroshio_domain': 'home.example.net', 'kuroshio_cf_token': 'x', 'kuroshio_ddns': '1', 'kuroshio_dot': '1', 'kuroshio_doq': '0', 'kuroshio_doh': '1', 'kuroshio_doh_port': '8443', 'kuroshio_doh_wan_port': '443', 'kuroshio_wan': '1', 'kuroshio_access': 'taiwan', 'kuroshio_log': 'warn', 'tw_roam_enable': '1', 'tw_roam_weak': '-75', 'wgs_enable': '1', 'wgs_port': '51820', 'wgs_addr': '10.66.0.1', 'wgs_host': '', 'wgs_lan_nat': '1', 'wgs_pubkey': 'xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=', 'wgs_num_x': '2', 'ddns_enable_x': '0', 'wan0_ipaddr': '1.163.20.30', 'lan_ipaddr': '192.168.2.1', 'lan_netmask': '255.255.255.0', 'tw_acs_hour': '4', 'rt_HT_BW': '0',
-    'wan_pppoe_username': '87654321@hinet.net', 'sqm_enable': '0', 'hw_nat_mode': '1',
+    'wl_ssid': 'padavan-tw_5G', 'rt_ssid': 'padavan-tw', 'wl_channel': '149', 'rt_channel': '6', 'wl_country_code': 'TW', 'rt_country_code': 'TW', 'wl_TxPower': '100', 'rt_TxPower': '100', 'tw_acs_daily': '1', 'kuroshio_enable': '1', 'kuroshio_domain': 'home.example.net', 'kuroshio_cf_token': 'x', 'kuroshio_dns_provider': '', 'kuroshio_takeover': '', 'kuroshio_ula': '', 'ip6_service': 'native', 'redirect_all_dns': '0', 'kuroshio_acme_provider': '', 'kuroshio_duckdns_token': '', 'kuroshio_dynu_id': '', 'kuroshio_dynu_secret': '', 'kuroshio_desec_token': '', 'ddns_hostname_x': 'home.example.net', 'ddns_hostname2_x': '', 'ddns_hostname3_x': '', 'ddns2_hname': '', 'kuroshio_ddns': '1', 'kuroshio_dot': '1', 'kuroshio_doq': '0', 'kuroshio_doh': '1', 'kuroshio_doh_port': '8443', 'kuroshio_doh_wan_port': '443', 'kuroshio_wan': '1', 'kuroshio_access': 'taiwan', 'kuroshio_log': 'warn', 'tw_roam_enable': '1', 'tw_roam_weak': '-75', 'wgs_enable': '1', 'wgs_port': '51820', 'wgs_addr': '10.66.0.1', 'wgs_host': '', 'wgs_lan_nat': '1', 'wgs_pubkey': 'xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=', 'wgs_num_x': '2', 'ddns_enable_x': '0', 'wan0_ipaddr': '1.163.20.30', 'lan_ipaddr': '192.168.2.1', 'lan_netmask': '255.255.255.0', 'tw_acs_hour': '4', 'rt_HT_BW': '0',
+    'wan_pppoe_username': '87654321@hinet.net', 'sqm_enable': '0', 'hw_nat_mode': '1', 'twq_mode': '2', 'twq_threaded': '1', 'twq_wifi': '1',
     'rt_wpa_psk': 'family-2024', 'wl_wpa_psk': 'family-2024', 'rt_auth_mode': 'psk', 'wl_auth_mode': 'psk', 'rt_wpa_mode': '2', 'wl_wpa_mode': '2',
     'rt_guest_ssid': 'padavan-tw_Guest', 'wl_guest_ssid': 'padavan-tw_Guest_5G', 'rt_guest_wpa_psk': 'welcome123', 'rt_guest_auth_mode': 'psk', 'rt_guest_lan_isolate': '1',
     'rt_guest_time_x': '00002359', 'rt_guest_date_x': '1111111', 'macfilter_enable_x': '2', 'macfilter_num_x': '1',
@@ -65,7 +66,7 @@ FUNC_VALUES = {
     # wanlink
     'wanlink_status': 0, 'wanlink_etherlink': "'1000 Full'", 'wanlink_uptime': 2002800,
     'wanlink_type': "'PPPoE'", 'wanlink_ip4_wan': "'114.32.10.20'", 'wanlink_gw4_wan': "'168.95.98.254'",
-    'wanlink_dns': "'168.95.1.1 168.95.192.1'", 'wanlink_mac': "'20:76:93:00:00:01'",
+    'wanlink_dns': "'168.95.192.1<br/>168.95.1.1<br/>2001:b000:168::2'", 'wanlink_mac': "'20:76:93:00:00:01'",
     'wanlink_bytes_rx': 103300000000, 'wanlink_bytes_tx': 9100000000, 'nf_conntrack_count': 3412,
     'board_boot_time': 23, 'board_flash_time': 1, 'get_usb_ports_num': 1,
 }
@@ -88,6 +89,11 @@ SCAN_5G = [('CHT-Wi-Fi-8F21_5G', 'C0:00:00:00:01:01', '36', '55'), ('ASUS_5G', '
 WL_RSSI = {
     '7C:1E:52:00:00:A4': -78, 'A4:83:E7:00:00:21': -52, '3C:06:30:00:00:35': -61, '00:1A:2B:00:00:44': -70,
 }
+# tw_wl_detail：[頻段, 訊號, 下行 Mbps, 上行 Mbps, 已連線秒數, IoT]（掃地機器人在 IoT 網路）
+WL_DETAIL = {
+    '7C:1E:52:00:00:A4': [2, -78, 39, 24, 51830, 0], 'A4:83:E7:00:00:21': [5, -52, 866, 780, 7420, 0],
+    '3C:06:30:00:00:35': [5, -61, 433, 351, 1290, 0], '00:1A:2B:00:00:44': [2, -70, 65, 58, 259200, 1],
+}
 
 
 def rstats_js():
@@ -109,7 +115,7 @@ def rstats_js():
 
 # ---------- 未來功能的模擬資料（docs/HANDOFF-UI.md 第 6 節） ----------
 MOCK = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mock')
-TIME_KEYS = {'ts', 'start', 'last_handshake_ts', 'cert_expiry_ts', 'published_ts', 'since_ts', 'last_ts', 'until_ts'}
+TIME_KEYS = {'ts', 't', 'start', 'last_handshake_ts', 'cert_expiry_ts', 'published_ts', 'since_ts', 'last_ts', 'until_ts'}
 
 
 def expand_mock(v, now, key=None):
@@ -136,7 +142,8 @@ def expand_mock(v, now, key=None):
         return {k: expand_mock(x, now, k) for k, x in v.items()}
     if isinstance(v, list):
         return [expand_mock(x, now, key) for x in v]
-    if key in TIME_KEYS and isinstance(v, (int, float)) and abs(v) < 1e9:
+    # 寫 0 就維持 0（例如 vpn 的 last_handshake_ts：0＝從來沒有連線）
+    if key in TIME_KEYS and isinstance(v, (int, float)) and v != 0 and abs(v) < 1e9:
         return int(now + v)
     return v
 
@@ -221,7 +228,7 @@ def load_dict(lang):
 
 def system_status_json():
     return ('{ lavg: "0.21 0.18 0.15", uptime: {days: 23, hours: 4, minutes: 12}, '
-            'ram: {total: 524288, used: 190464, free: 333824, buffers: 8192, cached: 61440}, '
+            'ram: {total: 508560, used: 183080, free: 325480, buffers: 8192, cached: 61440}, '
             'swap: {total: 0, used: 0, free: 0}, '
             'cpu: {busy: 0x2f0000, user: 0x100000, nice: 0x0, system: 0x150000, idle: 0xd00000, '
             'iowait: 0x0, irq: 0x10000, sirq: 0x80000, total: 0x1000000}, '
@@ -273,6 +280,8 @@ def call_hook(name, args):
         return "function nf_conntrack_count() { return '3412';}\n"
     if name == 'get_static_client':
         return ', '.join('["%s", "%s", "%s", "%s", "0", "0"]' % (c[0], c[1], c[2], c[3]) for c in STATIC_CLIENTS)
+    if name == 'tw_wl_detail':
+        return ', '.join('"%s":[%s]' % (mac, ','.join(str(x) for x in v)) for mac, v in WL_DETAIL.items())
     if name == 'wl_auth_list':
         return ', '.join('"%s":%d' % (mac, rssi) for mac, rssi in WL_RSSI.items())
     if name == 'get_nvram_list' and args[-1] == 'MFList':
@@ -306,7 +315,7 @@ def render(text, dct):
         return ''.join(out)
     text = ASP_BLOCK.sub(block, text)
     text = DICT_TOKEN.sub(lambda m: dct.get(m.group(1), m.group(1)), text)
-    text = text.replace('ZVMODELVZ', 'NEWIFI3').replace('ZVCOPYRVZ', '2026 padavan-tw')
+    text = text.replace('ZVMODELVZ', 'NEWIFI3').replace('ZVCOPYRVZ', '© 2011-2026 Padavan 與 N56U 專案社群・編譯時間 2026.11.24 19:30')
     return text
 
 

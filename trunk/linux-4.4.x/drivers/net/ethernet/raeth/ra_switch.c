@@ -11,6 +11,7 @@
  * GNU General Public License for more details.
  */
 #include "raether.h"
+#include <linux/pinctrl/consumer.h>
 #include "ra_switch.h"
 #include "ra_mac.h"
 #include "raeth_reg.h"

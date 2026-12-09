@@ -2865,7 +2865,8 @@ static void sfe_ipv4_periodic_sync(unsigned long arg)
 #endif /*KERNEL_VERSION(4, 15, 0)*/
 {
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 15, 0))
-	struct sfe_ipv4 *si = (struct sfe_ipv4 *)arg->cust_data;
+	/* padavan-tw：5.x 的 timer_list 沒有 cust_data（4.4 是 padavan 自加的），改用 from_timer */
+	struct sfe_ipv4 *si = from_timer(si, arg, timer);
 #else
 	struct sfe_ipv4 *si = (struct sfe_ipv4 *)arg;
 #endif /*KERNEL_VERSION(4, 15, 0)*/
@@ -3549,7 +3550,6 @@ static int __init sfe_ipv4_init(void)
 	 */
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 15, 0))
 	timer_setup(&si->timer, sfe_ipv4_periodic_sync, 0);
-	si->timer.cust_data = (unsigned long)si;
 #else
 	setup_timer(&si->timer, sfe_ipv4_periodic_sync, (unsigned long)si);
 #endif /*KERNEL_VERSION(4, 15, 0)*/

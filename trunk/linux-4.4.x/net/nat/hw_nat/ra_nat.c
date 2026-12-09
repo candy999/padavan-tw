@@ -43,6 +43,7 @@
 #include <net/rtnetlink.h>
 #include <net/netevent.h>
 #include <linux/platform_device.h>
+#include <linux/tw_kcompat.h>
 #include "ra_nat.h"
 #include "foe_fdb.h"
 #include "frame_engine.h"
@@ -67,10 +68,10 @@ MODULE_PARM_DESC(hnat_qos, "QDMA QoS scheduling for wired LAN<->WAN flows (0=off
 
 static int hnat_qos_wlan = IS_ENABLED(CONFIG_WAN_TO_WLAN_SUPPORT_QOS);
 module_param(hnat_qos_wlan, int, S_IRUGO|S_IWUSR);
-MODULE_PARM_DESC(hnat_qos_wlan, "QDMA QoS scheduling for WAN<->WLAN flows (0=off, 1=on)");
+MODULE_PARM_DESC(hnat_qos_wlan, "QDMA QoS for WLAN flows: bit0=from WLAN (upload), bit1=to WLAN (download)");
 
 struct timer_list hwnat_clear_entry_timer;
-static void hwnat_clear_entry(unsigned long data)
+static void hwnat_clear_entry(TW_TIMER_ARG)
 {
 	//printk("HW_NAT work normally\n");
 	reg_modify_bits(PPE_FOE_CFG, FWD_CPU_BUILD_ENTRY, 4, 2);
@@ -300,7 +301,12 @@ uint16_t remove_vlan_tag(struct sk_buff *skb)
 	if (skb_vlan_tag_present(skb)) { //hw vlan rx enable
 		vir_if_idx = skb_vlan_tag_get(skb) & 0x3fff;
 		skb->vlan_proto = 0;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,0,0)
+		/* 5.0 起「有沒有標籤」是另外的 vlan_present 位元，只清 vlan_tci 會留下 VID 0 的標籤 */
+		__vlan_hwaccel_clear_tag(skb);
+#else
 		skb->vlan_tci = 0;
+#endif
 		return vir_if_idx;
 	}
 
@@ -314,17 +320,13 @@ uint16_t remove_vlan_tag(struct sk_buff *skb)
 	/*we just want to get vid*/
 	vir_if_idx = ntohs(veth->h_vlan_TCI) & 0x3fff;
 
-	if (skb_cloned(skb) || skb_shared(skb)) {
-		struct sk_buff *new_skb;
-
-		new_skb = skb_copy(skb, GFP_ATOMIC);
-		kfree_skb(skb);
-		if (!new_skb)
-			return 65535;
-		skb = new_skb;
-		/*logic error*/
-		//kfree_skb(new_skb);
-	}
+	/* 原本這裡 skb_copy 後就把原封包 kfree_skb 掉，但呼叫端手上還是原本那個指標（之後照樣用、照樣送），
+	 * 等於用已釋放的記憶體；改過標頭的複本又沒人拿到。改成就地取得私有標頭：pskb_expand_head 不換
+	 * skb 指標，呼叫端不受影響。共用中（users > 1）的不能改，當成沒有標籤 */
+	if (skb_shared(skb))
+		return 65535;
+	if (skb_cloned(skb) && pskb_expand_head(skb, 0, 0, GFP_ATOMIC))
+		return 65535;
 
 	/* remove VLAN tag */
 	skb->data = skb_mac_header(skb);
@@ -345,13 +347,6 @@ static int foe_alloc_tbl(uint32_t num_of_entry, struct device *dev)
 	u32 foe_tbl_size;
 #if defined(CONFIG_RA_HW_NAT_PACKET_SAMPLING)
 	u32 ps_tbl_size;
-#endif
-#if defined(CONFIG_RA_HW_NAT_IPV6) && defined(CONFIG_RALINK_MT7621)
-	struct foe_entry *entry;
-	int boundary_entry_offset[7] = { 12, 25, 38, 51, 76, 89, 102 };
-	/*these entries are bad every 128 entries */
-	int entry_base = 0;
-	int bad_entry, i, j;
 #endif
 	dma_addr_t ppe_phy_foebase_tmp;
 #if defined(CONFIG_ARCH_MT7622)
@@ -378,7 +373,13 @@ static int foe_alloc_tbl(uint32_t num_of_entry, struct device *dev)
 		ppe_foe_base =
 		    dma_alloc_coherent(dev, foe_tbl_size, &ppe_phy_foe_base, GFP_KERNEL);		
 #else
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,0,0)
+		/* padavan-tw：5.0 起 dma_alloc_coherent 不接受 NULL 裝置，改用 ppe_init_mod 建的 HW_NAT 裝置；4.4 照舊傳 NULL */
+		dma_coerce_mask_and_coherent(dev, DMA_BIT_MASK(32));
+		ppe_foe_base = dma_alloc_coherent(dev, foe_tbl_size, &ppe_phy_foe_base, GFP_KERNEL);
+#else
 		ppe_foe_base = dma_alloc_coherent(NULL, foe_tbl_size, &ppe_phy_foe_base, GFP_KERNEL);
+#endif
 
 #endif
 
@@ -407,24 +408,19 @@ static int foe_alloc_tbl(uint32_t num_of_entry, struct device *dev)
 	//}
 //#endif
 
-#if defined(CONFIG_RA_HW_NAT_IPV6) && defined(CONFIG_RALINK_MT7621)
-	for (i = 0; entry_base < num_of_entry; i++) {
-		/* set bad entries as static */
-		for (j = 0; j < 7; j++) {
-			bad_entry = entry_base + boundary_entry_offset[j];
-			entry = &ppe_foe_base[bad_entry];
-			entry->udib1.sta = 1;
-		}
-		entry_base = (i + 1) * 128;
-	}
-#endif
+	/* set bad entries as static（padavan-tw：抽成 foe_mark_bad_entries()，清表時也要補回，見 foe_fdb.c） */
+	foe_mark_bad_entries();
 
 #if defined(CONFIG_RA_HW_NAT_PACKET_SAMPLING)
 	ps_tbl_size = num_of_entry * sizeof(struct ps_entry);
 #if defined(CONFIG_ARCH_MT7622)
 	ppe_ps_base = dma_alloc_coherent(dev, ps_tbl_size, &ppe_phy_ps_base, GFP_KERNEL);
 #else
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,0,0)
+	ppe_ps_base = dma_alloc_coherent(dev, foe_tbl_size, &ppe_phy_ps_base, GFP_KERNEL);
+#else
 	ppe_ps_base = dma_alloc_coherent(NULL, foe_tbl_size, &ppe_phy_ps_base, GFP_KERNEL);
+#endif
 #endif
 
 	if (!ppe_ps_base)
@@ -719,6 +715,79 @@ int bridge_short_cut_rx(struct sk_buff *skb)
 }
 
 /* push different VID for WiFi pseudo interface or USB external NIC */
+/* padavan-tw：Wi-Fi 卸載路徑各段的累計次數，用來找「Wi-Fi 下載卡住」掉封包的位置（2026-12-01）。
+ * 唯讀參數：/sys/module/hw_nat/parameters/tw_*
+ *   tw_wlan_to_ppe／_err      Wi-Fi 收到的封包送進 PPE（ping-pong 去程）成功／dev_queue_xmit 失敗
+ *   tw_pingpong／_unknown     從 PPE 回來（ping-pong 回程）／找不到原本的 Wi-Fi 介面
+ *   tw_force_cpu              已綁定的連線被 PPE 交回 CPU（送往 Wi-Fi 的下行）
+ *   tw_force_cpu_wlan         其中目的地是 Wi-Fi 介面的
+ *   tw_force_cpu_nodev        目的地介面不存在（act_dp 指到空的 dst_port）而丟掉
+ *   tw_force_cpu_down         目的地介面沒在運作
+ *   tw_force_cpu_err          dev_queue_xmit 失敗（被佇列或驅動丟掉）
+ *   tw_ka_dup／_wlan          保活（複製舊標頭）封包／其中來自 Wi-Fi ping-pong 的
+ *   tw_ka_uc、tw_ka_mc         其他保活模式（照設定不該出現） */
+static unsigned long tw_wlan_to_ppe, tw_wlan_to_ppe_err, tw_pingpong, tw_pingpong_unknown;
+static unsigned long tw_force_cpu, tw_force_cpu_wlan, tw_force_cpu_nodev, tw_force_cpu_down, tw_force_cpu_err;
+static unsigned long tw_ka_dup, tw_ka_dup_wlan, tw_ka_uc, tw_ka_mc;
+module_param(tw_wlan_to_ppe, ulong, 0444);
+module_param(tw_wlan_to_ppe_err, ulong, 0444);
+module_param(tw_pingpong, ulong, 0444);
+module_param(tw_pingpong_unknown, ulong, 0444);
+module_param(tw_force_cpu, ulong, 0444);
+module_param(tw_force_cpu_wlan, ulong, 0444);
+module_param(tw_force_cpu_nodev, ulong, 0444);
+module_param(tw_force_cpu_down, ulong, 0444);
+module_param(tw_force_cpu_err, ulong, 0444);
+module_param(tw_ka_dup, ulong, 0444);
+module_param(tw_ka_dup_wlan, ulong, 0444);
+/* padavan-tw：落在 MT7621 壞格、所以沒有綁定的次數（正常應該一直是 0，見 foe_fdb.c foe_is_bad_entry） */
+static unsigned long tw_bad_entry_skip;
+module_param(tw_bad_entry_skip, ulong, 0444);
+/* padavan-tw：交回 CPU 的封包帶著「要綁定」的 CPU reason（QDMA 模式下是無效值）／條目不是 BIND 的次數 */
+static unsigned long tw_fcpu_stale_reach, tw_fcpu_notbind;
+module_param(tw_fcpu_stale_reach, ulong, 0444);
+module_param(tw_fcpu_notbind, ulong, 0444);
+/* padavan-tw：綁定條目的寫法。位元 0：先把條目讀到暫存區、在暫存區組好，再寫回表格，含狀態（BIND）的第一個字
+ * 最後才寫；位元 1：寫完清 PPE 快取。0＝原廠寫法：直接在表格上逐欄讀改寫。
+ * 原廠寫法的問題：條目還沒綁定時，硬體每收到一個封包就回寫第一個字的時間戳與封包計數（ud_info_blk1 的
+ * pcnt，位元 8-23），而綁定後同一段位元是 ka／vlan_layer／psn／vpm／cah／rmt（bf_info_blk1）。軟體從填
+ * vlan_layer 到設 BIND 中間隔了好幾次讀改寫，這段時間同一條連線的封包還在進來，硬體一回寫就把 vlan_layer
+ * 等欄位蓋掉。送往 Wi-Fi 且走 QDMA 的條目全靠 0x5678 標籤（vlan_layer≥1）讓 CPU 認回封包，標籤沒了封包
+ * 就被當成別人的封包丟掉，整條連線卡到條目老化。上游 Linux mtk_ppe.c __mtk_foe_entry_commit() 也是
+ * 「先寫其他欄位、wmb、最後寫 ib1、清快取」。
+ * D3 實測（2026-12-09，Wi-Fi 下載走 QDMA，100 kB 下載迴圈各 15 分鐘）：0＝969 次卡 11 次、tw_bind_vlan_lost 也是 11；
+ * 1＝1215 次 0 卡；3＝1231 次 0 卡。只寫法就夠，清快取沒有額外效果，原廠也從不在綁定時清，所以預設 1。 */
+static int tw_bind_commit = 1;
+module_param(tw_bind_commit, int, 0644);
+/* padavan-tw：綁定後馬上讀回表格（只看 IPv4）：狀態不是 BIND／送回 CPU（往 Wi-Fi）的條目 vlan_layer 變 0 的次數 */
+static unsigned long tw_bind_state_lost, tw_bind_vlan_lost;
+module_param(tw_bind_state_lost, ulong, 0444);
+module_param(tw_bind_vlan_lost, ulong, 0444);
+module_param(tw_ka_uc, ulong, 0444);
+module_param(tw_ka_mc, ulong, 0444);
+
+/* padavan-tw：追蹤記錄（預設關）。echo 1 > /sys/module/hw_nat/parameters/tw_trace 打開：
+ * 443 埠連線綁定時、以及交回 CPU 卻不是送往 Wi-Fi 時，各印一行（TWHNAT 開頭） */
+static int tw_trace;
+module_param(tw_trace, int, 0644);
+
+static void tw_trace_entry(const char *what, u32 idx, struct foe_entry *entry, struct sk_buff *skb, int gmac_no)
+{
+	u32 sip, dip, nsip, ndip;
+
+	if (!IS_IPV4_HNAPT(entry))
+		return;
+	sip = entry->ipv4_hnapt.sip;
+	dip = entry->ipv4_hnapt.dip;
+	nsip = entry->ipv4_hnapt.new_sip;
+	ndip = entry->ipv4_hnapt.new_dip;
+	pr_info("TWHNAT %s #%u gmac%d dev=%s act_dp=%u %pI4h:%u>%pI4h:%u new %pI4h:%u>%pI4h:%u ai=0x%x\n",
+		what, idx, gmac_no, skb->dev ? skb->dev->name : "-", entry->ipv4_hnapt.act_dp,
+		&sip, entry->ipv4_hnapt.sport, &dip, entry->ipv4_hnapt.dport,
+		&nsip, entry->ipv4_hnapt.new_sport, &ndip, entry->ipv4_hnapt.new_dport,
+		FOE_AI(skb));
+}
+
 uint32_t ppe_extif_rx_handler(struct sk_buff *skb)
 {
 #if defined(CONFIG_RA_HW_NAT_WIFI) || defined(CONFIG_RA_HW_NAT_NIC_USB)
@@ -896,8 +965,13 @@ defined(CONFIG_MT7610_AP_MESH)
 #endif
 	skb->vlan_proto = htons(ETH_P_8021Q);
 #ifdef CONFIG_RAETH_HW_VLAN_TX
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,0,0)
+	/* padavan-tw：5.0 起「有 VLAN 標記」改成 skb 的旗標，不再是 vlan_tci 的位元；照舊把介面編號 OR 進去 */
+	__vlan_hwaccel_put_tag(skb, skb->vlan_proto, skb->vlan_tci | vir_if_idx);
+#else
 	skb->vlan_tci |= VLAN_TAG_PRESENT;
 	skb->vlan_tci |= vir_if_idx;
+#endif
 #else
 	skb = __vlan_put_tag(skb, skb->vlan_proto, vir_if_idx);
 #endif
@@ -927,7 +1001,14 @@ defined(CONFIG_MT7610_AP_MESH)
 #endif
 	}
 #endif
-	dev_queue_xmit(skb);
+	{
+		int rc = dev_queue_xmit(skb);
+
+		if (rc < 0 || rc == NET_XMIT_DROP)
+			tw_wlan_to_ppe_err++;
+		else
+			tw_wlan_to_ppe++;
+	}
 	return 0;
 #else
 
@@ -947,12 +1028,14 @@ uint32_t ppe_extif_pingpong_handler(struct sk_buff *skb)
 	u16 vir_if_idx = 0;
 	struct net_device *dev;
 
+	tw_pingpong++;
 	vir_if_idx = remove_vlan_tag(skb);
 
 	/* recover to right incoming interface */
 	if (vir_if_idx < MAX_IF_NUM && dst_port[vir_if_idx]) {
 		skb->dev = dst_port[vir_if_idx];
 	} else {
+		tw_pingpong_unknown++;
 		if (debug_level >= 1)
 			pr_info("%s : HNAT: unknown interface (vir_if_idx=%d)\n", __func__, vir_if_idx);
 		return 1;
@@ -1107,8 +1190,11 @@ uint32_t keep_alive_old_pkt_handler(struct sk_buff *skb)
 
 	eth = (struct ethhdr *)skb_mac_header(skb);
 
+	/* padavan-tw：ether_addr_equal() 相同時回傳 true（舊的 compare_ether_addr() 才是相同回傳 0）。
+	 * 原本寫成「== 0」整個反過來：廣播被當成多播，單播只要目的位址跟第一個介面不同就當成「給本機」。
+	 * 改成跟 eth_type_trans() 一樣的判斷（2026-12-01） */
 	if (eth->h_dest[0] & 1) {
-		if (ether_addr_equal(eth->h_dest, skb->dev->broadcast) == 0)
+		if (ether_addr_equal(eth->h_dest, skb->dev->broadcast))
 			skb->pkt_type = PACKET_BROADCAST;
 		else
 			skb->pkt_type = PACKET_MULTICAST;
@@ -1116,7 +1202,7 @@ uint32_t keep_alive_old_pkt_handler(struct sk_buff *skb)
 		skb->pkt_type = PACKET_OTHERHOST;
 		for (vir_if_idx = 0; vir_if_idx < MAX_IF_NUM; vir_if_idx++) {
 			dev = dst_port[vir_if_idx];
-			if (dev && ether_addr_equal(eth->h_dest, dev->dev_addr) == 0) {
+			if (dev && ether_addr_equal(eth->h_dest, dev->dev_addr)) {
 				skb->pkt_type = PACKET_HOST;
 				break;
 			}
@@ -1127,13 +1213,21 @@ uint32_t keep_alive_old_pkt_handler(struct sk_buff *skb)
 
 int hitbind_force_to_cpu_handler(struct sk_buff *skb, struct foe_entry *entry)
 {
+	int rc;
 #if defined(CONFIG_RAETH_QDMA)
 	u16 vir_if_idx = 0;
+
+	tw_force_cpu++;
+	/* padavan-tw：QDMA QoS 模式下收包描述的 CPU reason／格號是無效的（見 ppe_rx_handler 的原廠註解），
+	 * 剛好是 HIT_UNBIND_RATE_REACH 時記下來（送出前會清掉，見下面） */
+	if (FOE_AI(skb) == HIT_UNBIND_RATE_REACH)
+		tw_fcpu_stale_reach++;
 	vir_if_idx = remove_vlan_tag(skb);
 	if (vir_if_idx != 65535) {
 		if (vir_if_idx >= FOE_4TB_SIZ) {
 			pr_info("%s, entry_index error(%u)\n", __func__, vir_if_idx);
 			vir_if_idx = FOE_ENTRY_NUM(skb);
+			tw_force_cpu_nodev++;
 			kfree_skb(skb);
 			return 0;
 		}
@@ -1156,14 +1250,30 @@ int hitbind_force_to_cpu_handler(struct sk_buff *skb, struct foe_entry *entry)
 #endif
 	/* interface is unknown */
 	if (!skb->dev) {
+		tw_force_cpu_nodev++;
 		if (debug_level >= 1)
 			pr_info("%s, interface is unknown\n", __func__);
 		kfree_skb(skb);
 		return 0;
 	}
+	if (skb->dev != dst_port[DP_GMAC1])
+		tw_force_cpu_wlan++;
+	else if (tw_trace && net_ratelimit())
+		tw_trace_entry("fcpu-nonwlan", (u32)(entry - ppe_foe_base), entry, skb, -1);
+	if (!netif_running(skb->dev) || !netif_carrier_ok(skb->dev))
+		tw_force_cpu_down++;
+	if (entry->bfib1.state != BIND)
+		tw_fcpu_notbind++;
 	skb_set_network_header(skb, 0);
 	skb_push(skb, ETH_HLEN);	/* pointer to layer2 header */
-	dev_queue_xmit(skb);
+	/* padavan-tw：這個封包已經由硬體轉送完，送進 Wi-Fi 之前清掉頭尾的 FOE 資訊。
+	 * 不清的話，Wi-Fi 驅動送出時呼叫 ra_sw_nat_hook_tx → ppe_tx_handler，會拿無效的 CPU reason／格號
+	 * （QDMA 模式）當成「要綁定」，把這個封包的位址寫進別人的格，讓那條連線被硬體轉錯直到老化 */
+	hwnat_set_headroom_zero(skb);
+	hwnat_set_tailroom_zero(skb);
+	rc = dev_queue_xmit(skb);
+	if (rc < 0 || rc == NET_XMIT_DROP)
+		tw_force_cpu_err++;
 	return 0;
 }
 
@@ -1388,6 +1498,7 @@ defined(CONFIG_ARCH_MT7622) || (CONFIG_ARCH_MT7623)
 #endif
 		return ppe_extif_pingpong_handler(skb);
 	} else if (FOE_AI(skb) == HIT_BIND_KEEPALIVE_UC_OLD_HDR) {
+		tw_ka_uc++;
 		if (debug_level >= 3)
 			pr_info("Got HIT_BIND_KEEPALIVE_UC_OLD_HDR packet (hash index=%d)\n",
 				 FOE_ENTRY_NUM(skb));
@@ -1402,6 +1513,7 @@ defined(CONFIG_ARCH_MT7622) || (CONFIG_ARCH_MT7623)
 		   FOE_AI(skb) == HIT_BIND_MULTICAST_TO_GMAC_CPU) {
 		return hitbind_force_mcast_to_wifi_handler(skb);
 	} else if (FOE_AI(skb) == HIT_BIND_KEEPALIVE_MC_NEW_HDR) {
+		tw_ka_mc++;
 		if (debug_level >= 3) {
 			pr_info("Got HIT_BIND_KEEPALIVE_MC_NEW_HDR packet (hash index=%d)\n",
 				 FOE_ENTRY_NUM(skb));
@@ -1409,6 +1521,9 @@ defined(CONFIG_ARCH_MT7622) || (CONFIG_ARCH_MT7623)
 		if (keep_alive_handler(skb, entry))
 			return 1;
 	} else if (FOE_AI(skb) == HIT_BIND_KEEPALIVE_DUP_OLD_HDR) {
+		tw_ka_dup++;
+		if ((FOE_SP(skb) == 0) || (FOE_SP(skb) == 5))
+			tw_ka_dup_wlan++;
 		if (debug_level >= 3)
 			pr_info("RxGot HIT_BIND_KEEPALIVE_DUP_OLD_HDR packe (hash index=%d)\n",
 				FOE_ENTRY_NUM(skb));
@@ -2176,12 +2291,15 @@ int32_t ppe_setforce_port_info(struct sk_buff *skb, struct foe_entry *entry, int
 	else if (IS_IPV6_GRP(entry)) {
 		if (skb->mark > 63)
 			skb->mark = 0;
-#ifdef CONFIG_PSEUDO_SUPPORT
+		/* padavan-tw：IPv6 也照封包標記選 QDMA 佇列（跟上面 IPv4 一樣）。
+		 * 原本這三行包在 CONFIG_PSEUDO_SUPPORT 裡，單一 GMAC 的機種（Newifi D3）IPv6 硬體轉送一律進佇列 0，
+		 * SQM 的排序對 IPv6 無效 */
 		qidx = M2Q_table[skb->mark];
-#if defined(CONFIG_ARCH_MT7622) 
+#if defined(CONFIG_ARCH_MT7622)
 		entry->ipv6_3t_route.iblk2.qid1 = ((qidx & 0x30) >> 4);
 #endif
 		entry->ipv6_3t_route.iblk2.qid = (qidx & 0x0f);
+#ifdef CONFIG_PSEUDO_SUPPORT
 		if (lan_wan_separate == 1 && gmac_no == 2) {
 			entry->ipv6_3t_route.iblk2.qid += 8;
 #if defined(CONFIG_HW_SFQ)
@@ -2241,11 +2359,10 @@ defined(CONFIG_ARCH_MT7622) || defined(CONFIG_ARCH_MT7623)
 #else
 			ppe_set_infoblk2(&entry->ipv4_hnapt.iblk2, 0, 0x3F, 0x3F);	/* 0=PDMA */
 #endif
-			if (FOE_SP(skb) == 5) {	/* wifi to wifi not go to pse port6 */
-				entry->ipv4_hnapt.iblk2.fqos = 0;
-			} else {
-				entry->ipv4_hnapt.iblk2.fqos = hnat_qos_wlan ? 1 : 0;	/* padavan-tw: runtime switch */
-			}
+			/* padavan-tw：目的地是 Wi-Fi 的條目（下載）要不要經 QDMA 佇列，看 hnat_qos_wlan 位元 1（預設不經）。
+			 * 經 QDMA 時封包排完佇列回到 CPU，靠 0x5678 標籤（vlan1＝條目編號）認回再送 Wi-Fi；D3 5.10 實測這條路
+			 * 有時整條連線的硬體轉送封包消失直到條目老化（小檔下載卡約 14 秒，27/2113 次），原因見 tw_bind_commit。 */
+			entry->ipv4_hnapt.iblk2.fqos = (hnat_qos_wlan & 2) ? 1 : 0;
 #endif
 #if defined(CONFIG_ARCH_MT7622_WIFI_HW_NAT)
 			if (gmac_no == 3) {
@@ -2338,11 +2455,8 @@ defined(CONFIG_ARCH_MT7622) || defined(CONFIG_ARCH_MT7623)
 			}
 #else
 			ppe_set_infoblk2(&entry->ipv6_3t_route.iblk2, 0, 0x3F, 0x3F);	/* 0=PDMA */
-			if (FOE_SP(skb) == 5) {
-				entry->ipv6_3t_route.iblk2.fqos = 0;	/* wifi to wifi not go to pse port6 */
-			} else {
-				entry->ipv6_3t_route.iblk2.fqos = hnat_qos_wlan ? 1 : 0;	/* padavan-tw: runtime switch */
-			}
+			/* padavan-tw：目的地是 Wi-Fi 的條目，同上面 IPv4（hnat_qos_wlan 位元 1） */
+			entry->ipv6_3t_route.iblk2.fqos = (hnat_qos_wlan & 2) ? 1 : 0;
 #endif
 #endif
 
@@ -2418,7 +2532,7 @@ defined(CONFIG_ARCH_MT7622) || defined(CONFIG_ARCH_MT7623)
 		if (IS_IPV4_GRP(entry)) {
 			if (((FOE_MAGIC_TAG(skb) == FOE_MAGIC_PCI) || 
 		   	    (FOE_MAGIC_TAG(skb) == FOE_MAGIC_WLAN))) {
-				entry->ipv4_hnapt.iblk2.fqos = hnat_qos_wlan ? 1 : 0;	/* padavan-tw: runtime switch */
+				entry->ipv4_hnapt.iblk2.fqos = (hnat_qos_wlan & 1) ? 1 : 0;	/* padavan-tw：位元 0＝從 Wi-Fi 來的（上傳） */
 			} else {
 				if (FOE_SP(skb) == 5) {
 					entry->ipv4_hnapt.iblk2.fqos = 0;
@@ -2431,7 +2545,7 @@ defined(CONFIG_ARCH_MT7622) || defined(CONFIG_ARCH_MT7623)
 		else if (IS_IPV6_GRP(entry)) {
 			if (((FOE_MAGIC_TAG(skb) == FOE_MAGIC_PCI) || 
 		   	    (FOE_MAGIC_TAG(skb) == FOE_MAGIC_WLAN))) {
-				entry->ipv6_5t_route.iblk2.fqos = hnat_qos_wlan ? 1 : 0;	/* padavan-tw: runtime switch */
+				entry->ipv6_5t_route.iblk2.fqos = (hnat_qos_wlan & 1) ? 1 : 0;	/* padavan-tw：位元 0＝從 Wi-Fi 來的（上傳） */
 			} else {
 				if (FOE_SP(skb) == 5) {
 					entry->ipv6_5t_route.iblk2.fqos = 0;
@@ -2894,9 +3008,54 @@ int get_skb_interface(struct sk_buff *skb)
 	else
 		return 0;
 }
+/* padavan-tw：綁定用的暫存區讀寫（見 tw_bind_commit）。表格是 dma_alloc_coherent 的不快取記憶體，逐字讀寫 */
+static DEFINE_SPINLOCK(tw_cah_lock);	/* ppe_set_cache_ebl 是三次讀改寫，兩顆 CPU 同時綁定時會互蓋 */
+
+static void tw_foe_read(struct foe_entry *sw, struct foe_entry *hw)
+{
+	const volatile u32 *s = (const volatile u32 *)hw;
+	u32 *d = (u32 *)sw;
+	int i;
+
+	for (i = 0; i < sizeof(*sw) / 4; i++)
+		d[i] = s[i];
+}
+
+static void tw_foe_commit(struct foe_entry *hw, const struct foe_entry *sw)
+{
+	volatile u32 *d = (volatile u32 *)hw;
+	const u32 *s = (const u32 *)sw;
+	int i;
+
+	for (i = 1; i < sizeof(*sw) / 4; i++)	/* 第一個字（info_blk1，含狀態）以外先寫 */
+		d[i] = s[i];
+	wmb();
+	d[0] = s[0];				/* 一次寫入：時間戳、vlan_layer 等與 BIND 同時生效 */
+	wmb();
+	if (tw_bind_commit & 2) {		/* 清 PPE 快取，避免硬體拿快取裡未綁定的舊內容 */
+		unsigned long flags;
+
+		spin_lock_irqsave(&tw_cah_lock, flags);
+		ppe_set_cache_ebl();
+		spin_unlock_irqrestore(&tw_cah_lock, flags);
+	}
+}
+
+static void tw_bind_check(struct foe_entry *hw)
+{
+	union { u32 w; struct bf_info_blk1 b; } ib1;
+
+	ib1.w = *(volatile u32 *)hw;
+	if (ib1.b.state != BIND)
+		tw_bind_state_lost++;
+	else if (IS_IPV4_GRP(hw) && hw->ipv4_hnapt.iblk2.dp == 0 && ib1.b.vlan_layer == 0)
+		tw_bind_vlan_lost++;	/* 送回 CPU（往 Wi-Fi）的條目一定帶 vlan 層，不論 fqos；fqos=0 時掉了不會卡，fqos=1 會 */
+}
+
 int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
 {
 	struct foe_entry *entry;
+	struct foe_entry *tw_hw, tw_sw;	/* padavan-tw：綁定時的表格位置／暫存區 */
 #if defined(CONFIG_RA_HW_NAT_PACKET_SAMPLING)
 	struct ps_entry *ps_entry;
 #endif
@@ -2922,6 +3081,14 @@ int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
 	
 	if (FOE_ENTRY_NUM(skb) >= FOE_4TB_SIZ) {
 		/* pr_info("FOE_ENTRY_NUM(skb)=%x\n", FOE_ENTRY_NUM(skb)); */
+		return 1;
+	}
+
+	/* padavan-tw：MT7621 的壞格不綁定（綁了以後硬體轉送的封包會全部不見），照一般路徑走；
+	 * 正常情況壞格有 static 標記，硬體不會用到，這裡是保險（見 foe_fdb.c foe_is_bad_entry）。
+	 * 只擋「要綁定」的封包，保活、取樣等其他情況照原本處理 */
+	if (FOE_AI(skb) == HIT_UNBIND_RATE_REACH && foe_is_bad_entry(FOE_ENTRY_NUM(skb))) {
+		tw_bad_entry_skip++;
 		return 1;
 	}
 
@@ -3077,6 +3244,12 @@ int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
 			memset(FOE_INFO_START_ADDR(skb), 0, FOE_INFO_LEN);
 			return 1;
 		}
+		/* padavan-tw：在暫存區組條目，最後一次寫回（見 tw_bind_commit）；中途失敗表格不會留下半套內容 */
+		tw_hw = entry;
+		if (tw_bind_commit & 1) {
+			tw_foe_read(&tw_sw, tw_hw);
+			entry = &tw_sw;
+		}
 		/* Set Layer2 Info */
 		if (ppe_fill_L2_info(skb, entry)) {
 			memset(FOE_INFO_START_ADDR(skb), 0, FOE_INFO_LEN);
@@ -3105,6 +3278,9 @@ int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
 			memset(FOE_INFO_START_ADDR(skb), 0, FOE_INFO_LEN);
 			return 1;
 		}
+		if (tw_trace && IS_IPV4_HNAPT(entry) &&
+		    (entry->ipv4_hnapt.sport == 443 || entry->ipv4_hnapt.dport == 443))
+			tw_trace_entry("bind", FOE_ENTRY_NUM(skb), entry, skb, gmac_no);
 #if defined(CONFIG_RAETH_QDMA) && defined(CONFIG_PPE_MCAST)
 		if (ppe_parse_result.is_mcast) {
 			foe_mcast_entry_qid(ppe_parse_result.vlan1,
@@ -3156,6 +3332,13 @@ int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
 		set_ppe_table_done(entry);
 		wmb();
 #endif
+		if (entry != tw_hw) {
+			tw_foe_commit(tw_hw, entry);
+			entry = tw_hw;
+			if (debug_level >= 1)	/* ppe_set_entry_bind 裡的傾印是寫回前的表格，這裡補印寫回後的 */
+				foe_dump_entry(FOE_ENTRY_NUM(skb));
+		}
+		tw_bind_check(tw_hw);
 #if defined(CONFIG_RA_HW_NAT_PACKET_SAMPLING)
 /*add sampling policy here*/
 		ps_entry->en = 0x1 << 1;
@@ -4383,6 +4566,7 @@ static int32_t ppe_init_mod(void)
 #endif
 	/* Set PPE FOE Hash Mode */
 	if (!ppe_setfoe_hash_mode(DFL_FOE_HASH_MODE, &pdev->dev)) {
+		platform_device_put(pdev);
 		pr_info("memory allocation failed\n");
 		return -ENOMEM;	/* memory allocation failed */
 	}
@@ -4443,8 +4627,7 @@ static int32_t ppe_init_mod(void)
 	hnat_pptp_l2tpinit();
 #endif
 	register_netevent_notifier(&Hnat_netevent_nb);
-	init_timer(&hwnat_clear_entry_timer);
-	hwnat_clear_entry_timer.function = hwnat_clear_entry;
+	tw_timer_init(&hwnat_clear_entry_timer, hwnat_clear_entry);
 
 #if defined (CONFIG_HW_NAT_IPI)
 	HnatIPIInit();
@@ -4471,6 +4654,12 @@ static void ppe_cleanup_mod(void)
 	ppe_dev_register_hook = NULL;
 	ppe_dev_unregister_hook = NULL;
 #endif
+	/* padavan-tw：掛勾清掉後，等正在 raeth／Wi-Fi 收送路徑裡跑本模組程式的封包都跑完，才能放掉 dst_port
+	 * 的網卡參考、讓模組被卸下。netevent 通知與 3 秒後恢復 FWD_CPU_BUILD_ENTRY 的計時器也要先停，
+	 * 不然卸載後計時器到期會跳進已經不在的模組程式（原本完全沒有刪計時器） */
+	synchronize_net();
+	unregister_netevent_notifier(&Hnat_netevent_nb);
+	del_timer_sync(&hwnat_clear_entry_timer);
 
 	/* Restore PPE related register */
 	/* ppe_eng_stop(); */
@@ -4493,7 +4682,6 @@ static void ppe_cleanup_mod(void)
 #if defined (CONFIG_HW_NAT_IPI)
 	HnatIPIDeInit();
 #endif
-    unregister_netevent_notifier(&Hnat_netevent_nb);
 }
 
 module_init(ppe_init_mod);

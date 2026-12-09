@@ -472,6 +472,8 @@ int foe_bind_entry(struct hwnat_args *opt1)
 {
 	struct foe_entry *entry;
 
+	if (opt1->entry_num >= FOE_4TB_SIZ || foe_is_bad_entry(opt1->entry_num))
+		return HWNAT_FAIL;	/* padavan-tw：壞格不綁（見 foe_is_bad_entry） */
 	entry = &ppe_foe_base[opt1->entry_num];
 
 	/* restore right information block1 */
@@ -514,14 +516,60 @@ int foe_drop_entry(struct hwnat_args *opt)
 	return _foe_drop_entry(opt->entry_num);
 }
 
+/*
+ * padavan-tw：MT7621 開 IPv6 時，表格每 128 格裡第 12、25、38、51、76、89、102 格是壞的（原廠註解：
+ * "these entries are bad every 128 entries"）。原廠只在 foe_alloc_tbl() 配置表格時把這幾格設成 static，
+ * 讓硬體不會把連線放進去；但清空整張表（hw_nat -y → ppe_tbl_clear、foe_tbl_clean）和刪單一格時是整格
+ * 歸零，static 標記跟著消失，之後硬體就會用到這幾格。連線綁在壞格上時，硬體轉送的封包全部不見（2026-12-08
+ * 在 D3 5.10 抓到：Wi-Fi 下載卡住的兩條連線都綁在第 102 格，經硬體的下行封包一個都沒到，只有保活複本
+ * 走 CPU 送到）。tw-sqm 啟動／停止都會 hw_nat -y，所以開機後標記就沒了。
+ * 修法：清表或刪格後一律補回 static 標記；綁定前再檢查一次，壞格不綁（照一般路徑走）。
+ */
+#if defined(CONFIG_RA_HW_NAT_IPV6) && defined(CONFIG_RALINK_MT7621)
+static const u8 foe_bad_entry_offset[] = { 12, 25, 38, 51, 76, 89, 102 };
+
+int foe_is_bad_entry(uint32_t index)
+{
+	u32 off = index & 127;
+	int j;
+
+	for (j = 0; j < ARRAY_SIZE(foe_bad_entry_offset); j++)
+		if (off == foe_bad_entry_offset[j])
+			return 1;
+	return 0;
+}
+
+void foe_mark_bad_entries(void)
+{
+	u32 base;
+	int j;
+
+	for (base = 0; base < FOE_4TB_SIZ; base += 128)
+		for (j = 0; j < ARRAY_SIZE(foe_bad_entry_offset); j++)
+			if (base + foe_bad_entry_offset[j] < FOE_4TB_SIZ)
+				ppe_foe_base[base + foe_bad_entry_offset[j]].udib1.sta = 1;
+}
+#else
+int foe_is_bad_entry(uint32_t index)
+{
+	return 0;
+}
+
+void foe_mark_bad_entries(void)
+{
+}
+#endif
+
 int foe_del_entry_by_num(uint32_t entry_num)
 {
 	struct foe_entry *entry;
 
 	entry = &ppe_foe_base[entry_num];
 	memset(entry, 0, sizeof(struct foe_entry));
+	if (foe_is_bad_entry(entry_num))
+		entry->udib1.sta = 1;	/* padavan-tw：壞格保持 static */
 	ppe_set_cache_ebl();	/*clear HWNAT cache */
-	
+
 	return HWNAT_SUCCESS;
 }
 
@@ -530,8 +578,12 @@ void foe_tbl_clean(void)
 	u32 foe_tbl_size;
 
 	foe_tbl_size = FOE_4TB_SIZ * sizeof(struct foe_entry);
+	/* padavan-tw：跟 ppe_tbl_clear 一樣，清表期間先停止建新條目，免得硬體在補回 static 前用到壞格 */
+	reg_modify_bits(PPE_FOE_CFG, ONLY_FWD_CPU, 4, 2);
 	memset(ppe_foe_base, 0, foe_tbl_size);
+	foe_mark_bad_entries();	/* padavan-tw：清表會把壞格的 static 標記一起清掉 */
 	ppe_set_cache_ebl();	/*clear HWNAT cache */
+	reg_modify_bits(PPE_FOE_CFG, FWD_CPU_BUILD_ENTRY, 4, 2);
 }
 EXPORT_SYMBOL(foe_tbl_clean);
 

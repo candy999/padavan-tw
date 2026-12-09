@@ -115,7 +115,8 @@ void time_zone_x_mapping()
 	char tmpstr[32];
 	char *ptr;
 
-	strcpy(tmpstr, nvram_safe_get("time_zone"));
+	/* padavan-tw：原本 strcpy 沒有上限（值超過 31 字元會蓋掉堆疊） */
+	snprintf(tmpstr, sizeof(tmpstr), "%s", nvram_safe_get("time_zone"));
 
 	/* replace . with : */
 	if ((ptr=strchr(tmpstr, '.'))!=NULL) *ptr = ':';
@@ -158,7 +159,14 @@ void time_zone_x_mapping()
 	else
 		nvram_set("time_zone_x", tmpstr);
 
-	doSystem("echo %s > /etc/TZ", nvram_safe_get("time_zone_x"));
+	/* padavan-tw：原本 doSystem("echo %s > /etc/TZ")，nvram 值會經過 shell。直接寫檔，內容一樣（值＋換行） */
+	{
+		FILE *fp = fopen("/etc/TZ", "w");
+		if (fp) {
+			fprintf(fp, "%s\n", nvram_safe_get("time_zone_x"));
+			fclose(fp);
+		}
+	}
 }
 
 void change_passwd_unix(char *user, char *pass)
@@ -639,7 +647,9 @@ logmessage(char *logheader, char *fmt, ...)
 	va_start(args, fmt);
 	vsnprintf(buf, sizeof(buf), fmt, args);
 	openlog(logheader, 0, 0);
-	syslog(0, buf);
+	/* padavan-tw：buf 已經展開過，原本又被 syslog 當格式字串。訊息裡帶外部內容（DHCP option 60、tw-roamd 收到的裝置名稱、
+	 * VPN 的使用者名稱）時，區網一個封包的 %s%n 就能讓 rc watchdog 或 tw-roamd 當掉 */
+	syslog(0, "%s", buf);
 	closelog();
 	va_end(args);
 }

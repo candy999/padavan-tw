@@ -3,7 +3,7 @@
 #
 #   kuroshio.sh start | stop | restart | status
 #   kuroshio.sh reload           後台改了設定：SIGHUP 在同一個行程裡重新載入（rc 的 restart_kuroshio 先試這個）
-#   kuroshio.sh acme [force]     申請／續期憑證（acme.sh＋Cloudflare DNS 驗證）
+#   kuroshio.sh acme [force|cron]  申請／續期憑證（acme.sh＋DNS 驗證：Cloudflare、DuckDNS、Dynu、deSEC）
 #   kuroshio.sh save             學習資料存檔（每天自動執行一次）
 #   kuroshio.sh guard            保護程式（由 start 在背景啟動）
 #   kuroshio.sh notify wan-changed   WAN 換了 IP：通知黑潮 DNS 立即更新 DDNS、重新偵測對外 IP（rc 在 WAN 上線時呼叫）
@@ -14,6 +14,7 @@
 #   kuroshio.sh api <路徑> [參數]      查看類管理 API（白名單）
 #   kuroshio.sh action <路徑> [參數]   會改變狀態的管理 API（白名單，httpd 只在 POST 時呼叫）
 #   kuroshio.sh status-json | defaults | about | dnr | log [行數] | backup-export [share]
+#   kuroshio.sh import-upload [share|restore]   後台上傳的備份交給黑潮合併（httpd 的 kuroshio_import.cgi 呼叫；3.5.3 起分兩個入口）
 #
 # 架構（跟 OpenWrt 版的 dnsmasq-upstream 模式相同）：
 # - dnsmasq 照常佔 53 埠與 DHCP，查詢轉給黑潮 DNS（127.0.0.1:5335）；dnsmasq 設定由 rc 產生
@@ -35,7 +36,10 @@ USE=$RUN/use		# kuroshio＝dnsmasq 轉給黑潮 DNS；fallback＝業者 DNS（rc
 DNSMASQ_EXTRA=$RUN/dnsmasq.conf
 BACKUP=$ETC/backup.kuroshio
 RWFS=/media/mtd_rwfs		# CR6608：rc 開機時掛載（nvram mtd_rwfs_mount=1）
-JFFS2=/media/kuroshio		# D3：Kuroshio 分割區
+JFFS2=/mnt/kuroshio		# D3：Kuroshio 分割區
+# 2026-12-08 起掛在 /mnt（原本 /media/kuroshio）：/media 是 USB 碟的根目錄，FTP 匿名登入（預設可寫）、
+# Samba「分享整個 /media」模式、minidlna 都會把它一起分享出去，區網（FTP 開放外網時連 WAN）就讀寫得到
+# 學習資料與 ACME 帳號金鑰。資料在分割區裡，換掛載點不影響內容
 PORT=5335
 ACME=/usr/lib/acme/acme.sh
 CA=/usr/lib/acme/cacert.pem
@@ -153,6 +157,9 @@ prepare_rwfs() {
 	fi
 	mkdir -p "$RWFS"
 	mount -t ubifs "/dev/ubi${n}_0" "$RWFS" 2>/dev/null || return 1
+	# rc 開機時沒掛（第一次使用）→ FTP／Samba 已經照「沒有 RWFS」產生設定，重新產生才會把 kuroshio 擋掉
+	[ "$(nv enable_ftp)" = 1 ] && notify_rc restart_ftpd
+	[ "$(nv enable_samba)" = 1 ] && notify_rc restart_smbd
 	if [ "$(nv mtd_rwfs_mount)" != "1" ]; then
 		nvram set mtd_rwfs_mount=1
 		nvram commit
@@ -300,10 +307,14 @@ is_public_ip() {
 # 2. 改過的 → kuroshio uci-migrate（3.3.1 起；規則跟 OpenWrt 套件升級時一樣：依 main.lists_version
 #    更新沒動過的預設清單、加上新版本的清單，使用者改過的不動，做過的不再做）
 #    一定要明確給使用者設定檔的路徑：KUROSHIO_UCI_FILE 指的是 /tmp 裡合併過表單值的那一份
-# 舊版預設檔的 sha256：3.0.1～3.1.0（這幾版內容相同）、3.2.0、3.3.0
+# 舊版預設檔的 sha256：3.0.1～3.1.0（這幾版內容相同）、3.2.0、3.3.0～3.3.5、3.3.6～3.3.7、3.4.0～3.4.4、3.5.0～3.5.1
+# （3.5.2 的預設檔是 d9b2e92b…，就是目前這份：只多了「積極台灣節點」tw_first 的註解；下次預設檔變了再把它加進來）
 UCI_OLD_DEFAULTS="f0cbe30c3856635eb6a28621ee3d84b88fa9a9b5fe38d07ddaa1ef310b6df66e
 2d1a9a7ce393269243957adb124d31a2bf66e70e0098e29c830be6bce31d47b6
-2acf7cb391f48ebe79b4e5432055158e16e93f33f7296382ff0f4513b785beb0"
+2acf7cb391f48ebe79b4e5432055158e16e93f33f7296382ff0f4513b785beb0
+8466fda10ff2631f19bd37f26127549f2430852c0437e56ab0e13cd18a767bfa
+ec39353812264eea0c55ff7e2e327c3de3f513436b6ea4368bd79e671a7f9044
+2a3eed5884ad5a634c62b104692d855b1d9ed3e0a029a13aa571af345500b5f9"
 migrate_uci() {
 	local cur new h tmp="$RUN/uci.migrate" out
 	[ -f "$UCI_SRC" ] && [ -f "$SHARE/kuroshio.uci.default" ] || return 0
@@ -363,9 +374,17 @@ sync_uci() {
 	uci_set tls cert_mode acme
 	uci_set tls acme_email "$(nv kuroshio_acme_email)"
 	uci_set cf_account api_token "$(nv kuroshio_cf_token)"
+	# 3.6.0 起的 DNS 業者（PORTING.md 的 Padavan 一節）：每家的 token 分開存，換業者時不會蓋掉另一家的；
+	# 跟 Cloudflare Token 一樣只寫進記憶體裡的執行用副本，不寫進 /etc/storage 的設定檔
+	uci_set dns_account desec_token "$(nv kuroshio_desec_token)"
+	uci_set dns_account duckdns_token "$(nv kuroshio_duckdns_token)"
+	uci_set dns_account dynu_client_id "$(nv kuroshio_dynu_id)"
+	uci_set dns_account dynu_secret "$(nv kuroshio_dynu_secret)"
+	uci_set tls acme_provider "$(nv kuroshio_acme_provider)"
 
-	# DDNS：WAN 拿到公網 IP 時直接讀網卡（不用對外查詢）；私人位址／CGNAT 時問 Cloudflare
+	# DDNS：WAN 拿到公網 IP 時直接讀網卡（不用對外查詢）；私人位址／CGNAT 時上網查
 	uci_set ddns enabled "$(nv kuroshio_ddns)"
+	uci_set ddns provider "$(dns_provider)"
 	wif=$(wan_if)
 	wip=$(ip -4 addr show dev "$wif" 2>/dev/null | awk '/inet / { sub("/.*", "", $2); print $2; exit }')
 	if [ -n "$wif" ] && is_public_ip "$wip"; then
@@ -417,10 +436,18 @@ dnsmasq_extra() {
 			;;
 		esac
 	fi
+	# dnsmasq 同時轉送的查詢上限：預設 150，黑潮 DNS 一慢就頂滿、新的查詢被丟掉
+	# （2026-11-25 壓測：每次卡住都先出現「Maximum number of concurrent DNS queries reached (max: 150)」）。
+	# 改成 rc.h 原本定義的 512。使用者在自己的 dnsmasq.conf 設過就不加：同一個選項寫兩次 dnsmasq 會起不來
+	# （rc 產生的主設定檔因此沒有寫這一行）
+	grep -q '^[[:space:]]*dns-forward-max' /etc/storage/dnsmasq/dnsmasq.conf 2>/dev/null || echo "dns-forward-max=512" >> "$new"
 	# 路由器的 busybox 沒有 cmp：以前每次比對都當成「不同」，每次啟動都重新啟動一次 DHCP／dnsmasq
 	if [ "$(md5sum < "$new")" != "$([ -f "$DNSMASQ_EXTRA" ] && md5sum < "$DNSMASQ_EXTRA")" ]; then
 		mv "$new" "$DNSMASQ_EXTRA"
 		notify_rc restart_dhcpd
+		# 開機時這次 restart_dhcpd 偶爾停了 dnsmasq 卻沒起來（要等 watchdog 約 16 秒，區網沒有 DNS／DHCP）：
+		# 5 秒後確認，沒有就直接再啟動一次（rc 那邊也會記下失敗原因）
+		( sleep 5; pidof dnsmasq >/dev/null || { log "dnsmasq 重新啟動後沒有在執行，再啟動一次"; /sbin/restart_dhcpd >/dev/null 2>&1; } ) </dev/null >/dev/null 2>&1 &
 	else
 		rm -f "$new"
 	fi
@@ -428,8 +455,44 @@ dnsmasq_extra() {
 
 # ---------- 啟停 ----------
 
+# 黑潮 DNS 的記憶體上限（nvram kuroshio_mem_limit，單位 MB；空白或 0＝自動：實體記憶體的 80%，最少 64 MB；-1＝不限）
+# 黑潮的設計是儘量用 RAM 保護 Flash，3.5.1 起會在接近保留量時自己停止長大；上限設寬一點，只防它拖垮整台（黑潮 7 號單 P3）
+# 2026-11-25 壓測：每秒數百筆不重複網域時，黑潮 DNS 一路長到 350 MB（D3 全機 448 MB），整台記憶體耗盡、
+# 一直在等 I/O：DNS、ssh、看門狗都卡住 3～8 分鐘，備援也切不過去。放進記憶體 cgroup 之後，
+# 超過上限時核心只在黑潮 DNS 身上回收、必要時只停掉它（守護程序 2 秒後重啟、這段期間改用業者 DNS），其他程式不受影響。
+mem_limit_mb() {
+	local v total
+	v=$(nv kuroshio_mem_limit)
+	case "$v" in
+	-1) echo 0; return ;;
+	''|0|*[!0-9]*) ;;
+	*) echo "$v"; return ;;
+	esac
+	total=$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)
+	[ -n "$total" ] || { echo 0; return; }
+	v=$((total * 80 / 100))
+	[ $v -lt 64 ] && v=64
+	echo $v
+}
+
+memcg_join() {
+	local cg=/sys/fs/cgroup/memory/kuroshio mb me rest
+	[ -f /sys/fs/cgroup/memory/memory.limit_in_bytes ] || return 0
+	mb=$(mem_limit_mb)
+	[ "$mb" -gt 0 ] 2>/dev/null || return 0
+	mkdir -p "$cg" 2>/dev/null || return 0
+	echo $((mb * 1024 * 1024)) > "$cg/memory.limit_in_bytes" 2>/dev/null || return 0
+	# run_loop 是「run_loop &」的子 shell：$$ 是父程序，不是自己。read 是內建指令、不另開程序，
+	# 所以 /proc/self 就是這個子 shell；之後啟動的黑潮 DNS 與 logger 都會繼承這個 cgroup
+	read -r me rest < /proc/self/stat 2>/dev/null
+	[ -n "$me" ] || return 0
+	echo "$me" > "$cg/cgroup.procs" 2>/dev/null || return 0
+	log "記憶體上限 ${mb} MB（超過時只重啟黑潮 DNS，不會拖慢整台；nvram kuroshio_mem_limit 可以調整）"
+}
+
 run_loop() {
 	ulimit -n 65535 2>/dev/null
+	memcg_join
 	while [ -f "$RUN/enabled" ]; do
 		# 開機後的背景工作（CDN 節點池、網段掃描、上游評測）很吃 CPU，降低優先權讓 Wi-Fi、後台、dnsmasq 先跑
 		nice -n 10 $BIN run --uci 2>&1 | logger -t "$TAG"
@@ -449,6 +512,11 @@ probe() {
 
 # 健康檢查：kuroshio health（3.1.0 起的穩定介面；問黑潮自己回答的 _dns.resolver.arpa，不經過上游，
 # WAN 斷線不會誤判）。結束碼 0＝有回答
+# 這版的 kuroshio import 有沒有 --restore（3.5.3 起）：有就印出 --restore
+import_restore_flag() {
+	$BIN import --help 2>/dev/null | grep -q -- '--restore' && echo --restore
+}
+
 alive() {
 	main_pid >/dev/null || return 1
 	probe health --timeout 800 >/dev/null 2>&1
@@ -475,7 +543,9 @@ start() {
 	if [ -f "$BACKUP" ] && [ ! -f "$RUN/imported" ] && \
 	   { [ "$mode" = ram ] || [ -z "$(ls -A "$sdir" 2>/dev/null)" ]; }; then
 		# 3.3.2 起有項目寫入失敗時結束碼是 1：這次開機下一次啟動再試
-		if $BIN import "$BACKUP" --uci >/dev/null 2>&1; then
+		# 3.5.3 起 kuroshio import 預設只收分享檔，還原自己的完整備份（每日備份就是）要加 --restore；
+		# 3.5.2 以前不認得 --restore（會當成錯誤），看說明有沒有這個選項再加
+		if $BIN import $(import_restore_flag) "$BACKUP" --uci >/dev/null 2>&1; then
 			log "已匯入學習資料備份"
 			: > "$RUN/imported"
 		else
@@ -494,7 +564,8 @@ start() {
 	echo "$KUROSHIO_LOG" > "$RUN/log_level"	# 環境變數：改了要重新啟動（reload 看這個）
 	run_loop &
 	echo $! > "$RUN/loop.pid"
-	"$0" guard &
+	# 看門狗比其他程式優先（黑潮本身是 nice 10）：整台吃緊時它還跑得動，才切得到業者 DNS（7 號單 P2）
+	nice -n -10 "$0" guard &
 	echo $! > "$RUN/guard.pid"
 	log "啟動（學習資料：$sdir）"
 }
@@ -598,22 +669,36 @@ reload() {
 # ---------- 保護 ----------
 
 guard() {
-	local state="" fails=0 tick=0 day today hm
+	local state="" fails=0 tick=0 day today hm t0 now gpid="" rl
 	trap 'exit 0' TERM INT
 	sleep 2
 	dnsmasq_extra
+	# 每秒一圈，盡量不開子程序（整台吃緊時開程序本身就慢，2026-11-25 壓測看門狗自己卡住）：
+	# 時間一次 date 取齊；黑潮的 PID 記下來，只在程序不見了或每 10 圈才重找；reloading 用內建 read
 	while [ -f "$RUN/enabled" ]; do
-		if ! main_pid >/dev/null; then
+		set -- $(date '+%s %H%M %Y%m%d')
+		now=$1 hm=$2 today=$3
+		if [ -z "$gpid" ] || [ ! -d "/proc/$gpid" ] || [ $((tick % 10)) -eq 0 ]; then
+			gpid=$(main_pid)
+		fi
+		rl=0
+		[ -f "$RUN/reloading" ] && read -r rl < "$RUN/reloading" 2>/dev/null
+		case "$rl" in ''|*[!0-9]*) rl=0 ;; esac
+		if [ -z "$gpid" ]; then
 			fails=3
-		elif [ $(( $(date +%s) - $(cat "$RUN/reloading" 2>/dev/null || echo 0) )) -lt 120 ]; then
+		elif [ $((now - rl)) -lt 120 ]; then
 			:	# 正在重新載入設定（幾秒內換新的一輪監聽）：不算沒回應，不必改用業者 DNS（最多 2 分鐘）
 		elif [ $((tick % 10)) -eq 0 ] || [ "$state" != kuroshio ] || [ $fails -gt 0 ]; then
 			# 平常每 10 秒問一次；沒回答過一次就每秒問，約 5 秒內決定要不要改用業者 DNS
-			if alive; then
+			t0=$now
+			if probe health --timeout 800 >/dev/null 2>&1; then	# 同 alive()，PID 上面確認過了
 				fails=0
 			else
 				fails=$((fails + 1))
 			fi
+			# 檢查本身就花了 5 秒以上（正常不到 1 秒）：整台已經很吃緊，不再等第 2、3 次，直接改用業者 DNS
+			# （2026-11-25 壓測：記憶體耗盡時這個迴圈自己也跑不動，DNS 斷了 3～7 分鐘才切過去）
+			[ $(( $(date +%s) - t0 )) -ge 5 ] && fails=3
 		fi
 		if [ $fails -ge 3 ] && [ "$state" != fallback ]; then
 			use_servers fallback
@@ -625,15 +710,13 @@ guard() {
 			state=kuroshio
 		fi
 
-		# 每天一次：04:23 檢查憑證續期、04:41 學習資料存檔
-		hm=$(date +%H%M)
-		today=$(date +%Y%m%d)
+		# 每天一次：04:23 檢查憑證續期、04:41 學習資料存檔（hm、today 在這圈開頭取過）
 		if [ "$hm" = "0423" ] && [ "$day" != "a$today" ]; then
 			day="a$today"
-			"$0" acme cron >/dev/null 2>&1 &
+			nice -n 10 "$0" acme cron >/dev/null 2>&1 &	# 看門狗是 -10，這兩件回到一般優先權
 		elif [ "$hm" = "0441" ] && [ "$day" != "s$today" ]; then
 			day="s$today"
-			"$0" save >/dev/null 2>&1 &
+			nice -n 10 "$0" save >/dev/null 2>&1 &
 		fi
 
 		tick=$((tick + 1))
@@ -659,33 +742,190 @@ save() {
 
 # ---------- 憑證 ----------
 
-acme() {
-	local domain token email rc force=""
-	domain=$(kuro_domain)
-	token=$(nv kuroshio_cf_token)
-	email=$(nv kuroshio_acme_email)
+# DNS 業者（黑潮 3.6.0 起；PORTING.md 的 Padavan 一節、OpenWrt 的 files/acme.sh）：
+# DDNS 用 kuroshio_dns_provider（空白 = cloudflare），憑證用 kuroshio_acme_provider（空白 = 跟 DDNS 同一家）
+dns_provider() {
+	local p
+	p=$(nv kuroshio_dns_provider)
+	echo "${p:-cloudflare}"	# 不認識的照原樣交給黑潮：核心記「不認識的 DNS 業者」並停用 DDNS
+}
+acme_provider() {
+	local p
+	p=$(nv kuroshio_acme_provider)
+	[ -n "$p" ] && echo "$p" || dns_provider
+}
+
+# 業者對照表：acme.sh 的 dnsapi 腳本、token 放的環境變數、驗證記錄要等幾秒（Cloudflare 馬上生效，照舊讓 acme.sh 自己檢查；
+# deSEC、DuckDNS、Dynu 跟黑潮核心的預設一樣等 60 秒）。Dynu 除了 Secret 還要 Client ID
+dns_setup() {
+	DNS_ID=; DNS_ID_LABEL=
+	case "$1" in
+	cloudflare) DNS_HOOK=dns_cf; DNS_LABEL='Cloudflare API Token'; DNS_NAME=Cloudflare; DNS_TOKEN=$(nv kuroshio_cf_token); DNS_SLEEP= ;;
+	desec) DNS_HOOK=dns_desec; DNS_LABEL='deSEC Token'; DNS_NAME=deSEC; DNS_TOKEN=$(nv kuroshio_desec_token); DNS_SLEEP=60 ;;
+	duckdns) DNS_HOOK=dns_duckdns; DNS_LABEL='DuckDNS Token'; DNS_NAME=DuckDNS; DNS_TOKEN=$(nv kuroshio_duckdns_token); DNS_SLEEP=60 ;;
+	dynu) DNS_HOOK=dns_dynu; DNS_LABEL='Dynu Secret'; DNS_NAME=Dynu; DNS_TOKEN=$(nv kuroshio_dynu_secret)
+		DNS_ID=$(nv kuroshio_dynu_id); DNS_ID_LABEL='Dynu Client ID'; DNS_SLEEP=60 ;;
+	*) return 1 ;;
+	esac
+}
+
+# 執行 acme.sh：token 放在這家業者的環境變數，不寫進指令列（ps 看得到指令列）
+acme_run() {
+	case "$DNS_HOOK" in
+	dns_cf) CF_Token="$DNS_TOKEN" CURL_CA_BUNDLE="$CA" "$ACME" "$@" ;;
+	dns_desec)
+		# <名稱>.dedyn.io 另外帶 DEDYN_NAME（較舊版的 dns_desec.sh 需要；新版自己找所屬的網域，多給無害）
+		if [ -n "$DNS_DEDYN_NAME" ]; then
+			DEDYN_NAME="$DNS_DEDYN_NAME" DEDYN_TOKEN="$DNS_TOKEN" CURL_CA_BUNDLE="$CA" "$ACME" "$@"
+		else
+			DEDYN_TOKEN="$DNS_TOKEN" CURL_CA_BUNDLE="$CA" "$ACME" "$@"
+		fi ;;
+	dns_duckdns) DuckDNS_Token="$DNS_TOKEN" CURL_CA_BUNDLE="$CA" "$ACME" "$@" ;;
+	dns_dynu) Dynu_ClientId="$DNS_ID" Dynu_Secret="$DNS_TOKEN" CURL_CA_BUNDLE="$CA" "$ACME" "$@" ;;
+	*) return 1 ;;
+	esac
+}
+
+# 申請前的檢查：失敗時印出原因、回 1
+acme_precheck() { # <業者> <網域>
+	local p="$1" domain="$2"
 	[ -x "$ACME" ] || { echo "找不到 acme.sh"; return 1; }
 	[ -n "$domain" ] || { echo "沒有設定網域"; return 1; }
-	[ -n "$token" ] || { echo "沒有設定 Cloudflare API Token"; return 1; }
-	[ "$1" = force ] && force=--force
-	mkdir -p "$ETC/acme"
-	chmod 700 "$ETC/acme"
-	if [ "$1" = cron ]; then
-		[ -f "$ETC/cert.pem" ] || return 0	# 還沒申請過就不在排程裡自動申請
-		CF_Token="$token" CURL_CA_BUNDLE="$CA" "$ACME" --home "$ETC/acme" --config-home "$ETC/acme" \
-			--ca-bundle "$CA" --cron
-		return $?
+	dns_setup "$p" || { echo "不認識的 DNS 業者「$p」（要是 cloudflare、duckdns、dynu、desec）"; return 1; }
+	[ -x "${ACME%/*}/dnsapi/$DNS_HOOK.sh" ] || { echo "這版韌體沒有 $DNS_NAME 的驗證腳本（$DNS_HOOK.sh）"; return 1; }
+	[ -z "$DNS_ID_LABEL" ] || [ -n "$DNS_ID" ] || { echo "沒有設定 $DNS_ID_LABEL"; return 1; }
+	[ -n "$DNS_TOKEN" ] || { echo "沒有設定 $DNS_LABEL"; return 1; }
+	DNS_DEDYN_NAME=
+	case "$p:$domain" in
+	desec:*.dedyn.io) DNS_DEDYN_NAME=$(echo "$domain" | awk -F. '{ print $(NF-2) "." $(NF-1) "." $NF }') ;;
+	esac
+	if [ "$p" = duckdns ]; then
+		case "$domain" in
+		*.duckdns.org) ;;
+		*) echo "DuckDNS 只能申請 duckdns.org 底下的名稱（$domain）"; return 1 ;;
+		esac
 	fi
-	echo "申請 $domain 的憑證（Let's Encrypt，Cloudflare DNS 驗證）"
-	CF_Token="$token" CURL_CA_BUNDLE="$CA" "$ACME" --home "$ETC/acme" --config-home "$ETC/acme" \
-		--ca-bundle "$CA" --issue --dns dns_cf -d "$domain" --server letsencrypt --keylength ec-256 \
-		${email:+--accountemail "$email"} $force
-	rc=$?
-	[ "$rc" = 0 ] || [ "$rc" = 2 ] || { echo "申請失敗（代碼 $rc）"; return "$rc"; }
-	"$ACME" --home "$ETC/acme" --config-home "$ETC/acme" --install-cert -d "$domain" --ecc \
+	return 0
+}
+
+acme_install() { # <網域>
+	"$ACME" --home "$ETC/acme" --config-home "$ETC/acme" --install-cert -d "$1" --ecc \
 		--fullchain-file "$ETC/cert.pem" --key-file "$ETC/key.pem" \
 		--reloadcmd "/usr/bin/kuroshio.sh certsync" || return 1
 	echo "完成：$ETC/cert.pem"
+}
+
+# 申請（force = 還沒到 acme.sh 自己記的續期時間也重新申請）
+acme_issue() { # [force]
+	local domain email rc force="" p
+	domain=$(kuro_domain)
+	email=$(nv kuroshio_acme_email)
+	p=$(acme_provider)
+	acme_precheck "$p" "$domain" || return 1
+	[ "$1" = force ] && force=--force
+	mkdir -p "$ETC/acme"
+	chmod 700 "$ETC/acme"
+	echo "申請 $domain 的憑證（Let's Encrypt，$DNS_NAME DNS 驗證${DNS_SLEEP:+，驗證記錄等 $DNS_SLEEP 秒}）"
+	acme_run --home "$ETC/acme" --config-home "$ETC/acme" \
+		--ca-bundle "$CA" --issue --dns "$DNS_HOOK" ${DNS_SLEEP:+--dnssleep "$DNS_SLEEP"} -d "$domain" --server letsencrypt --keylength ec-256 \
+		${email:+--accountemail "$email"} $force
+	rc=$?
+	# 0 = 申請成功；2 = 還沒到續期時間（照樣安裝，確保檔案存在）
+	[ "$rc" = 0 ] || [ "$rc" = 2 ] || { echo "申請失敗（代碼 $rc，$DNS_NAME DNS 驗證；請確認 $DNS_LABEL 與網域）"; return "$rc"; }
+	acme_install "$domain"
+}
+
+# 續期：acme.sh 記錄的驗證方式跟現在的業者一樣時 --renew --force；換過業者（或沒有紀錄）時照現在的設定重新申請
+acme_renew() {
+	local domain p conf hook
+	domain=$(kuro_domain)
+	p=$(acme_provider)
+	acme_precheck "$p" "$domain" || return 1
+	conf="$ETC/acme/${domain}_ecc/$domain.conf"
+	hook=$(sed -n "s/^Le_Webroot='\(.*\)'$/\1/p" "$conf" 2>/dev/null)
+	if [ "$hook" != "$DNS_HOOK" ]; then
+		echo "acme.sh 記錄的驗證方式（${hook:-沒有紀錄}）跟現在的業者（$DNS_HOOK）不同：照現在的設定重新申請"
+		acme_issue force
+		return
+	fi
+	echo "續期 $domain 的憑證（$DNS_NAME DNS 驗證）"
+	acme_run --home "$ETC/acme" --config-home "$ETC/acme" --ca-bundle "$CA" --renew -d "$domain" --force --ecc \
+		|| { echo "續期失敗（$DNS_NAME DNS 驗證；請確認 $DNS_LABEL）"; return 1; }
+	acme_install "$domain"
+}
+
+# kuroshio cert-info 的 JSON 取一個數字或字串欄位（busybox 沒有 jsonfilter）
+jget_num() { printf '%s' "$1" | grep -o "\"$2\"[ ]*:[ ]*-\{0,1\}[0-9][0-9]*" | head -n 1 | sed 's/.*:[ ]*//'; }
+jget_str() { printf '%s' "$1" | grep -o "\"$2\"[ ]*:[ ]*\"[^\"]*\"" | head -n 1 | sed 's/^[^:]*:[ ]*"//; s/"$//'; }
+
+# 剩幾天就續期（同黑潮核心 acme::renew_threshold）：效期的 1/3（無條件捨去，至少 1 天）；讀不到效期時 30 天。
+# 不用 acme.sh 自己的 --cron（預設發出後 60 天才續，碰到 2027 年起 64 天的憑證只剩 4 天）
+renew_threshold() { # <效期天數>
+	local l="$1"
+	case "$l" in ''|*[!0-9]*) echo 30; return ;; esac
+	[ "$l" -gt 0 ] || { echo 30; return; }
+	l=$((l / 3))
+	[ "$l" -ge 1 ] || l=1
+	echo "$l"
+}
+
+# 憑證的 SAN（"DNS:a, DNS:b"）有沒有涵蓋這個網域（含萬用字元）
+cert_covers() { # <san> <網域>
+	local s d w
+	s=$(echo "$1" | tr '[:upper:]' '[:lower:]')
+	d=$(echo "$2" | tr '[:upper:]' '[:lower:]')
+	w="*.${d#*.}"
+	case ", $s, " in
+	*", dns:$d, "*|*", dns:$w, "*) return 0 ;;
+	esac
+	return 1
+}
+
+# 要不要續期：回 0 = 要續期（印出原因）；1 = 還不用；2 = 讀不到憑證（印出原因）
+renew_reason() {
+	local info left life days san domain
+	info=$($BIN cert-info "$ETC/cert.pem" 2>/dev/null)
+	left=$(jget_num "$info" daysLeft)
+	[ -n "$left" ] || { echo "讀不到憑證（$(jget_str "$info" certError | cut -c1-200)）"; return 2; }
+	life=$(jget_num "$info" lifetimeDays)
+	days=$(renew_threshold "$life")
+	if [ "$left" -lt "$days" ]; then
+		echo "剩 $left 天到期（效期 ${life:-?} 天，剩不到 $days 天就續期）"
+		return 0
+	fi
+	domain=$(kuro_domain)
+	san=$(jget_str "$info" san)
+	if [ -n "$domain" ] && ! cert_covers "$san" "$domain"; then
+		echo "憑證沒有涵蓋 $domain"
+		return 0
+	fi
+	echo "還不用續期：剩 $left 天（效期 ${life:-?} 天，剩不到 $days 天才續期）"
+	return 1
+}
+
+# 每天一次（看門狗 04:23）：到了才呼叫 acme.sh；還沒申請過的不在排程裡自動申請
+acme_cron() {
+	local why rc out
+	[ -f "$ETC/cert.pem" ] || return 0
+	why=$(renew_reason)
+	rc=$?
+	case "$rc" in
+	0)
+		case "$why" in "憑證沒有涵蓋"*) out=$(acme_issue force 2>&1) ;; *) out=$(acme_renew 2>&1) ;; esac
+		rc=$?
+		if [ "$rc" = 0 ]; then log "憑證續期檢查：$why → 已更新"
+		else log "憑證續期檢查：$why → 失敗：$(printf '%s\n' "$out" | grep -v '^\[' | tail -n 1)"; fi ;;
+	2) log "憑證續期檢查：$why" ;;
+	esac
+	return 0
+}
+
+acme() {
+	case "$1" in
+	cron) acme_cron ;;
+	force) acme_issue force ;;
+	*) acme_issue ;;
+	esac
 }
 
 # 續期或申請完成：黑潮 DNS 10 秒內自動換上；同一份憑證給後台 HTTPS 用
@@ -797,9 +1037,15 @@ api_fetch() {
 	else echo '{"ok":false,"error":"黑潮 DNS 沒有回應"}'; fi
 }
 
-# 白名單跟 OpenWrt 版（openwrt/kuroshio/files/rpcd.sh）相同
+# 白名單以 OpenWrt 版（openwrt/kuroshio/files/rpcd.sh）為準：黑潮 3.5.0 的 docs/integration.md「給整合者的建議」
+# 列的路徑都開（/api/chain、/api/cdn/domain、/api/cdn/cross、/api/cdn/explain、/api/querylog、/api/cdn/status、
+# /api/protocols、/api/backup/last-import；動作 /api/chain/recheck、/api/querylog/enable）。刻意不開：/api/memory/simulate（只給測試）。
+# 3.5.3 加動作 /api/chain/accept-key（接受上游黑潮換過的金鑰）、/api/site/regenerate-detail（重新產生詳細頁的隨機網址）。
+# 舊版黑潮沒有的路徑會回「找不到」，不影響。韌體少了 /api/memory/trim
 api_view() {
 	case "$1" in
+	/api/chain|/api/cdn/domain|/api/cdn/cross|/api/cdn/explain|/api/cdn/status|/api/protocols) ;;
+	/api/querylog) ;;	# 含裝置位址與網域：httpd 只給區網／VPN 登入的人（kuroshio_view_needs_safe）
 	/api/status|/api/access|/api/sysinfo|/api/upstreams|/api/benchmark|/api/cdn/pools|/api/cdn/v6nodes|/api/cdn/summary|/api/cdn/domains|/api/jobs|/api/trace|/api/filter/check|/api/routing|/api/ddns|/api/paths|/api/interfaces) ;;
 	/api/dashboard|/api/backup/last-import) ;;
 	/api/community/status|/api/community/peers|/api/community/events|/api/community/invite) ;;
@@ -825,7 +1071,9 @@ api_view() {
 api_action() {
 	case "$1" in
 	/api/cache/flush|/api/filter/update|/api/jobs/run|/api/cdn/verify|/api/cdn/policy|/api/cdn/ecs|/api/ddns/update) ;;
-	/api/filter/reset-rules|/api/persist/flush) ;;
+	/api/filter/reset-rules|/api/persist/flush|/api/memory/trim) ;;	# memory/trim：跟 OpenWrt 版 rpcd.sh 一樣開放（3.4.x 起）
+	/api/chain/recheck|/api/querylog/enable) ;;	# 黑潮 3.5.0（querylog/enable 最長 60 分鐘、只在記憶體）
+	/api/chain/accept-key|/api/site/regenerate-detail) ;;	# 黑潮 3.5.3（同 rpcd.sh）
 	/api/community/check|/api/community/add|/api/community/accept|/api/community/reject|/api/community/block|/api/community/unblock|/api/community/delete|/api/community/sync) ;;
 	/api/community/invite/refresh|/api/community/invite/use) ;;
 	/api/community/rotate|/api/community/accept-key|/api/community/channel) ;;
@@ -839,11 +1087,14 @@ api_action() {
 
 # 後台上傳的學習資料備份（httpd 的 kuroshio_import.cgi 收下、檢查過是 zstd 檔）：交給黑潮 DNS 的
 # /api/backup/import。黑潮會先檢查內容、存成待匯入，接著重新載入時合併（結果在 /api/backup/last-import）
+# $1：使用者按的入口（3.5.3，同 rpcd.sh 的 backup_import mode）。restore＝還原完整備份（只收完整備份），
+# 其他一律 share＝匯入分享資料（只收分享檔）。3.5.2 以前的黑潮不看 mode，照檔案的種類合併
 import_upload() {
-	local f="$RUN/import.kuroshio"
+	local f="$RUN/import.kuroshio" mode=share
+	[ "$1" = restore ] && mode=restore
 	[ -s "$f" ] || { echo '{"ok":false,"error":"沒有收到檔案"}'; return 0; }
 	running || { rm -f "$f"; echo '{"ok":false,"error":"黑潮 DNS 沒有執行，請先啟用"}'; return 0; }
-	api_fetch /api/backup/import '' '' "$f"
+	api_fetch /api/backup/import "mode=$mode" '' "$f"
 	rm -f "$f"
 }
 
@@ -930,6 +1181,6 @@ about) json_or "$($BIN about --uci --qr 2>/dev/null)" "讀不到版本資訊" ;;
 dnr) json_or "$($BIN dnr --uci --lan "$(lan_ip)" 2>/dev/null)" "黑潮 DNS 沒有回應" ;;
 log) log_json "$2" ;;
 backup-export) backup_export "$2" ;;
-import-upload) import_upload ;;
+import-upload) import_upload "$2" ;;
 *) echo "用法：$0 start | stop | restart | reload | status | acme [force] | save | storage-save | notify wan-changed | notify trim [秒] | flush" ;;
 esac

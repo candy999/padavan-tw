@@ -1,0 +1,47 @@
+{
+ "mode": 2,
+ "state": "control",
+ "note": "",
+ "method": "B",
+ "base_ms": 3.7,
+ "rtt_ms": 9.8,
+ "delta_ms": 6.1,
+ "dn_kbps": 438000,
+ "up_kbps": 11800,
+ "cap_dn_kbps": 440000,
+ "cap_up_kbps": 0,
+ "peak_dn_kbps": 512000,
+ "peak_up_kbps": 527000,
+ "lock_s": 0,
+ "threaded": "Y",
+ "wifi": "ok",
+ "events": [
+  {
+   "t": -3600,
+   "dir": "dn",
+   "act": "cap",
+   "why": "延遲比平常高 31.2 ms",
+   "cap_kbps": 460000,
+   "rtt_ms": 35.0,
+   "base_ms": 3.8
+  },
+  {
+   "t": -3540,
+   "dir": "dn",
+   "act": "release",
+   "why": "延遲恢復，上限放回到峰值",
+   "cap_kbps": 0,
+   "rtt_ms": 4.0,
+   "base_ms": 3.8
+  },
+  {
+   "t": -40,
+   "dir": "dn",
+   "act": "cap",
+   "why": "延遲比平常高 27.5 ms",
+   "cap_kbps": 460000,
+   "rtt_ms": 31.3,
+   "base_ms": 3.7
+  }
+ ]
+}

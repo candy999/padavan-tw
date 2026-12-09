@@ -34,6 +34,9 @@
 
 #include "rc.h"
 
+/* padavan-tw：dnsmasq 啟動中的標記（start_dns_dhcpd 放、restart_dns 等它消失才送 SIGHUP） */
+#define DNSMASQ_STARTING	"/tmp/dnsmasq.starting"
+
 #define DHCPD_STATIC_MAX	64
 #define DHCPD_MULTIMAC_MAX	8
 #define DHCPD_RANGE_DEF_TAG	"lan"
@@ -232,6 +235,15 @@ is_kuroshio_on(void)
 	return (nvram_get_int("kuroshio_enable") == 1 && !get_ap_mode()) ? 1 : 0;
 }
 
+/* padavan-tw：積極劫持（黑潮 DNS 設定頁的「DNS 接管方式」，nvram kuroshio_takeover=hijack；照黑潮 OpenWrt 的 hijack 模式）。
+ * 區網裝置送往任何 DNS 的 53 埠都轉回路由器（IPv4 → 區網 IP，IPv6 → 區網 ULA，見 tw_nat66.c），DHCP／RA 也只發路由器當 DNS。
+ * 跟 OpenWrt 不同：轉到的是路由器的 dnsmasq（53 埠）再轉給黑潮，黑潮沒有回應時保護程式照樣改用業者 DNS，不會斷網 */
+int
+is_kuroshio_hijack(void)
+{
+	return (is_kuroshio_on() && nvram_match("kuroshio_takeover", "hijack")) ? 1 : 0;
+}
+
 static void
 write_kuroshio_servers(FILE *fp)
 {
@@ -373,7 +385,6 @@ start_dns_dhcpd(int is_ap_mode)
 		return errno;
 
 	fprintf(fp, "user=%s\n"
-		    "resolv-file=%s\n"
 		    "no-poll\n"
 		    "bogus-priv\n"
 		    "no-negcache\n"
@@ -381,8 +392,12 @@ start_dns_dhcpd(int is_ap_mode)
 		    "bind-dynamic\n"
 		    "interface=%s\n",
 		    SYS_USER_NOBODY,
-		    DNS_RESOLV_CONF,
 		    IFNAME_BR);
+#if defined (APP_KUROSHIO)
+	/* padavan-tw：黑潮開著時下面會寫 no-resolv，resolv-file 不會被用到，寫了 dnsmasq 每次啟動都警告一次 */
+	if (is_ap_mode || !is_kuroshio_on())
+#endif
+	fprintf(fp, "resolv-file=%s\n", DNS_RESOLV_CONF);
 
 	if (!is_ap_mode) {
 		/* listen DNS queries from clients of VPN server */
@@ -473,6 +488,11 @@ start_dns_dhcpd(int is_ap_mode)
 				strcat(dns_all, ",");
 			strcat(dns_all, dns3);
 		}
+#if defined (APP_KUROSHIO)
+		/* 積極劫持：只發路由器（DHCP 頁自訂的 DNS 這時不發，否則裝置一開始就去問別人） */
+		if (is_kuroshio_hijack())
+			dns_all[0] = 0;
+#endif
 		if (strlen(dns_all) == 0 && !is_ap_mode)
 			strcat(dns_all, ipaddr);
 		if (strlen(dns_all) > 0)
@@ -555,6 +575,13 @@ start_dns_dhcpd(int is_ap_mode)
 			/* DNS server */
 			memset(dnsv6, 0, sizeof(dnsv6));
 			dns6 = nvram_safe_get("dhcp_dnsv6_x");
+#if defined (APP_KUROSHIO)
+			/* 積極劫持：RA（RDNSS）與 DHCPv6 都發路由器的 ULA（不用 2001: 公網位址：業者換前綴就失效） */
+			if (is_kuroshio_hijack6() && kuroshio_ula6(dnsv6, sizeof(dnsv6))) {
+				tw_kuro_ula_check();
+				fprintf(fp, "dhcp-option=tag:%s,option6:%d,[%s]\n", DHCPD_RANGE_DEF_TAG, 23, dnsv6);
+			} else
+#endif
 			if (is_valid_ipv6(dns6)) {
 				strcpy(dnsv6, dns6);
 				fprintf(fp, "dhcp-option=tag:%s,option6:%d,%s\n", DHCPD_RANGE_DEF_TAG, 23, dnsv6);
@@ -598,8 +625,37 @@ start_dns_dhcpd(int is_ap_mode)
 	if (is_dns_used)
 		fill_dnsmasq_servers();
 
-	if (is_dns_used || is_dhcp_used)
-		return eval("/usr/sbin/dnsmasq");
+	if (is_dns_used || is_dhcp_used) {
+		/* padavan-tw：開機時黑潮 DNS 接管後的 restart_dhcpd 偶爾起不來（2026-11-22、23 兩次開機都是，
+		 * 要等 watchdog 約 16 秒後補啟動，這段時間區網沒有 DNS／DHCP）。dnsmasq 在綁定埠或讀設定失敗時
+		 * 會在背景化之前以非 0 結束：記下結束碼與設定檢查結果，1 秒後再試一次 */
+		/* 2026-12-01 找到原因：開機時黑潮 DNS 的 restart_dhcpd 剛把 dnsmasq 叫起來，接著「接管 DNS」的 restart_dns
+		 * 就送 SIGHUP；dnsmasq 還沒裝好訊號處理就被 SIGHUP 結束，_eval 回傳原始狀態 1（訊號 1，不是結束碼），
+		 * 所以沒有任何錯誤訊息。啟動期間放一個標記檔，restart_dns 等它啟動完才送 SIGHUP（見 restart_dns）。
+		 * stderr 仍收進檔案，真的是設定錯誤時寫進系統記錄 */
+		char *dnsmasq_argv[] = { "/usr/sbin/dnsmasq", NULL };
+		int ret;
+		{
+			/* 內容放開機後的秒數（單調時鐘）：開機時 NTP 對時會讓牆上時間跳好幾年，不能用 mtime 判斷新舊 */
+			FILE *fp = fopen(DNSMASQ_STARTING, "w");
+			if (fp) {
+				fprintf(fp, "%ld\n", (long)uptime());
+				fclose(fp);
+			}
+		}
+		ret = _eval(dnsmasq_argv, ">/tmp/dnsmasq.start.err", 0, NULL);
+		if (ret != 0) {
+			logmessage("dnsmasq", "啟動失敗（結束碼 %d），1 秒後再試", ret);
+			doSystem("logger -t dnsmasq < /tmp/dnsmasq.start.err");
+			doSystem("/usr/sbin/dnsmasq --test 2>&1 | logger -t dnsmasq");
+			sleep(1);
+			ret = eval("/usr/sbin/dnsmasq");
+			if (ret != 0)
+				logmessage("dnsmasq", "再試一次還是失敗（結束碼 %d），交給 watchdog", ret);
+		}
+		unlink(DNSMASQ_STARTING);
+		return ret;
+	}
 
 	return 0;
 }
@@ -624,6 +680,29 @@ restart_dhcpd(void)
 int
 restart_dns(void)
 {
+	int i;
+
+	/* dnsmasq 正在啟動（start_dns_dhcpd 放的標記）：等它啟動完再送 SIGHUP，最多 5 秒。
+	 * 啟動中的 dnsmasq 還沒裝訊號處理，SIGHUP 會直接把它結束（2026-12-01 開機時每次都這樣） */
+	for (i = 0; i < 50 && check_if_file_exist(DNSMASQ_STARTING); i++) {
+		/* 啟動流程中途被砍掉時標記會留著，之後每次 restart_dns 都白等 5 秒；啟動最多約 1～2 秒，
+		 * 標記超過 15 秒（開機後秒數，見 start_dns_dhcpd）當成殘留 */
+		if (i == 0) {
+			FILE *fp = fopen(DNSMASQ_STARTING, "r");
+			long t0 = -1;
+			if (fp) {
+				if (fscanf(fp, "%ld", &t0) != 1)
+					t0 = -1;
+				fclose(fp);
+			}
+			if (t0 < 0 || (long)uptime() - t0 > 15) {
+				unlink(DNSMASQ_STARTING);
+				break;
+			}
+		}
+		usleep(100000);
+	}
+
 	if (!is_dns_dhcpd_run())
 		return -1;
 

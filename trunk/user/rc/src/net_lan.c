@@ -742,7 +742,10 @@ full_restart_lan(void)
 			br_set_stp(IFNAME_BR, 1);
 			tw_stp_timers();	/* padavan-tw：8 秒計時＋急速連線（tw_wifibpdu.c） */
 		}
-		
+		/* padavan-tw（12/6）：Wi-Fi BPDU 擋法（ebtables）只在這裡面依 lan_stp 重裝。原本區網重啟（例如後台把 STP 打開）
+		 * 不會重裝，要等下次 Wi-Fi 重啟或重開機：這段期間急速連線已打開、Wi-Fi 卻沒擋 BPDU */
+		restart_guest_lan_isolation();
+
 		if (is_wan_err) {
 			full_restart_wan();
 			start_vpn_server();

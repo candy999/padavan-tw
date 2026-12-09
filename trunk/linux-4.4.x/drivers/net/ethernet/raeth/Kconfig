@@ -20,6 +20,17 @@ config RAETH_ESW_SINGLE_GMAC
 	  (eth2.1 = LAN, eth2.2 = WAN), e.g. Newifi D3: P6 then carries
 	  VID 1 and VID 2 tagged and WAN stays on GMAC1.
 
+config RAETH_MT7621_NAPI
+	bool "MT7621: receive with NAPI instead of tasklet (padavan-tw)"
+	depends on SOC_MT7621
+	default n
+	---help---
+	  raeth on MT7621 normally receives in a HI-softirq tasklet. With this
+	  set it receives in NAPI (one RX ring, napi_rx), so the kernel can
+	  balance it with other softirqs and, on 5.10, run it in a kernel
+	  thread (raeth.napi_threaded=1 / /sys/module/raeth/parameters/napi_threaded).
+	  The interrupt handler is still the QDMA-aware ei_interrupt.
+
 config RAETH_PDMA_TX
 	bool "Send with PDMA instead of QDMA (padavan-tw)"
 	default n

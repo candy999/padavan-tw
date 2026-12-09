@@ -14693,7 +14693,7 @@ INT ReportScanResult(IN	void *pAdSrc, IN PRTMP_IOCTL_INPUT_STRUCT wrq)
 	SCAN_RPT_ITEM *item = NULL;
 	PRTMP_ADAPTER pAd = (PRTMP_ADAPTER)pAdSrc;
 
-	if (access_ok(VERIFY_WRITE, wrq->u.data.pointer, sizeof(CUSTOM_SCAN_RESULT)) != TRUE) {
+	if (tw_access_ok(VERIFY_WRITE, wrq->u.data.pointer, sizeof(CUSTOM_SCAN_RESULT)) != TRUE) {
 		return RTMP_IO_EFAULT;
 	}
 

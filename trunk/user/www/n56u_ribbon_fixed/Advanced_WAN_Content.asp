@@ -1011,9 +1011,9 @@ function simplyMAC(fullMAC){
                                             <th><a class="help_tooltip" href="javascript:void(0);" onmouseover="openTooltip(this,7,23);"><#HardwareNAT#></a></th>
                                             <td>
                                                 <select name="hw_nat_mode" class="input">
-                                                    <option value="0" <% nvram_match_x("", "hw_nat_mode", "0", "selected"); %>>Disable (Slow)</option>
-                                                    <option value="1" <% nvram_match_x("", "hw_nat_mode", "1", "selected"); %>>Offload TCP/UDP for LAN/WLAN</option>
-                                                    <option value="2" <% nvram_match_x("", "hw_nat_mode", "2", "selected"); %>>Offload TCP/UDP for LAN</option>
+                                                    <option value="0" <% nvram_match_x("", "hw_nat_mode", "0", "selected"); %>>關閉（較慢）</option>
+                                                    <option value="1" <% nvram_match_x("", "hw_nat_mode", "1", "selected"); %>>卸載 TCP/UDP：有線與 Wi-Fi（建議）</option>
+                                                    <option value="2" <% nvram_match_x("", "hw_nat_mode", "2", "selected"); %>>卸載 TCP/UDP：只有有線（Wi-Fi 走 CPU）</option>
                                                 </select>
                                             </td>
                                         </tr>

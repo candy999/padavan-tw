@@ -91,12 +91,12 @@ static int ra_snmp_seq_open(struct inode *inode, struct file *file)
 		return 0;
 }
 
-static const struct file_operations ra_snmp_seq_fops = {
-	.owner = THIS_MODULE,
-	.open = ra_snmp_seq_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release
+static const TW_PROC_OPS ra_snmp_seq_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = ra_snmp_seq_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_RELEASE = single_release
 };
 
 /*Routine Name : get_idx(mode, index)
@@ -283,12 +283,12 @@ static int skb_free_open(struct inode *inode, struct file *file)
 	return seq_open(file, &seq_skb_free_ops);
 }
 
-static const struct file_operations skb_free_fops = {
-	.owner = THIS_MODULE,
-	.open = skb_free_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = seq_release
+static const TW_PROC_OPS skb_free_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = skb_free_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_RELEASE = seq_release
 };
 
 int qdma_read_64queue(struct seq_file *seq, void *v)
@@ -555,12 +555,12 @@ static int qdma_open(struct inode *inode, struct file *file)
 	return single_open(file, qdma_read, NULL);
 }
 
-static const struct file_operations qdma_fops = {
-	.owner = THIS_MODULE,
-	.open = qdma_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release
+static const TW_PROC_OPS qdma_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = qdma_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_RELEASE = single_release
 };
 
 int tx_ring_read(struct seq_file *seq, void *v)
@@ -606,12 +606,12 @@ static int tx_ring_open(struct inode *inode, struct file *file)
 	}
 }
 
-static const struct file_operations tx_ring_fops = {
-	.owner = THIS_MODULE,
-	.open = tx_ring_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release
+static const TW_PROC_OPS tx_ring_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = tx_ring_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_RELEASE = single_release
 };
 
 int rx_ring_read(struct seq_file *seq, void *v)
@@ -647,12 +647,12 @@ static int rx_ring_open(struct inode *inode, struct file *file)
 	return single_open(file, rx_ring_read, NULL);
 }
 
-static const struct file_operations rx_ring_fops = {
-	.owner = THIS_MODULE,
-	.open = rx_ring_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release
+static const TW_PROC_OPS rx_ring_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = rx_ring_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_RELEASE = single_release
 };
 
 int num_of_txd_update(int num_of_txd)
@@ -830,13 +830,13 @@ static int tso_txd_num_open(struct inode *inode, struct file *file)
 	return seq_open(file, &seq_tso_txd_num_ops);
 }
 
-static const struct file_operations tso_txd_num_fops = {
-	.owner = THIS_MODULE,
-	.open = tso_txd_num_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.write = num_of_txd_write,
-	.release = seq_release
+static const TW_PROC_OPS tso_txd_num_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = tso_txd_num_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_WRITE = num_of_txd_write,
+	TW_PROC_RELEASE = seq_release
 };
 
 static const struct seq_operations seq_tso_len_ops = {
@@ -851,15 +851,16 @@ static int tso_len_open(struct inode *inode, struct file *file)
 	return seq_open(file, &seq_tso_len_ops);
 }
 
-static const struct file_operations tso_len_fops = {
-	.owner = THIS_MODULE,
-	.open = tso_len_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.write = tso_len_write,
-	.release = seq_release
+static const TW_PROC_OPS tso_len_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = tso_len_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_WRITE = tso_len_write,
+	TW_PROC_RELEASE = seq_release
 };
 
+#ifdef TW_SW_LRO
 static int lro_len_update(struct net_lro_desc *lro_desc)
 {
 	struct END_DEVICE *ei_local = netdev_priv(dev_raether);
@@ -1016,6 +1017,7 @@ int lro_stats_update(struct net_lro_mgr *lro_mgr, bool all_flushed)
 		return 0;
 	}
 }
+#endif /* TW_SW_LRO */
 
 ssize_t lro_stats_write(struct file *file, const char __user *buffer,
 			size_t count, loff_t *data)
@@ -1093,13 +1095,13 @@ static int lro_stats_open(struct inode *inode, struct file *file)
 		return 0;
 }
 
-static const struct file_operations lro_stats_fops = {
-	.owner = THIS_MODULE,
-	.open = lro_stats_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.write = lro_stats_write,
-	.release = single_release
+static const TW_PROC_OPS lro_stats_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = lro_stats_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_WRITE = lro_stats_write,
+	TW_PROC_RELEASE = single_release
 };
 
 static struct proc_dir_entry *proc_esw_cnt;
@@ -1392,20 +1394,20 @@ static int eth_count_open(struct inode *inode, struct file *file)
 	return single_open(file, eth_cnt_read, NULL);
 }
 
-static const struct file_operations switch_count_fops = {
-	.owner = THIS_MODULE,
-	.open = switch_count_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release
+static const TW_PROC_OPS switch_count_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = switch_count_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_RELEASE = single_release
 };
 
-static const struct file_operations eth_count_fops = {
-	.owner = THIS_MODULE,
-	.open = eth_count_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release
+static const TW_PROC_OPS eth_count_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = eth_count_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_RELEASE = single_release
 };
 
 /* proc write procedure */
@@ -1492,9 +1494,9 @@ static ssize_t change_gmac2_phyid(struct file *file,
 	}
 }
 
-static const struct file_operations gmac2_fops = {
-	.owner = THIS_MODULE,
-	.write = change_gmac2_phyid
+static const TW_PROC_OPS gmac2_fops = {
+	TW_PROC_OWNER
+	TW_PROC_WRITE = change_gmac2_phyid
 };
 
 static int gmac_open(struct inode *inode, struct file *file)
@@ -1502,13 +1504,13 @@ static int gmac_open(struct inode *inode, struct file *file)
 	return single_open(file, reg_read_main, NULL);
 }
 
-static const struct file_operations gmac_fops = {
-	.owner = THIS_MODULE,
-	.open = gmac_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.write = change_phyid,
-	.release = single_release
+static const TW_PROC_OPS gmac_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = gmac_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_WRITE = change_phyid,
+	TW_PROC_RELEASE = single_release
 };
 
 /* #if defined(TASKLET_WORKQUEUE_SW) */
@@ -1569,13 +1571,13 @@ static int schedule_switch_open(struct inode *inode, struct file *file)
 	return single_open(file, schedule_read, NULL);
 }
 
-static const struct file_operations schedule_sw_fops = {
-	.owner = THIS_MODULE,
-	.open = schedule_switch_open,
-	.read = seq_read,
-	.write = schedule_write,
-	.llseek = seq_lseek,
-	.release = single_release
+static const TW_PROC_OPS schedule_sw_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = schedule_switch_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_WRITE = schedule_write,
+	TW_PROC_LSEEK = seq_lseek,
+	TW_PROC_RELEASE = single_release
 };
 
 int int_stats_update(unsigned int int_status)
@@ -1707,11 +1709,11 @@ static ssize_t int_dbg_write(struct file *file, const char __user *buffer,
 	return 0;
 }
 
-static const struct file_operations int_dbg_sw_fops = {
-	.owner = THIS_MODULE,
-	.open = int_dbg_open,
-	.read = seq_read,
-	.write = int_dbg_write
+static const TW_PROC_OPS int_dbg_sw_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = int_dbg_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_WRITE = int_dbg_write
 };
 
 static int set_lan_ip_read(struct seq_file *seq, void *v)
@@ -1755,11 +1757,11 @@ static ssize_t set_lan_ip_write(struct file *file,
 	return count;
 }
 
-static const struct file_operations set_lan_ip_fops = {
-	.owner = THIS_MODULE,
-	.open = set_lan_ip_open,
-	.read = seq_read,
-	.write = set_lan_ip_write
+static const TW_PROC_OPS set_lan_ip_fops = {
+	TW_PROC_OWNER
+	TW_PROC_OPEN = set_lan_ip_open,
+	TW_PROC_READ = seq_read,
+	TW_PROC_WRITE = set_lan_ip_write
 };
 
 int debug_proc_init(void)

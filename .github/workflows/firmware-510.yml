@@ -1,0 +1,224 @@
+# padavan-tw 5.10 韌體（Newifi D3，main 的正式建置；4.4 機型在 legacy/4.4 分支，用它自己的 build.yml）
+# 1. tools/kernel-510/build.sh 用 MODE=prepare 組出 5.10 核心樹，接到 trunk/linux-5.10.x，設定放成 kernel-5.10.x.config
+# 2. 照正式流程 make NEWIFI3-K510（範本 configs/templates/NEWIFI3-K510.config、台灣版差異 configs/tw/NEWIFI3-K510.config）
+# 3. 編兩版：標準版（880 MHz）與 -oc1000 超頻版（1000 MHz）。ER35 的 L2 write-through 一律關
+#    （12/7 D3 實測開的版本會當機，關的版本 ER35 資料測試全對，見 tools/kernel-510/glue/ralink.Kconfig）
+# - 推送到 main：韌體放在 Actions 的 Artifacts（保留 14 天）
+# - 推送 v* 標籤：編譯並發布到 GitHub Releases（標籤打在 main 這條線的提交上；legacy/4.4 的標籤由那邊的 build.yml 處理）
+# - 手動執行可選擇是否發布（不打標籤時發成 build-日期 的預先發布版）
+name: Firmware 5.10
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+    paths:
+      - "tools/kernel-510/**"
+      - "tools/kernel-probe/hooks-5.10.patch"
+      - "trunk/linux-4.4.x/**"
+      - "trunk/vendors/**"
+      - "trunk/configs/templates/NEWIFI3-K510.config"
+      - "trunk/configs/tw/**"
+      - "trunk/configs/boards/**"
+      - "trunk/user/**"
+      - "trunk/libs/**"
+      - "trunk/tools/**"
+      - "trunk/configure"
+      - "trunk/Makefile"
+      - "Makefile"
+      - ".github/workflows/firmware-510.yml"
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "發布到 GitHub Releases"
+        type: boolean
+        default: false
+
+concurrency:
+  group: fw510-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TOOLCHAIN: mipsel-linux-musl
+  TOOLCHAIN_URL: https://github.com/TurBoTse/padavan/releases/download/toolchain/mipsel-linux-musl.tar.xz
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [std, oc1000]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 編譯需要的套件與工具鏈
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            bison flex gperf help2man libtool-bin texinfo python3-docutils autopoint gettext ccache \
+            autoconf automake liblzma-dev libltdl-dev liblzo2-dev bc libssl-dev libelf-dev kmod pkg-config libgcrypt20-dev >/dev/null
+          # 先放到根 Makefile 會找的位置，make 就不會再下載一次
+          mkdir -p toolchain/$TOOLCHAIN
+          curl -fsSL --retry 3 "$TOOLCHAIN_URL" | tar xJ -C toolchain/$TOOLCHAIN
+          echo "$GITHUB_WORKSPACE/toolchain/$TOOLCHAIN/bin" >> "$GITHUB_PATH"
+
+      - name: 組 5.10 核心樹
+        run: |
+          MODE=prepare bash tools/kernel-510/build.sh
+          # 核心補丁腳本（shortcut-fe 掛勾、uImage、超頻、ER35）有一個失敗就停
+          if [ "$(cat out/k510/sfe-hooks.rc)" != 0 ]; then cat out/k510/sfe-hooks.log; echo "❌ 核心補丁腳本失敗"; exit 1; fi
+          if [ "$(cat out/k510/hooks-apply.rc)" != 0 ]; then cat out/k510/hooks-apply.log; echo "❌ 硬體 NAT 掛勾套用失敗"; exit 1; fi
+          # padavan 韌體靠 ih_ksz 切 kernel／rootfs，沒改到就開不了機（12/6 前的 5.10 韌體都漏了這個）
+          grep -q 'ih_ksz' trunk/linux-5.10.x/drivers/mtd/mtdsplit/mtdsplit_uimage.c || { echo "❌ mtdsplit_uimage.c 沒有改用 ih_ksz"; exit 1; }
+          # 補丁有一個沒套上、或 fragment 的設定被依賴關係蓋掉，都不往下編（以前只寫在紀錄裡，要人去看）
+          if grep '^FAIL' out/k510/patches.txt; then echo "❌ 有補丁套用失敗"; exit 1; fi
+          if [ -s out/k510/config-check.txt ]; then cat out/k510/config-check.txt; echo "❌ newifi3.fragment 有設定沒生效"; exit 1; fi
+          # 分割直接掛在 flash 節點下時帶 compatible，5.10 的 ofpart 會跳過它，firmware 分割建不出來、開不了機（12/6 審查）
+          if grep -v '^\s*\(/\*\|\*\)' tools/kernel-510/dts/newifi3.dts | grep -q '"denx,uimage"'; then echo "❌ newifi3.dts 的 firmware 分割不能有 compatible"; exit 1; fi
+          C=trunk/configs/boards/NEWIFI3/kernel-5.10.x.config
+          sed -i '/^CONFIG_MT7621_L2_WT=/d;/^# CONFIG_MT7621_L2_WT is not set/d' $C
+          echo '# CONFIG_MT7621_L2_WT is not set' >> $C
+
+      - name: 編韌體
+        run: |
+          mkdir -p out/fw510
+          set -o pipefail
+          if [ "${{ matrix.variant }}" = oc1000 ]; then OC=1000; else OC=""; fi
+          make NEWIFI3-K510 TOOLCHAIN=$TOOLCHAIN TOOLCHAIN_URL=$TOOLCHAIN_URL ${OC:+OC=$OC} 2>&1 | tee out/fw510/make.log
+          # 要求超頻卻沒進核心設定就算失敗（曾被設定檔裡的「is not set」蓋掉）
+          if [ -n "$OC" ] && ! grep -q '^CONFIG_MT7621_OC=y' trunk/linux-5.10.x/.config; then
+            echo "❌ OC=$OC 沒有進核心設定" | tee -a out/fw510/make.log; exit 1
+          fi
+          # 標準版不能帶到超頻
+          if [ -z "$OC" ] && grep -q '^CONFIG_MT7621_OC=y' trunk/linux-5.10.x/.config; then
+            echo "❌ 標準版卻開了超頻" | tee -a out/fw510/make.log; exit 1
+          fi
+          # ER35 write-through 一律關（開的版本在 D3 上會當機）
+          ! grep -q '^CONFIG_MT7621_L2_WT=y' trunk/linux-5.10.x/.config || { echo "❌ ER35 write-through 被打開了" | tee -a out/fw510/make.log; exit 1; }
+          # make 會把韌體設定再套一次到核心設定，這些少一個就是開不了機或少功能，最後再對一次
+          miss=""
+          for s in RAETH=y RAETH_MT7621_NAPI=y RA_HW_NAT=m SHORTCUT_FE=y MTD_SPLIT_UIMAGE_FW=y MTD_ROOTFS_ROOT_DEV=y SQUASHFS_XZ=y \
+                   PCI_MT7621=y JFFS2_FS=y PSTORE_RAM=y WIREGUARD=y NET_SCH_CAKE=m DTB_TW_NEWIFI3=y IP_SET=m NETFILTER_XT_SET=m; do
+            grep -qxF "CONFIG_$s" trunk/linux-5.10.x/.config || miss="$miss $s"
+          done
+          [ -z "$miss" ] || { echo "❌ 核心最終設定少了：$miss" | tee -a out/fw510/make.log; exit 1; }
+          # 韌體不能超過 firmware 分割（0x17b0000）；uImage 載入位址要是 0x80001000，Breed／U-Boot 才會照 4.4 的方式開
+          for f in trunk/images/*.trx; do
+            sz=$(stat -c %s "$f")
+            [ "$sz" -le $((0x17b0000)) ] || { echo "❌ $f 有 $sz 位元組，超過 firmware 分割" | tee -a out/fw510/make.log; exit 1; }
+            la=$(od -An -tx1 -j16 -N4 "$f" | tr -d ' \n')
+            [ "$la" = 80001000 ] || { echo "❌ $f 的載入位址是 0x$la，不是 0x80001000" | tee -a out/fw510/make.log; exit 1; }
+          done
+
+      - name: 整理結果
+        if: always()
+        run: |
+          set +e
+          O=out/fw510; L=trunk/linux-5.10.x; mkdir -p $O
+          # 檔名跟 4.4 版一致：padavan-tw-<機型>[-oc1000]-<日期>-<提交>.trx
+          SUFFIX=""; [ "${{ matrix.variant }}" = oc1000 ] && SUFFIX=-oc1000
+          D=$(TZ='Asia/Taipei' date +%Y%m%d); N="NEWIFI3-K510${SUFFIX}"
+          mkdir -p out/release
+          i=1
+          for f in trunk/images/*.trx; do
+            [ -f "$f" ] || continue
+            x=""; [ $i -gt 1 ] && x="-$i"
+            cp "$f" "out/release/padavan-tw-${N}-${D}-${GITHUB_SHA::7}${x}.trx"; cp "$f" "$O/"; i=$((i+1))
+          done
+          (cd out/release && ls *.trx >/dev/null 2>&1 && sha256sum *.trx > SHA256SUMS-${N}.txt)
+          (cd $O && sha256sum *.trx > SHA256SUMS.txt 2>/dev/null)
+          cp $L/.config $O/kernel-config 2>/dev/null
+          cp trunk/.config $O/firmware-config 2>/dev/null
+          {
+            echo "# 5.10 韌體（${{ matrix.variant }}）"
+            echo
+            echo "## 大小（位元組）"
+            ls -l trunk/images/ 2>/dev/null
+            echo
+            echo "firmware 分割：$((0x17b0000))"
+            echo
+            echo "## 核心"
+            ls -l $L/vmlinux 2>/dev/null && mipsel-linux-musl-size $L/vmlinux
+            grep -E 'CONFIG_MT7621_(OC|CPU_FREQ)' $L/.config || echo "沒有超頻設定"
+            grep -E 'CONFIG_MT7621_L2_WT' $L/.config || echo "沒有 ER35 設定"
+            echo
+            echo "## 根檔案系統"
+            du -sk trunk/romfs 2>/dev/null
+            du -sk trunk/romfs/lib/modules 2>/dev/null
+            echo "模組 $(find trunk/romfs/lib/modules -name '*.ko' 2>/dev/null | wc -l) 個"
+          } > $O/summary.md
+          find trunk/romfs/lib/modules -name '*.ko' -printf '%s\t%P\n' 2>/dev/null | sort -rn > $O/romfs-modules.txt
+          (cd trunk/romfs && find . -type f -printf '%s\t%P\n' | sort -rn | head -80) > $O/romfs-largest.txt 2>/dev/null
+          grep -n -E ': (fatal )?error:|undefined reference|Error [0-9]+|❌' $O/make.log | head -80 > $O/errors.txt
+          cat $O/summary.md; cat $O/errors.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fw510-${{ matrix.variant }}
+          path: |
+            out/
+            !out/release/
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.variant }}
+          path: out/release/*
+          retention-days: 14
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: out
+          merge-multiple: true
+      # GPL-3.0：韌體裡的黑潮 DNS 要一併提供對應版本的原始碼（同 build.yml）
+      - uses: actions/checkout@v4
+        with:
+          path: src
+          sparse-checkout: trunk/user/kuroshio/Makefile
+          sparse-checkout-cone-mode: false
+      - name: 附上黑潮 DNS 原始碼（GPL-3.0）
+        run: |
+          mk=src/trunk/user/kuroshio/Makefile
+          ver=$(sed -n 's/^KUROSHIO_VER[[:space:]]*:=[[:space:]]*//p' "$mk")
+          sha=$(sed -n 's/^KUROSHIO_SRC_SHA256[[:space:]]*:=[[:space:]]*//p' "$mk")
+          f="kuroshio-dns-${ver#v}-source.tar.xz"
+          curl -fsSL --retry 3 -o "out/$f" "https://github.com/candy999/kuroshio-dns/releases/download/${ver}/$f"
+          echo "$sha  out/$f" | sha256sum -c -
+          # 兩個版本都要在，少一個就不發布
+          ls out/padavan-tw-NEWIFI3-K510-[0-9]*.trx out/padavan-tw-NEWIFI3-K510-oc1000-*.trx
+          ls -l out
+      - name: 標籤名稱
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "TAG=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+          else
+            echo "TAG=build-$(TZ='Asia/Taipei' date +%Y%m%d-%H%M)" >> "$GITHUB_ENV"
+          fi
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ env.TAG }}
+          name: ${{ env.TAG }}
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          files: out/*
+          body: |
+            padavan-tw 韌體（${{ env.TAG }}，Linux 5.10）
+            - 機型：Newifi D3（NEWIFI3-K510）；小米 CR6608 與其他機型請用 legacy/4.4 分支的版本
+            - 原始碼：${{ github.sha }}
+            - 檔名有 -oc1000 的是超頻版（CPU 1000 MHz），其餘為標準版（880 MHz）；不確定就用標準版
+            - 刷機前請先比對 SHA256SUMS
+            - 韌體內含黑潮 DNS（GPL-3.0），對應版本的原始碼附在 kuroshio-dns-*-source.tar.xz

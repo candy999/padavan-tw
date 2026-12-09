@@ -1,0 +1,30 @@
+
+# padavan-tw：原廠驅動用 4.4 原廠 SDK 的平台符號（RALINK_MT7621），這裡對到 5.10 的 SOC_MT7621
+config RALINK_MT7621
+	def_bool SOC_MT7621
+
+# Newifi3 內建 dts（4.4 是 RALINK_BUILTIN_DTB_NAME="newifi3"）
+config DTB_TW_NEWIFI3
+	bool "Built-in Newifi3 devicetree (padavan-tw)"
+	depends on SOC_MT7621
+	select BUILTIN_DTB
+
+# 超頻（make <機型> OC=1000）：trunk/configure 會在 CONFIG_RALINK_MT7621=y 後面加這兩行，跟 4.4 一樣。
+# mt7621-oc.py 在 ralink_clk_init 讀 CPU PLL 之前把 PLL 低 11 位元換成這個值（4.4 arch/mips/ralink/mt7621.c 的做法）。
+config MT7621_OC
+	bool "MT7621 CPU overclock (padavan-tw)"
+	depends on SOC_MT7621
+
+config MT7621_CPU_FREQ
+	string "MT7621 CPU PLL value (padavan-tw)"
+	depends on MT7621_OC
+	default "0x312"
+
+# ER35（MT7621 L2 快取勘誤）：開機最早期把 L2 全面改成 write-through，同 4.4 head.S 的做法（不含 4.4 的低端 16 MB DMA 區）。
+# 見 tools/kernel-510/mt7621-er35.py。關掉時開機訊息仍會印出 L2 的 CCA override 狀態。
+# 預設關：12/7 D3 實測開的版本會當機（驅動的 DMA 描述子也被 L2 快取，Wi-Fi 指令逾時、閒著也當），
+# 關的版本 ER35 資料測試全對。CI 會明確指定開或關，這裡的預設只影響自己在電腦上編的人。
+config MT7621_L2_WT
+	bool "MT7621 L2 write-through for ER35 (padavan-tw)"
+	depends on SOC_MT7621
+	default n

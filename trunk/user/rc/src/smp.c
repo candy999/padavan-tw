@@ -28,11 +28,53 @@
 
 #include "rc.h"
 
+/*
+ * padavan-tw：下面的表用的是 GIC 硬體中斷號（hwirq）。4.4 的中斷號剛好等於 hwirq，
+ * 5.10 的 irq domain 會另外配號，直接寫 /proc/irq/<hwirq> 會綁錯或寫不進去。
+ * 從 /proc/interrupts 找「MIPS GIC <hwirq>」那一行的中斷號。
+ * 有 GIC 的行但沒有這個 hwirq（裝置沒註冊中斷）就回 -1 不設；讀不到 /proc/interrupts 才照原本的號碼。
+ */
+static int
+irq_from_gic_hwirq(int hwirq)
+{
+	FILE *fp;
+	char line[256], *p;
+	int virq, hw, found = -1, gic_lines = 0;
+
+	fp = fopen("/proc/interrupts", "r");
+	if (!fp)
+		return hwirq;
+
+	while (fgets(line, sizeof(line), fp)) {
+		if (sscanf(line, " %d:", &virq) != 1)
+			continue;
+		p = strstr(line, "MIPS GIC ");
+		if (!p)
+			continue;
+		p += 9;
+		if (strncmp(p, "Local", 5) == 0)
+			continue;
+		gic_lines++;
+		if (sscanf(p, " %d", &hw) == 1 && hw == hwirq) {
+			found = virq;
+			break;
+		}
+	}
+	fclose(fp);
+
+	if (found >= 0)
+		return found;
+	return (gic_lines > 0) ? -1 : hwirq;
+}
+
 static void
 irq_affinity_set(int irq_num, int cpu)
 {
 	char proc_path[40];
 
+	irq_num = irq_from_gic_hwirq(irq_num);
+	if (irq_num < 0)
+		return;
 	snprintf(proc_path, sizeof(proc_path), "/proc/irq/%d/smp_affinity", irq_num);
 	fput_int(proc_path, cpu);
 }

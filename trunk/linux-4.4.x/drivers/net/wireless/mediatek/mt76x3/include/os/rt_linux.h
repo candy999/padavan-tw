@@ -22,6 +22,7 @@
 #include <linux/init.h>
 #include <linux/string.h>
 #include <linux/timer.h>
+#include <linux/tw_kcompat.h>
 #include <linux/errno.h>
 #include <linux/slab.h>
 #include <linux/interrupt.h>
@@ -549,7 +550,7 @@ do { \
 #define	THREAD_PID_INIT_VALUE	NULL
 /* TODO: Use this IOCTL carefully when linux kernel version larger than 2.6.27, because the PID only correct when the user space task do this ioctl itself. */
 /*#define RTMP_GET_OS_PID(_x, _y)    _x = get_task_pid(current, PIDTYPE_PID); */
-#define RT_GET_OS_PID(_x, _y)		do{rcu_read_lock(); _x=current->pids[PIDTYPE_PID].pid; rcu_read_unlock();}while(0)
+#define RT_GET_OS_PID(_x, _y)		do{rcu_read_lock(); _x=task_pid(current); rcu_read_unlock();}while(0)
 #ifdef OS_ABL_FUNC_SUPPORT
 #define RTMP_GET_OS_PID(_a, _b)			RtmpOsGetPid(&_a, _b)
 #else
@@ -586,8 +587,19 @@ typedef struct tasklet_struct  *POS_NET_TASK_STRUCT;
  **********************************************************************************/
 #define OS_HZ			HZ
 
+/* padavan-tw：4.15 起計時器回呼收 struct timer_list *，沒有 data；包一層帶 fn／data，回呼不用改 */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4,15,0)
+typedef struct _TW_OS_TIMER {
+	struct timer_list t;
+	void (*fn)(unsigned long);
+	unsigned long data;
+} OS_NDIS_MINIPORT_TIMER, OS_TIMER;
+#define TW_TL(p)	(&(p)->t)
+#else
 typedef struct timer_list	OS_NDIS_MINIPORT_TIMER;
 typedef struct timer_list	OS_TIMER;
+#define TW_TL(p)	(p)
+#endif
 
 typedef void (*TIMER_FUNCTION)(unsigned long);
 

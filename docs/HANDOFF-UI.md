@@ -301,29 +301,29 @@ scp -r trunk/user/www/n56u_ribbon_fixed/state.js admin@192.168.2.1:/www/
 
 | 名稱 | 內容（欄位） | 更新頻率 | 狀態 |
 |---|---|---|---|
-| `health` | `headline`、`level`；`segments[{id: device/wifi/router/isp/internet/dns, label, state, summary, evidence, actions[{label, cost, href}]}]`（`href: "#reconnect"` 代表「重新連線網際網路」）；`notices[{level, title, evidence, href, action}]` 最多 3 則（總覽的「值得注意」） | 10 秒 | B 階段（依 twstats）；現在前端用現有資料組出簡化版 |
+| `health` | `headline`、`level`；`segments[{id: device/wifi/router/isp/internet/dns, label, state, summary, evidence, actions[{label, cost, href}]}]`（`href: "#reconnect"` 代表「重新連線網際網路」）；`notices[{level, title, evidence, href, action}]` 最多 3 則（總覽的「值得注意」） | 10 秒 | B 階段（依 twstats）；現在前端用現有資料組出簡化版（076d405 起網際網路段帶 tw-stats 的延遲與掉包、門檻跟總覽延遲卡相同，DNS 段帶今天的查詢與擋下） |
 | `latency` | `baseline_ms`、`current_ms`、`loss_pct`；`targets[{id: gw/hinet/twnic/cf, label, host, current_ms, baseline_ms, loss_pct, series, loss}]`（`series`、`loss` 是時間序列，loss 單位 %） | 10 秒 | ✅ `tw-stats`（D1）；時鐘對時前 `series`／`loss` 是 null，找不到閘道時 gw 的 `host` 是空字串 |
 | `wan` | `connected`、`internet`（狀態值）、`proto`（pppoe/dhcp/static）、`proto_label`、`isp`、`ip4`、`gw4`、`ip6`、`dns[]`、`uptime_s`、`ether`、`rx_kbps`、`tx_kbps`、`plan_down_kbps`、`plan_up_kbps`、`mtu`、`last_error`；`series{step, start, down_kbps[], up_kbps[]}` | 2 秒（即時）／60 秒（序列） | 現在由 wanlink、netdev、rstats 組出（序列 120 秒一筆；速率與序列都取 WAN 介面與 `ESW_P0` 大的，硬體 NAT 也準）；`isp`、方案頻寬 B 階段 |
 | `router` | `cpu_pct`、`mem_used_pct`、`mem_total_kb`、`uptime_s`、`load[]`、`conntrack_count`、`conntrack_max`、`temp_c`（可能 null）、`cpu_series`（選用） | 5 秒 | 現在由 json_system_status、nf_values 組出 |
 | `devices` | `devices[{mac（有冒號）, name, hostname, type: phone/computer/tv/game/iot/nas/camera/router/other, conn: wifi/wired/guest, band: "2.4"/"5", ap, signal_dbm, tx_rate_mbps, rx_rate_mbps, ip, static_ip, online, since_s, last_seen_ts, paused, disconnects_today, usage_today_bytes}]` | 10 秒 | 現在由 get_static_client、wl_auth_list 組出：分不出有線或剛離開 Wi-Fi（`conn: "wired_guess"`），沒有頻段、AP、上線時間；整合 B 階段 |
-| `device?mac=` | `signal`、`rate`（時間序列）、`disconnects[{ts, reason}]`、`roams[{ts, from, to, rssi_from, rssi_to}]`、`advice[{title, detail, action, href}]`、`usage_today_bytes` | 60 秒 | B 階段（D4） |
+| `device?mac=` | `signal`、`rate`（時間序列）、`disconnects[{ts, reason}]`、`roams[{ts, from, to, rssi_from, rssi_to}]`、`advice[{title, detail, action, href}]`、`usage_today_bytes` | 60 秒 | **2026-11-20 已實作（Wi-Fi 裝置）**：tw-roamd 每分鐘寫 `/tmp/tw-roamd.devices`（每台一行「MAC JSON」），`signal{step:900,start,values[96]}`（沒資料的格子 null）、`disconnects`（離開 20 秒後沒出現在任何 AP 才算斷線；理由「訊號太弱（-83 dBm）」或「離線（最後 -70 dBm）」）、`roams`（換 AP、換頻段）、`advice`（最近 2 小時平均 ≤ -75 dBm、今天斷線 ≥ 3 次、連過 5G 卻在 2.4G 而且訊號 ≥ -55 dBm）；`rate`（驅動給的是編碼過的傳輸設定，要逐晶片換算）、`usage_today_bytes` 還沒有。漫遊中控關閉時回 `_fallback` |
 | `wifi` | `bands[{id, ssid, enabled, channel, auto_channel, width_mhz, txpower_pct, clients, busy_pct, neighbors{count, by_channel{頻道: 數量}, strongest[{ssid, channel, rssi_dbm}]}, acs_last{ts, from, to, reason}}]`；`guest{enabled, ssid, expires_ts, clients}` | 30 秒 | 部分現有；**鄰近 AP 要 B 階段**（見第 12 節：現有的 `wl_scan_*` 在 D3 輸出壞掉） |
-| `roam` | `mode: off/observe/steer`、`weak_dbm`；`aps[{name, model, ip, online, self, clients_24, clients_5, steer_capable}]`；`events[{ts, mac, name, from, to, rssi_from, rssi_to, type: roam/sticky}]`；`advice[{level, title, detail}]` | 30 秒 | 資料已有（/tmp/tw-roamd.*），轉 JSON 是 B 階段；現在頁面提供「查看漫遊紀錄」文字 |
-| `events` | `events[{ts, type: wan/channel/device/qos/dns/system/roam/vpn, level, text, device}]`，新的在前 | 30 秒 | B 階段（D5） |
+| `roam` | `mode: off/observe/steer`、`mode_cfg`、`weak_dbm`；`driver{name, b24/b5{ask, report, steer, neighbor}}`；`stats{ask, report, suggest, moved, back5, ignored, rejected, hour, hour_max}`；`aps[{name, model, ip, online, self, clients_24, clients_5, steer_capable, ft}]`；`events[{ts, mac, name, from, to, rssi_from, rssi_to, type: roam/band/sticky}]`；`advice[{level, title, detail}]`；`clients[{mac, name, band, rssi, psm, seen5, k, v, state: pending/backoff/stopped, suggested, moved}]` | 30 秒 | **2026-11-20 已實作**：tw-roamd 每 5 秒寫 `/tmp/tw-roamd.json`；關閉時回 `available:false, reason:disabled`；剛啟動回 `warming_up` |
+| `events` | `events[{ts, type: wan/channel/device/qos/dns/system/roam/vpn, level, text, device}]`，新的在前 | 30 秒 | **2026-11-23 前端組出（076d405）**：合併 `latency` 的 `wan_watch.events`（斷線自動重新連線）與 `roam` 的 `events`（漫遊、換頻段），只留 7 天內；不另做 D5 取樣器。換頻道、裝置斷線、DNS 故障轉移還沒有，頁面請使用者看系統記錄 |
 | ~~`qos`~~（捨棄） | `mode: off/fixed/auto`、`plan_down_kbps`、`plan_up_kbps`、`state: idle/probing/limiting/deciding/ending`、`limit_down_kbps`、`limit_up_kbps`、`interventions[{ts, reason, action, latency_before_ms, latency_after_ms, duration_s}]` | 5 秒 | B 階段（E4～E8）。**設定寫入**（後端 E1 已登記，2026-11-13 更正）：`hw_qos_mode`（0 關閉／1 固定／2 自動）、`hw_qos_wlan`（Wi-Fi 也套用，預設 1）、`hw_qos_down`、`hw_qos_up`（Mbps）、`hw_qos_tech`、`hw_qos_over`、`hw_qos_under`、`hw_qos_method`，頁面用 `sid_list=IPConnection;` 送出。見 `docs/LOCAL-NEXT.md` 第二件 |
-| `dns` | `enabled`、`running`、`healthy`、`zone_mode`、`filter_ads`、`encrypted`、`cdn_tw`、`queries`、`blocked`、`cdn_rewrites`、`cache_hit_pct`、`avg_ms`、`upstreams[{name, addr, ok, ms}]`、`domain`、`cert_expiry_ts`、`queries_series` | 30 秒 | 現在由 kuroshio_status 組出啟用與健康；統計 B 階段（G9） |
-| `vpn` | `enabled`、`listen_port`、`peers[{name, ip, last_handshake_ts, rx_bytes, tx_bytes, endpoint}]`（`name` 對應 WGSPeerList 的名稱） | 10 秒 | B 階段（J4）；現在裝置清單來自 nvram |
-| `cgnat` | `cgnat`（true/false/null）、`kind: public/cgnat/double_nat`、`wan_ip`、`public_ip`、`reason`、`method: stun/wan_ip` | 開頁時 | 現在前端依 WAN 位址判斷（`method: "wan_ip"`，分得出公網／私人／100.64），比對對外位址是 B 階段 |
-| `diag` | 同 `health` 的 `headline`、`level`、`segments`（每段多 `metric`，段落 id：wifi/router/isp/load/dns/web）＋`duration_s`、`report`（文字） | 按下時（約 30～40 秒） | B 階段；現在用 `health` 的後備資料 |
-| `speedtest` | `running`、`plan_down_kbps`、`last{ts, down_kbps, up_kbps, latency_ms, server}`；`speedtest&run=1` 開始測速 | 按下時 | **新增**，B 階段 |
+| `dns` | `enabled`、`running`、`healthy`、`zone_mode`、`filter_ads`、`encrypted`、`cdn_tw`、`queries`、`blocked`、`cdn_rewrites`、`cache_hit_pct`、`avg_ms`、`upstreams[{name, addr, ok, ms}]`、`domain`、`cert_expiry_ts`、`queries_series` | 30 秒 | 啟用與健康由 kuroshio_status 組出；**統計 076d405 起**讀 `/kuroshio_api.cgi` 的 `/api/status` 精簡版（`lite=1`，`kuroStatus()` 25 秒內重用）：`queries`、`blocked`、`cdn_rewrites`、`hit_pct`、`p50_ms`、`miss_p50_ms`、`version`、`chained`、`upstreams[{name, addr（角色）, ok, ms, paused}]`、`cert_expiry_ts`（由 `tls.info.daysLeft` 換算）；`queries_series` 還沒有 |
+| `vpn` | `enabled`、`running`（設定開著但 wg1 沒起來＝false）、`listen_port`、`peers[{name, ip, last_handshake_ts, rx_bytes, tx_bytes, endpoint}]`（`name` 對應 WGSPeerList 的名稱；`last_handshake_ts` 0＝從未連線、null＝不知道；rx／tx 是路由器端收／送；`endpoint` 只有 IP）；伺服器關閉回 `available:false, reason:"disabled"` | 10 秒 | ✅ `tw_api_vpn.c`（J4，`wg show wg1 dump`＋nvram）；遠端與分享頁、總覽「外出連回家」使用 |
+| `cgnat` | `cgnat`（true/false/null）、`kind: public/cgnat/double_nat`、`wan_ip`、`public_ip`、`reason`、`method: stun/wan_ip` | 開頁時 | 現在前端依 WAN 位址判斷（`method: "wan_ip"`，分得出公網／私人／100.64），頁面寫明「依路由器拿到的位址判斷」；向外查對外位址比對：還沒做（需要新後端） |
+| `diag` | 同 `health` 的 `headline`、`level`、`segments`（每段多 `metric`，段落 id：wifi/router/isp/load/dns/web）＋`duration_s`、`report`（文字） | 按下時（約 30～40 秒） | B 階段；現在用 `health` 的後備資料（`has_latency` 表示有沒有延遲資料）；網站回應檢查（`web` 段）還沒做（需要新後端） |
+| `speedtest` | `running`、`plan_down_kbps`、`last{ts, down_kbps, up_kbps, latency_ms, server}`；`speedtest&run=1` 開始測速 | 按下時 | **決定不提供**（2026-11-23）：路由器自己測會受 CPU 限制，測不出方案的真實速度；診斷頁已寫明原因 |
 | ~~`firmware`~~ | — | — | **取消**（使用者 2026-11-13 決定）：韌體更新由瀏覽器直接查 GitHub Release（`api.github.com/repos/candy999/padavan-tw/releases/latest`），路由器不用連外 |
 
 本機在設計時如果需要新欄位或新名稱：**直接修改這張表**（並在 commit 訊息說明），B 階段會依表實作。
 
 ### 6.1 需要新的後端功能（B 階段）
-- **暫停上網可設時間**（「1 小時」「到今晚 10 點」）：現在只做「直到我恢復」（MAC 過濾封鎖清單 MFList），時間選項顯示「需要更新韌體」。需要一次性排程規則（到時自動從 MFList 移除）
+- ~~**暫停上網可設時間**（「1 小時」「到今晚 10 點」）~~：2026-11-22 完成（71ab6e7，`tw_pause_until`＋watchdog 到期自動從 MFList 移除；實測見 VERIFY-d179165 第 5 節）
 - **訪客網路時效**（2 小時／到今天結束）：現在只有「一直開著」；Padavan 原有的每日時段（`rt_guest_time_x`）在原始頁面
-- **漫遊引導模式**（11k＋11v）：頁面的「引導」按鈕先停用
+- ~~**漫遊引導模式**（11k＋11v）~~：2026-11-20 完成（Wi-Fi 頁可切換關閉／觀察／建議）
 - **Wi-Fi 鄰近 AP 掃描**：見第 12 節
 
 ---
@@ -348,18 +348,18 @@ scp -r trunk/user/www/n56u_ribbon_fixed/state.js admin@192.168.2.1:/www/
 1. ~~實作 `/tw_api.asp`~~：2026-11-18 完成（`d230446`）；還沒做的名稱回 `{"_fallback":true}`
 2. `twstats` 取樣器：D1、D2 完成；D3、D5、D6 不做，D4 併入 KVR R1（ROADMAP D 章）
 3. ~~硬體 QoS 固定／自動模式（E4～E8）~~：2026-11-18 捨棄，頻寬管理頁已移除
-4. `tw-roamd` 資料轉 JSON、WireGuard 狀態、CGNAT 偵測（比對對外位址）
+4. ~~`tw-roamd` 資料轉 JSON、WireGuard 狀態~~（2026-11-20 完成）；CGNAT 偵測（比對對外位址）還沒做
 5. ~~黑潮 DNS 統計轉接（G9）~~：完成（黑潮頁「儀表板」分頁）
-6. 本機在第 6 節新增的約定：`speedtest`、6.1 的排程功能（暫停上網時間、訪客時效、漫遊引導）
+6. 本機在第 6 節新增的約定：~~`speedtest`~~（決定不提供）、6.1 的排程功能（~~暫停上網時間~~ 71ab6e7 完成、訪客時效、~~漫遊引導~~ 完成）
 7. ~~修 `ralink.c` 的 Wi-Fi 掃描解析~~：d8c9062 完成並實機確認
 8. ~~韌體版本檢查~~：已改由瀏覽器查 GitHub，不用做
 
-## 9. 目前硬體與韌體狀態（2026-11-20）
+## 9. 目前硬體與韌體狀態（2026-11-23）
 
-- Newifi D3：刷 `1f7ff9e` 前後的版本（黑潮 3.4.0、5G 混合模式、MOD 自動偵測），有線、重開機、黑潮資料區、Wi-Fi 掃描都已實機確認，夜間長測通過。這台就是實機測試機
+- Newifi D3：刷 d5434a2（v2026.11.22 同一個提交的分支編譯，黑潮 3.4.4），有線、重開機、黑潮資料區、Wi-Fi 掃描都已實機確認，夜間長測通過；076d405 的網頁用記憶體副本在 D3 確認過；0bf61c2 有沒有刷進去待確認。這台就是實機測試機
 - 小米 CR6608：使用者正在使用中，**不能動**，等 D3 接手後才刷；尚未實機測試
 - 小米 MI-MINI：暫緩（若做，會用 3.4 核心另外處理）
-- 黑潮 DNS：3.4.0 已整合並在 D3 實機驗證（HANDOFF-LOCAL 5.7）
+- 黑潮 DNS：3.4.4 已整合並在 D3 實機驗證（主路由器也是 3.4.4 時的串接驗證見 HANDOFF-LOCAL 5.7）
 - 路線圖總表：`docs/ROADMAP.md`；舊的 UI 計畫：`docs/UI-PLAN.md`（本文件取代它的階段規劃）
 
 ## 10. 使用者確認的結果（2026-11-13，U0）
@@ -532,6 +532,10 @@ scp -r trunk/user/www/n56u_ribbon_fixed/state.js admin@192.168.2.1:/www/
 | `kuroshio_wan` | `dot.open_wan`、`doh.open_wan` | 開放外網（同時決定韌體防火牆規則） |
 | `kuroshio_access` | `access.mode` | |
 | `kuroshio_log` | （環境變數 `KUROSHIO_LOG`） | |
+| `kuroshio_dns_provider` | `ddns.provider` | DNS 業者：空白＝cloudflare、`duckdns`、`dynu`、`desec`（3.6.0 起） |
+| `kuroshio_acme_provider` | `tls.acme_provider` | 憑證驗證用的業者；空白＝跟 DDNS 同一家（專業模式才顯示） |
+| `kuroshio_duckdns_token`、`kuroshio_dynu_id`、`kuroshio_dynu_secret`、`kuroshio_desec_token` | `dns_account.duckdns_token`、`dynu_client_id`、`dynu_secret`、`desec_token` | 跟 Cloudflare Token 一樣只在記憶體的 UCI 複本；頁面只拿到「有沒有設」（`KURO_SET`），Dynu Client ID 不是密鑰、照常顯示 |
+| `kuroshio_takeover` | （韌體的防火牆與 DHCP） | 接管方式：空白＝dnsmasq 上游、`hijack`＝積極劫持。改了重啟黑潮、DHCP、防火牆 |
 
 規則：
 - **上表的設定用 nvram 改**（表單群組 `KuroshioConf;`），改 UCI 檔裡的同名選項沒有用（會被 nvram 蓋掉）
@@ -717,7 +721,7 @@ trim 把 CDN 冷資料移出記憶體（1.7 MB），RSS 只降 1 MB；評測後�
 
 ### 13.14 黑潮 DNS 3.3.3～3.4.0（2026-11-18～20，摘要）
 - 韌體依序升到 3.3.3（25beed5）、3.3.6（e7588c5；路由器 IPv6 關閉時帶 `upstream.ipv6=0`）、3.3.7（6432347）、**3.4.0**（ace2df1）
-- 3.4.0 串接模式（預設開）：黑潮頁面適配串接狀態與設定（fdc4446）。D3 已驗證串接狀態、共用結果、重新載入不斷線（400 筆 0 失敗）、每秒 40 筆查詢 0 逾時；作者要的 ③④（要動主路由器）、⑥補跑時段 `catchup_window` 還沒做（HANDOFF-LOCAL 5.7）
+- 3.4.0 串接模式（預設開）：黑潮頁面適配串接狀態與設定（fdc4446）。D3 已驗證串接狀態、共用結果、重新載入不斷線（400 筆 0 失敗）、每秒 40 筆查詢 0 逾時；作者要的 ③④（要動主路由器）、⑥補跑時段 `catchup_window` 當時還沒做（③④ 之後在 3.4.4 驗證，見 13.16；⑥仍未做）
 - 記憶體隨快取長大、閒置不回落（約 110 MB），已回報作者，不擋 B6
 
 ### 13.15 網際網路頁「MOD／IPTV 接法」卡片（2026-11-20，40a9205、1f7ff9e，D3 實機）
@@ -726,3 +730,71 @@ trim 把 CDN 冷資料移出記憶體（1.7 MB），RSS 只降 1 MB；評測後�
 - D3 實測：機上盒重開後約 1～2 分鐘偵測到 LAN1；直播約 10 Mbps 只送到 LAN1，接電腦的 LAN2 沒有被灌群播；換台正常（實測多台）
 - 限制：機上盒沒重新要位址（例如只重開路由器）時偵測不到，要重開機上盒；偵測到不會自動取消（在這張卡片改回）
 - 頁面與文件不要顯示或記錄機上盒的 MAC、序號、位址
+
+### 13.16 黑潮 DNS 3.4.4 與狀態頁整理（2026-11-22～23，d5434a2、076d405，D3 實機）
+- 韌體升到 **3.4.4**（d5434a2）：`kuroshio.sh api` 白名單加 `/api/chain`（內容跟 `/api/status` 的 chain 相同）；`UCI_OLD_DEFAULTS` 補 3.3.6～3.3.7 的預設檔 sha256（3.4.0～3.4.4 預設檔沒變）
+- 狀態頁串接卡片照 LuCI `ui-core.js` 的 chainView 重做：狀態標籤看 `state`＋`backupActive`，句子照 API 的 text，原因代碼（例如 `pin-mismatch`）放括號；心跳、登記、下次重試、共用內容、抽查結果、換金鑰的舊指紋。排程表顯示「由上游黑潮提供，暫不補跑」與「等補跑時段」；今天的統計加串接中這台自己解析的次數；記憶體加 `pressure`、`sizes.otherBytes`
+- 進階（專業模式）：`upstream.chain_pin`；社群：`use_hints`、`use_upstreams` 兩個開關
+- 版面（076d405）：「服務」卡片收成結論下面一行；「硬體與效能」改成「效能」，其餘收進「更多細節」（重新整理時記住開合）；串接卡片常看的（上游、心跳、登記、重試）留在外面，指紋、層數、共用內容、抽查收進「更多細節」；磚塊最小寬度 168px（手機固定兩欄）
+- 預覽：`tools/ui-preview/mock/kuroshio` 換成 D3 實機 3.4.4 的回應（指紋、節點 ID、網域、IPv6 前綴都已換掉）
+- D3 實機（主路由器也是 3.4.4）：鎖錯指紋原因 `pin-mismatch`、不向上游登記，改回正確指紋重新串接；D3 關 CDN 置換時上游不再幫它換；主路由器關 `allow_downstream`、黑潮短重啟的結果見 HANDOFF-LOCAL 5.7
+
+### 13.17 黑潮頁面跟上 LuCI 3.5.1（2026-11-27，本機預覽；韌體仍是 3.5.0，等 3.5.1 正式版一起整合）
+- 對照 D3 測試版 3.5.1（v7 a4269c7）的 LuCI 頁面與 `ui-core.js`，把 3.5.1 新增的狀態與設定補進 `tw_kuro.js`、`tw_kuro_conf.js`、`tw_kuro_comm.js`；有 `KuroshioUiCore` 的函式就直接用（`pct`、`freshnessView`、`findingsView`、`reachView`、`paceView`、`cdnStoreText`、`upstreamExtra`、`regionLabel`、`controlSummary`、`benchScope`、`ispGroupText`、`restorePlan`），句子跟 LuCI 一致
+- 狀態頁：新增「發現」「資料新鮮度」「線路」（機房明細、機房健康收進更多細節）「CDN 驗證與資料」卡片；上游卡片加角色與原因、暫停／路徑被擋／攔截等註記、評測範圍；串接卡片加「重新檢查上游黑潮」（`/api/chain/recheck`）；記憶體卡片加模擬與無效回收的說明
+- 日誌頁：新增「查詢紀錄」卡片（`/api/querylog`，開啟 10 分鐘＝`/api/querylog/enable`，可依網域篩選）
+- 設定：過濾的封鎖 TTL、保護社群、清單的 bypass／probe 兩欄（還原時照 `restorePlan` 的 raw 寫回或清掉）；CDN 的驗證節奏、每分鐘驗證數、跨請求評分、多 CDN、應用層、資料庫磁碟額度與「為什麼沒換到台灣」（`/api/cdn/explain`）；進階的上游、解析、評測、掃描、資源池新欄位；`site.min_clients`、`resolver.cache_max` 的「自動」；社群的「分享業者群組」
+- `kuroshio.sh`：`api_action` 白名單加 `/api/memory/trim`
+- 預覽：`tools/ui-preview/mock/kuroshio` 換成 D3 測試版的回應（公網位址換成文件用位址），新增 `api_querylog.json`、`api_cdn_explain.json`；用 `--kuroshio-data` 指向 3.5.1 套件的 `data/dashboard` 看。桌機／手機 × 淺色／深色共 24 張截圖：沒有橫向溢出、沒有 JS 錯誤
+- 還沒做：在 D3 對上真正的 3.5.1 正式版驗證（正式版發布後跟韌體升級一起做）
+
+### 13.18 黑潮 DNS 3.5.2：積極台灣節點（2026-12-01，本機預覽）
+- 3.5.2 新增 `cdn.twFirst`（UCI `config cdn` 的 `option tw_first`，不寫＝開）：CDN 網域的 IPv6 換不到台灣、IPv4 是台灣節點而且不塞時，AAAA 回空答案、HTTPS 記錄拿掉 `ipv6hint`
+- 設定（`tw_kuro_conf.js`）：CDN 台灣節點 →「節點置換」加「積極台灣節點」勾選框（預設照 `K.def('cdn.twFirst')`，沒有就當開），放在「沒有台灣 IPv6 節點時」下面，跟 LuCI cdn.js 同一個位置
+- 狀態（`tw_kuro.js`）：「CDN 驗證與資料」卡片加一句「先不回 IPv6 的次數（`cdn.stats.aaaaSuppressed`）、照常回的次數（`aaaaKeptBusy`）」，`cdn.twFirst.slowerFuse` 跳了時加提醒，`providers` 裡 `busy` 的列出「IPv4 台灣節點很塞」；舊版核心沒有 `cdn.twFirst` 時不顯示
+- 網域說明（`/api/cdn/explain`）：`twFirst.text` 沒有已經接在整體 `text` 後面時，另外列一行（`suppress`、`v4-busy` 3.5.2 已經接上）
+- `kuroshio.sh`：3.5.0～3.5.1 的預設設定檔（`2a3eed58…`）加進 `UCI_OLD_DEFAULTS`；3.5.2 的預設檔只多了 `tw_first` 的註解
+- 預覽：`api_status.json` 加 `cdn.twFirst` 與兩個統計、`api_cdn_explain.json` 加 `twFirst`
+
+### 13.19 黑潮 DNS 3.5.3：安全修正版（2026-12-01，本機預覽；韌體仍是 3.5.2，`Makefile` 等正式版再改）
+- 3.5.3 只有安全修正、沒有新設定欄位：管理介面外來文字一律當純文字、公開頁對外開放時詳細頁改用隨機網址、匯入備份分成兩個入口、串接時上游黑潮的金鑰換了要使用者確認。對照 `v3.5.2...v3.5.3` 的 LuCI 介面（`ui.js`、`status.js`、`advanced.js`、`community.js` 等）、`ui-core.js`、`rpcd.sh` 與 `docs/integration.md` 移植
+- 狀態（`tw_kuro.js`）
+  - 串接卡片：`reason` 是 `key-unconfirmed` 時標籤是「金鑰換了，等你確認」；`chain.pendingKey` 有值時多一列「等待確認的新指紋」（新舊指紋、出現時間）與「接受新的金鑰」按鈕（確認對話框列出新舊指紋 → `POST /api/chain/accept-key?fp=…`，指紋要跟等待確認的相同）；`upstream.hint`（經攔截綁定、沒設 chain_pin 的提醒）列在「提醒」。padavan 的串接卡片是自己寫的（沒有用 `ui-core.js` 的 `chainView`），所以照 `chainView` 3.5.3 的規則手動補
+  - 新卡片「公開頁的詳細頁」（`/api/status` 的 `site`，放在串接後面、上游前面，同 LuCI）：完整網址、是不是隨機路徑；`detailGuessable` 時用提醒樣式；`detailRandom` 時有「重新產生網址」（`POST /api/site/regenerate-detail`，確認後送出）。公開頁關著（`site` 是 `null`）或舊版核心沒有這欄時不顯示。路由器上公開頁預設關閉，平常看不到這張卡
+- 進階（`tw_kuro_conf.js`）「備份與分享」：「匯入 .kuroshio 檔…」換成「匯入分享資料…」與「還原完整備份…」兩個按鈕，說明照 LuCI；還原前先確認；回應的 `preview.restore.text`（會改到哪幾類）接在「已收到…」後面
+  - 還原的上傳網址是 `/kuroshio_import.cgi-restore`：httpd 的 POST 不解析網址查詢字串，所以入口放在路徑。`web_ex.c` 的 `do_kuroshio_import_cgi` 看網址決定呼叫 `kuroshio.sh import-upload restore` 或 `share`（同一個 mime handler `kuroshio_import.cgi*`，上傳檢查不變）
+  - `kuroshio.sh import_upload [share|restore]`：送給黑潮的 `/api/backup/import?mode=…`（同 rpcd.sh 的 `backup_import mode`）。3.5.2 以前的黑潮不看 `mode`，照檔案的種類合併
+- `kuroshio.sh`
+  - `api_action` 白名單加 `/api/chain/accept-key`、`/api/site/regenerate-detail`（同 rpcd.sh）
+  - **開機匯入每日備份**（記憶體模式、剛換到 RWFS）：3.5.3 起 `kuroshio import` 預設只收分享檔，完整備份要加 `--restore`，不加會被拒絕（學習資料每次開機都不見）。`import_restore_flag` 看 `kuroshio import --help` 有沒有 `--restore`，有才加，3.5.2 照舊
+- 外來文字的跳脫（3.5.3「管理介面把外來文字當純文字顯示」）：padavan 三個檔本來幾乎都已經 `esc()`，逐一檢查後補的：
+  - `K.time()`（`tw_kuro.js`）：看不懂的時間原樣回傳時拿掉 `< > & " '`。很多地方把 `K.time()` 的結果直接接進 HTML（串接卡片、排程工作、社群的自我檢查、好友的自動封鎖時間、邀請碼建立時間、DDNS 上次檢查等），在這裡統一處理
+  - 上游表格的平均延遲（`avgMs`）、串接的層數（`depth`）與連續失敗（`failures`）原本直接接字串，改成 `esc()`
+  - 社群頁的確認按鈕：參數用「|」分隔，確認句裡有對方的網域與新指紋（外來文字），先把「|」換成全形，免得錯位成別的路徑或參數（顯示時本來就 `esc()`）
+  - 預覽時把 `/api/status` 換成在串接、上游、詳細頁、錯誤紀錄、提醒放 `<img onerror>` 的資料：頁面顯示原文字、沒有執行（`window.__xss` 是 0），確認對話框也是
+- 沒有移植的
+  - `BUILD = '3.5.3'`（LuCI 的快取版本）、`ui.js` 新增的 `text()`／`esc()`、`T()` 取代 `E()` 的改法：LuCI 專用，padavan 自己用字串組 HTML＋`esc()`
+  - 網路路徑卡片的 `T()`：padavan 的狀態頁沒有「網路路徑」卡片（路徑的提醒在 `warnings`，本來就 `esc()`）
+  - `fields.json` 的 `site.detailPath` 說明：只有 Windows／Linux 設定頁有這欄，LuCI 沒有，padavan 照 LuCI 不放
+  - 公開頁的 `detail.html`（`{{DETAIL_HIDE}}`）、IIS、`kuroshio chain accept-key` 指令：核心與公開頁的事，跟著套件更新
+  - `ui-core.js` 的 `chainView` 多了 `pending`：padavan 沒用 `chainView`（見上面），不用改偵測
+- 預覽：`api_status.json` 的 `chain` 改成「金鑰換了、等確認」（`state: released`、`reason: key-unconfirmed`、`pendingKey`、`trustedKeys`），加 `site`（對外開放、隨機路徑），看得到兩個新按鈕
+- 還沒做／要注意
+  - D3 實機：3.5.3 正式版發布、改 `Makefile` 之後，確認兩個匯入入口（分享檔用「還原完整備份」、完整備份用「匯入分享資料」都要被拒絕，訊息照黑潮的原因顯示）、記憶體模式開機匯入有加 `--restore`、`accept-key` 與 `regenerate-detail` 經 `kuroshio_api.cgi` 送得到
+  - httpd 改了 `web_ex.c`（上面那一行），要編譯才驗證得到
+  - 隨機詳細頁路徑存在黑潮的快照目錄：記憶體模式重新開機後是不是沿用（每日備份有沒有帶到）沒有確認；路由器上公開頁預設關閉，影響不大
+  - 同類問題、這次沒動：`tw_kuroshio.asp` 用 `<xmp>` 放自訂規則與 UCI 原文，內容裡有 `</xmp>` 會提早結束（自訂規則可能來自還原的完整備份）。要改 httpd 的輸出（`nvram_dump`）或改成 JSON 字串，另外處理
+
+### 13.20 黑潮 DNS 3.6.0～3.6.2：DNS 業者與積極劫持（2026-12-05，cef3830、f9d11b7，CI 編譯通過）
+- DNS 業者（照 PORTING.md 的 Padavan 一節）
+  - 「網域與憑證」卡片：DNS 業者下拉、「怎麼申請」說明、依業者顯示的 Token 欄位（`dep` 可以是函式）、專業模式的「憑證驗證用的業者」。Cloudflare 才有 proxied、zone；DuckDNS 沒有 TTL
+  - 網域提醒用黑潮的 `ui-core.js`（`/kuroshio-shared/ui-core.js` 的 `dnsNameHints`）；`block` 等級的提醒在 `pageHooks.beforeSave()` 擋下存檔。頁面設 `needCore: true` 等 ui-core 載入才畫
+  - 韌體 DDNS（`ddns_enable_x`）也更新同一個網域時，卡片提醒會互相蓋掉（`KURO_FW_DDNS`）
+  - deSEC：dedyn.io 2026-09-21 起暫停新註冊（`desecPausedNote`），註冊流程沒有做
+  - `kuroshio.sh` 的憑證：依業者帶 acme.sh 的環境變數（`CF_Token`、`DuckDNS_Token`、`Dynu_ClientId`／`Dynu_Secret`、`DEDYN_TOKEN`，後三個 `--dnssleep 60`）；續期看 `kuroshio cert-info`：剩餘天數小於有效期的三分之一（看不到有效期時 30 天）才續，網域不在 SAN 裡或驗證方式換了就重新申請
+  - `Advanced_kuroshio.asp`（舊頁）只顯示業者、連到新頁設定
+- 積極劫持：「服務」卡片的「DNS 接管方式」，下面的狀態面板顯示 IPv4／IPv6 會怎麼做、ULA 位址（`KURO_NET`）、跟 DHCP 頁「全部 DNS 轉向路由器」的關係。後端見 HANDOFF-LOCAL 的「黑潮 DNS 積極劫持」
+- 3.6.2：只改 Windows 的監聽與錯誤訊息，padavan 的行為不變；狀態卡「新設定無法套用」本來就顯示 `reload.error`，3.6.2 起會帶出綁不上的位址與原因
+- 預覽：`ui-preview-kuro361`（`--kuroshio-data` 指到 3.6.1 的 `data/`），`mock/kuroshio/api_ddns.json` 換成 3.6.1 的格式（`provider`、`throttled`、`skipped`）
+- D3 實機（2026-12-05，v2026.12.05）：積極劫持的 IPv4、IPv6 都驗證過（見 HANDOFF-LOCAL）；關掉後 ULA 改成留到重新開機
+- 還沒做／要注意：三家新業者的實際申請沒有測（要真的帳號）

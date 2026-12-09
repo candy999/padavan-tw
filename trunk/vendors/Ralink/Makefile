@@ -16,6 +16,13 @@ PART_ALIGN      = $(if $(filter y,$(CONFIG_MTD_NAND_MTK) $(CONFIG_MTD_NAND_RALIN
 
 # === Load Address ===
 LOAD_ADDR       = $(if $(filter $(CONFIG_PRODUCT),MT7621),81001000,80000000)
+# padavan-tw：5.10 試驗核心沒有 MTK 的 ER35 處理，不必空出低端 16 MB，連結在 0x80001000（跟 OpenWrt 一樣）；
+# 載入位址照 vmlinux 的 _text 取，4.4 不變
+ifeq ($(LINUXDIR),linux-5.10.x)
+LOAD_ADDR       = $(shell $(CROSS_COMPILE)nm $(ROOTDIR)/$(LINUXDIR)/vmlinux 2>/dev/null | awk '$$3=="_text"{print substr($$1,length($$1)-7)}')
+# 檔名與標頭的核心版本（標頭名稱欄前 2 個位元組；升級檢查只看 ProductID，不看這裡）
+FIRMWARE_KERNEL_VER = 5.10
+endif
 
 # === Entry address command ===
 ifeq ($(CONFIG_WITHOUT_KERNEL),y)

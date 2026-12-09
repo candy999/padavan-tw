@@ -248,8 +248,8 @@ struct nvram_pair router_defaults[] = {
 	{ "wl_HT_AMSDU", "0" },
 	{ "wl_HT_BAWinSize", "64" },
 #endif
-	{ "wl_HT_80211KV", "1" },	/* padavan-tw：802.11k/v 預設開啟；802.11r 相容性較差，維持關閉 */
-	{ "wl_HT_80211R", "0" },
+	{ "wl_HT_80211KV", "1" },	/* padavan-tw：802.11k/v/r 預設開啟（2026-11-20 起 r 也開）；看到 r 就連不上的舊裝置改連 IoT 網路（第二個 SSID 不宣告 k/v/r） */
+	{ "wl_HT_80211R", "1" },
 	{ "wl_HT_MpduDensity", "5" },
 	{ "wl_HT_AutoBA", "1" },
 	{ "wl_VgaClamp", "0" },
@@ -303,9 +303,9 @@ struct nvram_pair router_defaults[] = {
 	{ "rt_macmode", "disabled" },
 	{ "rt_mrate", "2" },
 	{ "rt_mode", "ap" },
-	{ "rt_HT_BW", "0" },		/* padavan-tw：2.4G 預設 20 MHz（台灣住宅密集，40 MHz 會互相干擾、反而變慢） */
+	{ "rt_HT_BW", "1" },		/* padavan-tw：2.4G 預設 40 MHz（使用者決定 2026-12-01：都很壅擠，硬擠還是比較快；共存偵測關閉，不會自動退回 20 MHz） */
 	{ "rt_HT_EXTCHA", "1" },
-	{ "rt_HT_OpMode", "1" },
+	{ "rt_HT_OpMode", "0" },	/* padavan-tw：Greenfield 關（跟 5G 的實測結論一致；預設 g/n 模式下驅動本來就寫 0，只有改成純 N 才有差） */
 	{ "rt_wme", "1" },
 	{ "rt_wme_no_ack", "off" },
 	{ "rt_IgmpSnEnable", "1" },
@@ -349,7 +349,7 @@ struct nvram_pair router_defaults[] = {
 	{ "rt_HT_RDG", "0" },
 	{ "rt_HT_AMSDU", "1" },
 	{ "rt_HT_80211KV", "1" },
-	{ "rt_HT_80211R", "0" },
+	{ "rt_HT_80211R", "1" },
 	{ "rt_HT_MpduDensity", "5" },
 	{ "rt_band_steering", "0" },	/* band steering AP 2.4Ghz */
 #if defined (USE_WID_2G) && (USE_WID_2G==7615 || USE_WID_2G==7915)
@@ -860,6 +860,13 @@ struct nvram_pair router_defaults[] = {
 	{ "kuroshio_enable", "1" },
 	{ "kuroshio_domain", "" },		/* 綁定網域（DDNS、憑證、加密 DNS、公開頁） */
 	{ "kuroshio_cf_token", "" },		/* Cloudflare API Token（DDNS 與憑證共用） */
+	/* 黑潮 3.6.0 起的 DNS 業者（DDNS 與憑證 DNS 驗證）：空白 = cloudflare；每家的 token 分開存，換業者不會蓋掉 */
+	{ "kuroshio_dns_provider", "" },	/* cloudflare／duckdns／dynu／desec */
+	{ "kuroshio_acme_provider", "" },	/* 憑證驗證用的業者；空白 = 跟 DDNS 同一家 */
+	{ "kuroshio_duckdns_token", "" },
+	{ "kuroshio_dynu_id", "" },		/* Dynu OAuth2 Client ID（不是密鑰） */
+	{ "kuroshio_dynu_secret", "" },		/* Dynu OAuth2 Secret */
+	{ "kuroshio_desec_token", "" },
 	{ "kuroshio_acme_email", "" },
 	{ "kuroshio_ddns", "0" },
 	{ "kuroshio_dot", "0" },
@@ -869,6 +876,7 @@ struct nvram_pair router_defaults[] = {
 	{ "kuroshio_doh_wan_port", "443" },	/* 外面連進來的埠（防火牆轉到 kuroshio_doh_port） */
 	{ "kuroshio_wan", "0" },		/* 加密 DNS 開放外網（只有台灣 IP 能連，由黑潮 DNS 判斷） */
 	{ "kuroshio_access", "taiwan" },	/* taiwan／open */
+	{ "kuroshio_takeover", "" },		/* DNS 接管方式：空白 = dnsmasq 上游；hijack = 積極劫持（53 埠轉回路由器、DHCP／RA 只發路由器，IPv6 用 ULA） */
 	{ "kuroshio_log", "warn" },
 #endif
 
@@ -1013,6 +1021,10 @@ struct nvram_pair router_defaults[] = {
 	{ "di_port3", "53" },
 	{ "di_port4", "53" },
 	{ "di_port5", "53" },
+	{ "tw_wan_watch", "1" },			/* padavan-tw：連外中斷自動重新連線 WAN（tw_stats.c） */
+	{ "tw_defaults_ver", "3" },			/* padavan-tw：出廠預設值的版本（新機器直接是最新；舊機器升級時由 tw_migrate.c 換掉舊預設值） */
+	{ "tw_pause_until", "" },			/* padavan-tw：暫停上網的定時恢復「MAC=到期 Unix 秒」（tw_pause.c） */
+	{ "tw_wan_watch_sec", "30" },			/* padavan-tw：連外中斷幾秒後重新連線（30～600） */
 
 	{ "fw_pt_pppoe", "0" },
 
@@ -1087,22 +1099,75 @@ struct nvram_pair router_defaults[] = {
 	{ "ether_flow_lan7", "0" },
 #endif
 #endif
-	{ "hw_nat_mode", "1" },
+	{ "hw_nat_mode", "1" },	/* padavan-tw：有線與 Wi-Fi 都卸載（效能最佳）。Wi-Fi 下載卡住的根本原因（硬體 NAT 表 16K）已改成 4K 並鎖死（docs/WIFI-STABILITY.md） */
 	{ "sw_nat_mode", "0" },
+#if defined(USE_HW_NAT)
+	/* padavan-tw：SQM（封包排序，tw-sqm）。預設取向：低延遲、小封包優先、盡量跑滿速（不是速度最大化）。
+	 * 設計與每個值的意義：核心移植試編/SQM頁面選項說明.md。軟體只分類、硬體 QDMA 排序；平常不限速、不額外丟包 */
+	{ "twq_mode", "2" },	/* 0 關閉、1 只排序、2 排序＋自動介入 */
+	{ "twq_threaded", "1" },	/* 多線程收包：1 低延遲、0 最大速率 */
+	{ "twq_wifi", "1" },	/* Wi-Fi 也排序（上傳、下載都進 QDMA；下載另在無線介面排序＋WMM） */
+	{ "twq_classes", "4" },
+	{ "twq_prio_rate", "30" },	/* Mbps */
+	{ "twq_top_rate", "5" },	/* Mbps */
+	{ "twq_bg_weight", "1" },
+	{ "twq_small_len", "256" },	/* 位元組 */
+	{ "twq_class_method", "avg" },
+	{ "twq_udp_rt_len", "0" },
+	{ "twq_trust_dscp", "0" },
+	{ "twq_prio_ports", "" },
+	{ "twq_prio_ips", "" },
+	{ "twq_bulk_ports", "" },
+	{ "twq_bulk_ips", "" },
+	{ "twq_down_mode", "1" },
+	{ "twq_up_mode", "0" },	/* 12/8 實測：限上傳時交換器叫正在上傳的電腦暫停，它自己的延遲變 309～621 ms，預設不介入 */
+	{ "twq_cap_method", "B" },
+	{ "twq_plan_down", "0" },
+	{ "twq_plan_up", "0" },
+	{ "twq_reflectors", "1.1.1.1 168.95.1.1 101.101.101.101" },	/* Cloudflare、HiNet、TWNIC（跟 tw-stats 同一組） */
+	{ "twq_idle_interval", "5" },
+	{ "twq_rtt_samples", "5" },
+	{ "twq_base_window", "600" },
+	{ "twq_rtt_high", "20" },
+	{ "twq_rtt_low", "8" },
+	{ "twq_load_pct", "70" },
+	{ "twq_min_load", "20" },
+	{ "twq_confirm_n", "6" },
+	{ "twq_confirm_k", "4" },
+	{ "twq_ctl_interval", "2" },
+	{ "twq_settle_sec", "3" },
+	{ "twq_step_down", "5" },
+	{ "twq_step_up", "5" },
+	{ "twq_up_hold", "3" },
+	{ "twq_floor_pct", "75" },
+	{ "twq_floor_min", "5" },
+	{ "twq_min_hold", "10" },
+	{ "twq_release_pct", "50" },
+	{ "twq_release_sec", "15" },
+	{ "twq_giveup_sec", "20" },
+	{ "twq_lockout_min", "15" },
+	{ "twq_max_per_hour", "6" },
+	{ "twq_fail_rounds", "3" },
+	{ "twq_fail_hold", "10" },
+#endif
 	/* padavan-tw：每天自動重選頻道（只在頻道設為自動、Wi-Fi 閒置時；預設凌晨 4 點） */
 	{ "tw_acs_daily", "1" },
 	/* padavan-tw：輕量漫遊中控（觀察模式：只記錄、不引導） */
 	{ "tw_roam_enable", "1" },
 	{ "tw_roam_weak", "-75" },	/* 弱訊號門檻（dBm） */
 	{ "tw_acs_hour", "4" },
+	{ "tw_acs_adj", "1" },	/* padavan-tw：5G 選頻後避開強的緊鄰頻道（I13）；2026-11-21 D3 實機驗證：運作中換頻道表 13 次都正常換回 */
 #if defined(USE_SFE)
 	{ "sfe_enable", "2" },		/* Software Offload Routing IPv4/IPv6 */
 #endif
 	{ "fw_syn_cook", "0" },		/* Prevent SYN Flood Attack */
+	{ "fw_dns_notrack", "1" },	/* 路由器自己的 DNS 不進連線追蹤（raw 表 CT --notrack） */
 	{ "fw_mac_drop", "0" },
 	{ "nf_nat_type", "1" },
 	{ "nf_nat_loop", "1" },
-#if (BOARD_RAM_SIZE > 128)
+#if (BOARD_RAM_SIZE >= 256)
+	{ "nf_max_conn", "65536" },	/* 黑潮 DNS 每秒 200 筆新網域時，往上游的 UDP 53 就有 1 萬多筆追蹤；32768 約每秒 300 筆會滿 */
+#elif (BOARD_RAM_SIZE > 128)
 	{ "nf_max_conn", "32768" },
 #elif (BOARD_RAM_SIZE > 32)
 	{ "nf_max_conn", "16384" },

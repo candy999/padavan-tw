@@ -1,0 +1,8 @@
+# 不套用的 OpenWrt 補丁，一行一個：<組>/<檔名>
+# 5.10.276 已用另一種寫法修掉同一個問題（codel_dequeue_drop／fq_codel_dequeue_drop）
+pending-5.10/620-net_sched-codel-do-not-defer-queue-length-update.patch
+# 跟 Newifi3 無關：MT7622／MT7623 的 PCIe 驅動、MikroTik 平台、RedBoot 分割、USB 攝影機
+backport-5.10/822-v5.13-advertise-lack-of-built-in-msi-handling.patch
+pending-5.10/270-platform-mikrotik-build-bits.patch
+pending-5.10/420-mtd-redboot_space.patch
+ramips/810-uvc-add-iPassion-iP2970-support.patch

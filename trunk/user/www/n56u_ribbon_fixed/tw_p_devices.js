@@ -2,7 +2,7 @@
 var DV = { list: null, src: null, filter: 'all', q: '', mac: '' };
 var DV_TYPE = { phone: ['phone', '手機／平板'], computer: ['computer', '電腦'], tv: ['tv', '電視'], game: ['game', '遊戲機'], iot: ['iot', '智慧家電'],
 	nas: ['nas', 'NAS'], camera: ['camera', '監視器'], router: ['router', '路由器／AP'], other: ['other', '其他'] };
-var DV_FILTERS = [['all', '全部'], ['wifi', 'Wi-Fi'], ['wired', '有線'], ['guest', '訪客'], ['weak', '訊號弱'], ['offline', '離線／暫停']];
+var DV_FILTERS = [['all', '全部'], ['wifi', 'Wi-Fi'], ['wired', '有線'], ['guest', 'IoT'], ['weak', '訊號弱'], ['offline', '離線／暫停']];
 
 function page_init() {
 	DV.mac = TW.macColon(TW.qs('mac'));
@@ -22,12 +22,26 @@ function dv_pause_of(mac) {
 	for (var i = 0; i < MFLIST.length; i++) if (TW.macKey(MFLIST[i][0]) == k) return { index: i };
 	return null;
 }
+/* 定時恢復（tw_pause_until：「MAC=到期 Unix 秒」以空白分隔；路由器的 watchdog 到期時從封鎖清單拿掉） */
+function dv_pause_map() {
+	var m = {};
+	String(NV.pause_until || '').split(/\s+/).forEach(function (x) { var p = x.split('='); if (p.length == 2 && +p[1] > 0) m[TW.macKey(p[0])] = +p[1]; });
+	return m;
+}
+function dv_pause_until(mac) { return dv_pause_map()[TW.macKey(mac)] || 0; }
+function dv_pause_str(m) { return Object.keys(m).map(function (k) { return k + '=' + m[k]; }).join(' '); }
+function dv_until_text(mac) {
+	var t = dv_pause_until(mac);
+	if (!t) return '';
+	var d = new Date(t * 1000), now = new Date();
+	return '（' + (d.toDateString() == now.toDateString() ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ') + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ' 自動恢復）';
+}
 function dv_name(d) { return d.name || d.hostname || TW.maskMac(d.mac); }
 function dv_conn_text(d) {
-	if (!d.online) return d.paused ? '已暫停上網' : '離線' + (d.last_seen_ts ? '（' + TW.fmtAgo(d.last_seen_ts) + '）' : '');
+	if (!d.online) return d.paused ? '已暫停上網' + dv_until_text(d.mac) : '離線' + (d.last_seen_ts ? '（' + TW.fmtAgo(d.last_seen_ts) + '）' : '');
 	if (d.conn == 'wired') return '有線';
 	if (d.conn == 'wired_guess') return '有線，或剛離開 Wi-Fi';
-	var s = d.conn == 'guest' ? '訪客 Wi-Fi' : 'Wi-Fi';
+	var s = d.conn == 'guest' ? 'IoT Wi-Fi' : 'Wi-Fi';
 	if (d.band) s += ' ' + d.band + ' GHz';
 	if (d.ap) s += ' · ' + d.ap;
 	return s;
@@ -91,7 +105,7 @@ function dv_render() {
 			dev: '<div class="tw-dev"><span class="tw-dev-ico" title="' + U.esc(t[1]) + '">' + U.icon(t[0], 18) + '</span><span class="tw-dev-text">' +
 				'<a class="tw-dev-name" href="tw_devices.asp?mac=' + encodeURIComponent(d.mac) + '">' + U.esc(dv_name(d)) + '</a>' +
 				'<span class="tw-dev-sub">' + U.esc(U.maskMac(d.mac)) + (d.disconnects_today ? ' · 今天斷線 ' + d.disconnects_today + ' 次' : '') + '</span></span></div>',
-			conn: (d.paused && d.online ? '<span class="tw-inline">' + U.chip('warn', '已暫停上網') + '<span>' + U.esc(dv_conn_text(d)) + '</span></span>' : U.esc(dv_conn_text(d))),
+			conn: (d.paused && d.online ? '<span class="tw-inline">' + U.chip('warn', '已暫停上網' + dv_until_text(d.mac)) + '<span>' + U.esc(dv_conn_text(d)) + '</span></span>' : U.esc(dv_conn_text(d))),
 			signal: signal,
 			ip: d.ip ? '<span class="tw-inline"><span class="tw-num">' + U.esc(d.ip) + '</span>' + (d.static_ip ? U.chip('info', '固定') : '') + '</span>' : '<span class="tw-muted">--</span>',
 			since: d.online && d.since_s != null ? U.fmtDur(d.since_s) : '<span class="tw-muted">--</span>',
@@ -101,7 +115,8 @@ function dv_render() {
 	U.set('dv-list', U.table({ cols: [{ key: 'dev', label: '裝置', cls: 'tw-cell-main' }, { key: 'conn', label: '連線方式' }, { key: 'signal', label: '訊號' },
 		{ key: 'ip', label: 'IP 位址' }, { key: 'since', label: '這次上線' }, { key: 'act', label: '動作', cls: 'tw-right' }], rows: rows,
 		empty: DV.q ? '找不到符合的裝置' : '這個分類沒有裝置' }));
-	U.set('dv-note', r.partial ? '<div class="tw-partial">' + U.icon('info', 14) + '<span>頻段、連到哪台 AP、上線時間與斷線紀錄之後的版本才有。目前的資料分不出「有線」和「剛離開 Wi-Fi」，所以沒有 Wi-Fi 訊號的裝置都標成「有線，或剛離開 Wi-Fi」。</span></div>' : '');
+	U.set('dv-note', r.partial ? '<div class="tw-partial">' + U.icon('info', 14) + '<span>' + (r.wifi_detail ? '' : '暫時讀不到 Wi-Fi 頻段與上線時間。') +
+		'路由器分不出「有線」和「剛離開 Wi-Fi」，所以 Wi-Fi 上找不到的裝置都標成「有線，或剛離開 Wi-Fi」。斷線紀錄在每台裝置的詳情頁。</span></div>' : '');
 }
 
 /* ---------- 詳情 ---------- */
@@ -122,7 +137,7 @@ function dv_detail_init() {
 }
 function dv_detail_render(d, r) {
 	var U = TW, sg = U.signal(d.signal_dbm), t = DV_TYPE[d.type] || DV_TYPE.other;
-	var chip = !d.online ? U.chip(d.paused ? 'warn' : 'unknown', d.paused ? '已暫停上網' : '離線') : (d.signal_dbm != null ? U.chip(sg.state, '訊號' + sg.label) : U.chip('ok', '在線'));
+	var chip = !d.online ? U.chip(d.paused ? 'warn' : 'unknown', d.paused ? '已暫停上網' + dv_until_text(d.mac) : '離線') : (d.signal_dbm != null ? U.chip(sg.state, '訊號' + sg.label) : U.chip('ok', '在線'));
 	var sub = [dv_conn_text(d)];
 	if (d.ip) sub.push(d.ip + (d.static_ip ? '（固定）' : '（DHCP）'));
 	sub.push(U.maskMac(d.mac));
@@ -136,9 +151,9 @@ function dv_detail_render(d, r) {
 	h += U.metric({ label: '訊號強度', value: d.signal_dbm != null ? d.signal_dbm : '--', unit: d.signal_dbm != null ? 'dBm' : '', state: d.signal_dbm != null ? sg.state : '',
 		ref: d.signal_dbm != null ? '建議 -65 dBm 以上' : (d.conn == 'wired' ? '有線連線' : '') });
 	h += U.metric({ label: '連線速率（下行／上行）', value: d.tx_rate_mbps != null ? d.tx_rate_mbps + ' / ' + (d.rx_rate_mbps == null ? '--' : d.rx_rate_mbps) : '--', unit: d.tx_rate_mbps != null ? 'Mbps' : '',
-		ref: d.tx_rate_mbps == null ? '之後的版本才有' : 'Wi-Fi 協商速率，不是實際流量' });
+		ref: d.tx_rate_mbps == null ? (d.conn == 'wifi' || d.conn == 'guest' ? '驅動沒有回報速率' : '只有 Wi-Fi 裝置有') : 'Wi-Fi 協商速率，不是實際流量' });
 	h += U.metric({ label: '今天斷線', value: d.disconnects_today != null ? d.disconnects_today : '--', unit: d.disconnects_today != null ? '次' : '', state: d.disconnects_today > 2 ? 'bad' : (d.disconnects_today ? 'warn' : ''),
-		ref: d.disconnects_today == null ? '之後的版本才有' : '' });
+		ref: d.disconnects_today == null ? (d.conn == 'wifi' || d.conn == 'guest' ? '漫遊中控有紀錄才看得到' : '只有 Wi-Fi 裝置有') : '從今天 0 點算' });
 	h += U.metric({ label: '今天用量', value: d.usage_today_bytes != null ? U.fmtBytes(d.usage_today_bytes) : '--',
 		ref: d.usage_today_bytes == null ? '硬體 NAT 會繞過計數，只有 Wi-Fi 驅動統計得到' : 'Wi-Fi 驅動統計' });
 	h += '</div>';
@@ -150,9 +165,15 @@ function dv_detail_render(d, r) {
 	U.mount(h);
 }
 function dv_history(r) {
-	var U = TW, g = U.guard(r, { unavailable: '訊號歷史、斷線與漫遊紀錄之後的版本才有' });
+	var U = TW, g = U.guard(r, { unavailable: '漫遊中控關閉時沒有訊號歷史、斷線與漫遊紀錄（Wi-Fi 頁「多台 AP 與漫遊」可以打開）' });
 	if (g) { ['dv-signal', 'dv-advice', 'dv-events'].forEach(function (id) { U.set(id, g); }); return; }
 	var d = DV.dev;
+	/* 今天斷線：漫遊中控的 24 小時斷線紀錄裡、今天 0 點以後的 */
+	if (d && r.disconnects) {
+		var t0 = new Date(); t0.setHours(0, 0, 0, 0);
+		var n = r.disconnects.filter(function (x) { return x.ts * 1000 >= t0.getTime(); }).length;
+		if (d.disconnects_today !== n) { d.disconnects_today = n; dv_detail_render(d); }
+	}
 	if (r.signal && r.signal.values) {
 		U.set('dv-signal', U.chart({ series: [{ values: r.signal.values, color: 'var(--text)', label: '訊號（dBm）' }], step: r.signal.step, start: r.signal.start,
 			height: 180, min: -95, max: -40, bands: [{ from: -65, to: -40, color: 'var(--good-soft)' }, { from: -75, to: -65, color: 'var(--warn-soft)' }, { from: -95, to: -75, color: 'var(--bad-soft)' }],
@@ -229,21 +250,39 @@ function dv_pause(mac) {
 		return;
 	}
 	if (MFLIST.length >= 64) { U.toast('封鎖清單已滿（64 筆）', 'bad'); return; }
+	var night = new Date(); night.setHours(22, 0, 0, 0);
+	var late = Date.now() > night.getTime() - 30 * 60 * 1000;	/* 21:30 以後「到今晚 10 點」沒意義 */
 	var body = '<p><b>' + U.esc(dv_name(d)) + '</b> 會立刻不能上網，也連不到家裡其他裝置；隨時可以恢復。</p>' +
-		'<div class="tw-field"><span class="tw-field-label">暫停多久</span><div class="tw-seg"><button type="button" aria-pressed="true">直到我恢復</button>' +
-		'<button type="button" disabled title="之後的版本才有">1 小時</button><button type="button" disabled title="之後的版本才有">到今晚 10 點</button></div>' +
-		'<div class="tw-help">定時自動恢復之後的版本才能使用。</div></div>';
+		'<div class="tw-field"><span class="tw-field-label">暫停多久</span><div class="tw-seg" id="dv-pause-for"><button type="button" aria-pressed="true" onclick="dv_pause_pick(this,0)">直到我恢復</button>' +
+		'<button type="button" aria-pressed="false" onclick="dv_pause_pick(this,3600)">1 小時</button>' +
+		'<button type="button" aria-pressed="false"' + (late ? ' disabled title="已經過了 9 點半"' : '') + ' onclick="dv_pause_pick(this,-1)">到今晚 10 點</button></div>' +
+		'<div class="tw-help">時間到路由器會自動恢復（路由器要開著；剛開機、時間還沒對好時會稍晚一點）。</div></div>';
 	var extra = { macfilter_num_x_0: MFLIST.length };
+	var until = dv_pause_map();
+	delete until[U.macKey(d.mac)];
+	extra.tw_pause_until = dv_pause_str(until);
+	DV.pauseExtra = extra; DV.pauseMac = U.macKey(d.mac);
 	if (NV.mf_mode != '2') extra.macfilter_enable_x = '2';
 	U.listAdd({ sid: 'FirewallConfig;', group: 'MFList', title: '暫停上網？', body: body, ok: '暫停上網', danger: true,
 		impacts: ['防火牆重新載入（約 2 秒，其他裝置不受影響）'].concat(NV.mf_mode != '2' ? ['同時開啟 MAC 過濾的「封鎖清單」模式'] : []),
 		fields: { macfilter_list_x_0: U.macKey(d.mac), macfilter_time_x_0: '00002359', macfilter_date_x_0: '1111111' }, extra: extra });
 }
+function dv_pause_pick(btn, secs) {
+	[].forEach.call(btn.parentNode.children, function (b) { b.setAttribute('aria-pressed', b == btn ? 'true' : 'false'); });
+	var m = dv_pause_map(), t;
+	delete m[DV.pauseMac];
+	if (secs) {
+		if (secs < 0) { var n = new Date(); n.setHours(22, 0, 0, 0); t = Math.floor(n.getTime() / 1000); }
+		else t = Math.floor(Date.now() / 1000) + secs;
+		m[DV.pauseMac] = t;
+	}
+	DV.pauseExtra.tw_pause_until = dv_pause_str(m);
+}
 function dv_resume(mac) {
 	var U = TW, d = dv_find(mac), p = dv_pause_of(mac);
 	if (!p) { U.toast('在封鎖清單裡找不到這台裝置，請重新整理', 'bad'); return; }
 	U.listDel({ sid: 'FirewallConfig;', group: 'MFList', title: '恢復上網？', body: '<p><b>' + U.esc(dv_name(d)) + '</b> 會恢復上網。</p>', ok: '恢復上網',
-		impacts: ['防火牆重新載入（約 2 秒）'], fields: { MFList_s: p.index }, extra: { macfilter_num_x_0: MFLIST.length } });
+		impacts: ['防火牆重新載入（約 2 秒）'], fields: { MFList_s: p.index }, extra: { macfilter_num_x_0: MFLIST.length, tw_pause_until: (function () { var m = dv_pause_map(); delete m[U.macKey(d.mac)]; return dv_pause_str(m); })() } });
 }
 function dv_wake() {
 	var U = TW, d = DV.dev;

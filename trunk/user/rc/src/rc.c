@@ -78,6 +78,9 @@ nvram_restore_defaults(void)
 	if (restore_defaults)
 		nvram_clear();
 
+	/* padavan-tw：升級前的 tw_defaults_ver（下面補預設值時會補上最新版，要先記下來；沒有＝0，回復出廠＝不遷移） */
+	int old_ver = restore_defaults ? 99 : (nvram_get("tw_defaults_ver") ? nvram_get_int("tw_defaults_ver") : 0);
+
 	/* Restore defaults */
 	for (np = router_defaults; np->name; np++) {
 		if (restore_defaults || !nvram_get(np->name)) {
@@ -91,6 +94,13 @@ nvram_restore_defaults(void)
 	}
 
 	klogctl(8, NULL, nvram_get_int("console_loglevel"));
+
+	/* padavan-tw：還是舊出廠預設值的穩定性設定換成新預設（tw_migrate.c） */
+	if (tw_migrate_defaults(old_ver))
+		restore_defaults |= 2;	/* 只用來讓 init_router 存進 Flash */
+	/* padavan-tw：鎖定的穩定性設定，每次開機都套用（tw_migrate.c）；有改就一樣存進 Flash */
+	if (tw_lock_apply())
+		restore_defaults |= 2;
 
 	/* load static values */
 	nvram_modem_type = nvram_get_int("modem_type");
@@ -496,6 +506,13 @@ flash_firmware(void)
 
 	kill_services(svcs, 6, 1);
 
+	/* padavan-tw：寫入約 70 秒，比硬體看門狗最長逾時還久，寫到一半被重開會變磚；確定看門狗停了才寫 */
+	if (tw_wdt_disarm_for_flash() != 0) {
+		start_watchdog();
+		start_watchdog_cpu();
+		return;
+	}
+
 	/* save storage (if changed) */
 	storage_save_time(60);
 	write_storage_to_mtd();
@@ -509,6 +526,7 @@ flash_firmware(void)
 	 * 寫完直接 sync＋reboot()：核心的關機流程會讓 SPI Flash 回到 3-byte 模式，Breed 讀得到新韌體 */
 	if (eval("/tmp/mtd_write", "write", FW_IMG_NAME, FW_MTD_NAME) != 0) {
 		start_watchdog();
+		start_watchdog_cpu();
 		return;
 	}
 	sync();
@@ -772,6 +790,9 @@ init_router(void)
 
 	if (log_remote)
 		start_logger(1);
+
+	/* padavan-tw：升級遷移的紀錄（遷移時 syslogd 還沒啟動） */
+	tw_migrate_log();
 
 	start_dns_dhcpd(is_ap_mode);
 #if defined (APP_SMBD) || defined (APP_NMBD)
@@ -1495,6 +1516,7 @@ static const applet_rc_t applets_rc[] = {
 	{ "tw-mtu-probe",	tw_mtu_probe_main	},
 	{ "tw-roamd",		tw_roamd_main		},
 	{ "tw-stats",		tw_stats_main		},
+	{ "tw-wdt",		tw_wdt_main		},
 	{ "ip-down",		ipdown_main		},
 #if defined (USE_IPV6)
 	{ "ipv6-up",		ipv6up_main		},

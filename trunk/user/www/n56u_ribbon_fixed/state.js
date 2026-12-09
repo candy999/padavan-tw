@@ -65,6 +65,9 @@ function disableCheckChangedStatus(){
 }
 
 function update_internet_status(){
+	/* padavan-tw：新的總覽（index.asp）沒有舊網路地圖的 showMapWANStatus，只有 Main_NetMap.asp 有 */
+	if (typeof(showMapWANStatus) !== 'function')
+		return;
 	if (new_wan_internet == '1')
 		showMapWANStatus(1);
 	else if(new_wan_internet == '2')
@@ -562,9 +565,15 @@ menuL1_link[7] = '';
 menuL1_icon = new Array("", "icon-home", "icon-hdd", "icon-retweet", "icon-globe", "icon-tasks", "icon-random", "icon-wrench");
 
 if (!found_app_vpnsvr()) {
-	menuL1_title[3] = '';
-	menuL1_link[3] = '';
-	menuL1_icon[3] = '';
+	/* padavan-tw：沒有原本的 VPN 伺服器時，「VPN 伺服器」選單改到 WireGuard 伺服器（外出連回家，ROADMAP J4）；
+	 * 原本 WireGuard 只收在「穿透服務」底下，而且有阿里 DDNS／ZeroTier／DDNSTO 時會被擠掉 */
+	if (found_app_wireguard()) {
+		menuL1_link[3] = 'Advanced_wireguard.asp';
+	} else {
+		menuL1_title[3] = '';
+		menuL1_link[3] = '';
+		menuL1_icon[3] = '';
+	}
 }
 if (!found_app_vpncli()) {
 	menuL1_title[4] = '';
@@ -763,8 +772,9 @@ function show_footer(){
 	footer_code = '<div align="center" class="bottom-image"></div>\n';
 	footer_code +='<div align="center" class="copyright"><#footer_copyright_desc#></div>\n';
 	footer_code +='<div align="center">\n';
-	footer_code +='  <span>Developed by © <a href="https://bitbucket.org/padavan/rt-n56u/">Andy Padavan</a> &amp; <a href="https://github.com/hanwckf/padavan-4.4">hanwckf</a> &amp; <a href="https://github.com/MeIsReallyBa/padavan-4.4">MeIsReallyBa</a> &amp; <a href="https://github.com/tsl0922/padavan">tsl0922</a> &amp; <a href="https://github.com/TurBoTse/padavan">TurBoTse</a></span></br>\n';
-	footer_code +='  <span>Firmware distribution is prohibited , Non-Commercial Use Only</span></br>\n';
+	footer_code +='  <span>開發者 © <a href="https://bitbucket.org/padavan/rt-n56u/">Andy Padavan</a>、<a href="https://github.com/hanwckf/padavan-4.4">hanwckf</a>、<a href="https://github.com/MeIsReallyBa/padavan-4.4">MeIsReallyBa</a>、<a href="https://github.com/tsl0922/padavan">tsl0922</a>、<a href="https://github.com/TurBoTse/padavan">TurBoTse</a></span></br>\n';
+	footer_code +='  <span>台灣版 <a href="https://github.com/candy999/padavan-tw">padavan-tw</a> © candy999、Claude</span></br>\n';
+	footer_code +='  <span>禁止散布韌體，僅限非商業用途（Firmware distribution is prohibited, Non-Commercial Use Only）</span></br>\n';
 	footer_code +='</div>\n';
 
 	$("footer").innerHTML = footer_code;
@@ -1721,15 +1731,20 @@ function tw_tabbar(){
 	document.body.appendChild(scrim);
 }
 
-function tw_header_labels(row, n){
+function tw_header_labels(row, n, loose){
 	// 一列全是 th、且欄數符合時，回傳欄位名稱
+	// loose：上游清單表（table-list）有些用 td 當表頭（例如連接埠轉送），整列沒有欄位、文字都很短也算
 	if (!row || !row.cells || row.cells.length < 3 || (n && row.cells.length != n)) return null;
+	if (loose && row.querySelector('input, select, textarea, img, button')) return null;
 	var labels = [];
 	for (var c = 0; c < row.cells.length; c++) {
 		var cell = row.cells[c];
-		if (cell.tagName != 'TH' || cell.colSpan > 1) return null;
-		labels.push((cell.textContent || '').replace(/\s+/g, ' ').trim());
+		if ((cell.tagName != 'TH' && !loose) || cell.colSpan > 1) return null;
+		var t = (cell.textContent || '').replace(/\s+/g, ' ').trim();
+		if (loose && t.length > 24) return null;
+		labels.push(t);
 	}
+	if (loose && labels.filter(function(x){ return x; }).length < 2) return null;
 	return labels;
 }
 
@@ -1763,6 +1778,10 @@ function tw_table_cards(root){
 		var own = null, start = 0;
 		for (var r = 0; r < rows.length && r < 3; r++) {
 			own = tw_header_labels(rows[r]);
+			// td 寫的表頭：要接著一列同欄數、有輸入欄位的新增列，才當成表頭
+			if (!own && /table-list/.test(tb.className) && rows[r + 1] && rows[r + 1].cells.length == rows[r].cells.length &&
+			    rows[r + 1].querySelector('input, select'))
+				own = tw_header_labels(rows[r], 0, true);
 			if (own) { start = r + 1; break; }
 		}
 		if (own && rows.length > start) {

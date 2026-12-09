@@ -319,7 +319,7 @@ var TW = (function () {
 			loading: '讀取中…',
 			empty: '沒有資料',
 			error: '讀取失敗，稍後會自動重試',
-			unavailable: '這個功能之後的版本才能使用',
+			unavailable: '這個韌體沒有提供這項資料',
 			warming: '資料收集中，約需 10 分鐘'
 		};
 		var ic = { loading: 'clock', empty: 'info', error: 'alert', unavailable: 'info', warming: 'clock' }[kind] || 'info';
@@ -584,7 +584,7 @@ var TW = (function () {
 				'wanlink_ip4_man', 'wanlink_ip6_wan', 'wanlink_dns', 'wanlink_bytes_rx', 'wanlink_bytes_tx', 'nf_conntrack_count', 'kuroshio_status'];
 			var body = t + '\n;return {' + names.map(function (n) { return n + ': (typeof ' + n + ' == "function") ? ' + n + '() : null'; }).join(',') +
 				', sys: typeof tw_sys != "undefined" ? tw_sys : null, clients: typeof tw_clients != "undefined" ? tw_clients : [],' +
-				' wl: typeof tw_wl != "undefined" ? tw_wl : {}, dhcp_static: typeof tw_dhcp_static != "undefined" ? tw_dhcp_static : [],' +
+				' wl: typeof tw_wl != "undefined" ? tw_wl : {}, wl2: typeof tw_wl2 != "undefined" ? tw_wl2 : {}, dhcp_static: typeof tw_dhcp_static != "undefined" ? tw_dhcp_static : [],' +
 				' mf: typeof tw_mf != "undefined" ? tw_mf : [], nv: typeof tw_nv != "undefined" ? tw_nv : {}, netdevs: typeof netdevs != "undefined" ? netdevs : null };';
 			/* eslint-disable-next-line no-new-func */
 			var b = (new Function(body))();
@@ -659,12 +659,14 @@ var TW = (function () {
 					ip4: b.wanlink_ip4_wan || '',
 					gw4: b.wanlink_gw4_wan || '',
 					ip6: b.wanlink_ip6_wan || '',
-					dns: b.wanlink_dns ? String(b.wanlink_dns).split(/\s+/).filter(Boolean) : [],
+					dns: b.wanlink_dns ? String(b.wanlink_dns).split(/<br\s*\/?>|\s+/i).filter(Boolean) : [],  // 韌體用 <br/> 分隔（舊頁面直接當 HTML 顯示）
 					uptime_s: b.wanlink_uptime || 0,
 					rx_kbps: b.rx_kbps == null ? null : b.rx_kbps,
 					tx_kbps: b.tx_kbps == null ? null : b.tx_kbps,
 					plan_down_kbps: null, plan_up_kbps: null,
-					series: null
+					series: null,
+					/* PPPoE 的 MAN（例如 eth2.2）從數據機拿到跟區網同一段的位址，韌體沒有套用（net_wan.c 的 udhcpc_bound） */
+					man_conflict: (b.nv.man_err == '1' && b.nv.pppoe_man == '1' && /^\d+\.\d+\.\d+\.\d+$/.test(b.nv.man_ip || '') && b.nv.man_ip != '0.0.0.0') ? { ip: b.nv.man_ip, lan: b.nv.lan_ip || '' } : null
 				};
 				return rstats().then(function (r) {
 					/* 同即時速率：WAN 介面與 WAN 孔（ESW_P0）的歷史逐點取大的（硬體 NAT 的流量只在後者） */
@@ -694,24 +696,27 @@ var TW = (function () {
 				var mfMode = b.nv.macfilter;	/* 0 關閉、1 白名單、2 黑名單 */
 				(b.mf || []).forEach(function (r, i) { blocked[macKey(r[0])] = { index: i }; });
 				Object.keys(b.wl || {}).forEach(function (m) { wl[macKey(m)] = b.wl[m]; });
+				/* tw_wl2（韌體 2026-11-22 起）：[頻段, 訊號, 下行 Mbps, 上行 Mbps, 已連線秒數, IoT] */
+				var wl2 = {}, has2 = Object.keys(b.wl2 || {}).length > 0;
+				Object.keys(b.wl2 || {}).forEach(function (m) { wl2[macKey(m)] = b.wl2[m]; });
 				(b.clients || []).forEach(function (c) {
 					var key = macKey(c[1]), mac = macColon(c[1]);
 					if (!key || seen[key]) return;
 					seen[key] = 1;
-					var st = statics[key], rssi = wl[key], bl = mfMode == '2' ? blocked[key] : null;
+					var st = statics[key], w2 = wl2[key], rssi = w2 ? w2[1] : wl[key], bl = mfMode == '2' ? blocked[key] : null;
 					list.push({
 						mac: mac,
 						name: (st && st.name) || cleanHost(c[2]) || '',
 						hostname: cleanHost(c[2]) || '',
 						type: guessType(c[2], c[3]),
-						conn: rssi != null ? 'wifi' : 'wired_guess',	/* 現有資料分不出有線或剛離開 Wi-Fi */
-						band: null, ap: null,
-						signal_dbm: rssi != null ? rssi : null,
-						tx_rate_mbps: null,
+						conn: w2 ? (w2[5] ? 'guest' : 'wifi') : rssi != null ? 'wifi' : 'wired_guess',	/* 驅動表裡沒有的分不出有線或剛離開 Wi-Fi */
+						band: w2 ? (w2[0] == 5 ? '5' : '2.4') : null, ap: null,
+						signal_dbm: rssi != null && rssi > -127 ? rssi : null,
+						tx_rate_mbps: w2 && w2[2] > 0 ? w2[2] : null, rx_rate_mbps: w2 && w2[3] > 0 ? w2[3] : null,
 						ip: c[0] || (st && st.ip) || '',
 						static_ip: !!st, static_index: st ? st.index : null,
 						online: true,
-						since_s: null,
+						since_s: w2 ? w2[4] : null,
 						paused: !!bl, pause_index: bl ? bl.index : null
 					});
 				});
@@ -725,15 +730,20 @@ var TW = (function () {
 				};
 				Object.keys(statics).forEach(function (k) { offline(k, statics[k], mfMode == '2' ? blocked[k] : null); });
 				if (mfMode == '2') Object.keys(blocked).forEach(function (k) { offline(k, statics[k], blocked[k]); });
-				return withMeta({ devices: list, macfilter_mode: mfMode, static_count: (b.dhcp_static || []).length, pause_count: (b.mf || []).length, partial: true }, 'base');
+				return withMeta({ devices: list, macfilter_mode: mfMode, static_count: (b.dhcp_static || []).length, pause_count: (b.mf || []).length, partial: true, wifi_detail: has2 }, 'base');
 			});
 		},
 		wifi: function () {
 			return base().then(function (b) {
-				var n = Object.keys(b.wl || {}).length;
+				var n = Object.keys(b.wl || {}).length, per = null;
+				if (Object.keys(b.wl2 || {}).length) {
+					per = { '2.4': 0, '5': 0 };
+					Object.keys(b.wl2).forEach(function (m) { per[b.wl2[m][0] == 5 ? '5' : '2.4']++; });
+				}
 				return withMeta({
 					bands: null,
 					clients_total: n,
+					clients_band: per,	/* 各頻段裝置數（含 IoT 網路）；舊韌體沒有 */
 					radio: { '2.4': b.nv.rt_radio == '1', '5': b.nv.wl_radio == '1' },
 					guest: { '2.4': b.nv.rt_guest == '1', '5': b.nv.wl_guest == '1' },
 					channel: { '2.4': b.nv.rt_channel, '5': b.nv.wl_channel },
@@ -744,13 +754,34 @@ var TW = (function () {
 		dns: function () {
 			return base().then(function (b) {
 				if (b.kuroshio_status == null) return withMeta({ available: false }, 'none');
-				return withMeta({
+				var o = {
 					enabled: b.nv.kuroshio_enable == '1',
 					running: b.kuroshio_status >= 1,
 					healthy: b.kuroshio_status == 2,
 					queries: null, blocked: null, cdn_rewrites: null,
 					partial: true
-				}, 'base');
+				};
+				if (!o.running) return withMeta(o, 'base');
+				/* 黑潮 DNS 自己的統計（/api/status 精簡版）：查詢、擋下、CDN 置換、上游、憑證 */
+				return kuroStatus().then(function (k) {
+					if (!k) return withMeta(o, 'base');
+					var t = (k.stats && k.stats.today) || {}, lat = t.latency || {}, ti = k.tls && k.tls.info;
+					o.queries = t.query || 0;
+					o.blocked = t.blocked || 0;
+					o.cdn_rewrites = (k.cdn && k.cdn.stats && k.cdn.stats.rewrites) != null ? k.cdn.stats.rewrites : (t.cdnRewrite || 0);
+					o.hit_pct = t.hitRate != null ? t.hitRate : null;
+					o.p50_ms = lat.hit && lat.hit.p50 != null ? lat.hit.p50 : null;
+					o.miss_p50_ms = lat.miss && lat.miss.p50 != null ? lat.miss.p50 : null;
+					o.version = k.version || null;
+					o.chained = !!(k.chain && k.chain.state == 'chained');
+					o.upstreams = (k.upstreams || []).map(function (u) {
+						var role = { pinned: '固定', auto: '自動', fallback: '備援', chain: '上游黑潮' }[u.role] || u.role || '';
+						return { name: u.id, addr: role, ok: !u.paused && (u.ok > 0 || !u.fail), ms: u.avgMs != null ? Math.round(u.avgMs) : null, paused: !!u.paused };
+					});
+					if (ti && ti.daysLeft != null) o.cert_expiry_ts = Math.round(Date.now() / 1000 + ti.daysLeft * 86400);
+					o.partial = false;
+					return withMeta(o, 'base');
+				});
 			});
 		},
 		cgnat: function () {
@@ -765,12 +796,41 @@ var TW = (function () {
 			});
 		},
 		health: function () {
-			return Promise.all([adapters.wan(), adapters.router(), adapters.wifi(), adapters.dns().catch(function () { return null; }), adapters.devices()]).then(function (a) {
-				return withMeta(healthFromBase(a[0], a[1], a[2], a[3], a[4]), 'base');
+			return Promise.all([adapters.wan(), adapters.router(), adapters.wifi(), adapters.dns().catch(function () { return null; }), adapters.devices(),
+				api('latency').catch(function () { return null; })]).then(function (a) {
+				return withMeta(healthFromBase(a[0], a[1], a[2], a[3], a[4], a[5]), 'base');
 			});
 		},
-		diag: function () { return adapters.health().then(function (h) { h.report = reportText(h); return h; }); }
+		diag: function () { return adapters.health().then(function (h) { h.report = reportText(h); return h; }); },
+		/* 事件時間軸：合併「斷線自動重新連線」（latency.json 的 wan_watch.events）與漫遊中控的漫遊／換頻段紀錄 */
+		events: function () {
+			return Promise.all([api('latency').catch(function () { return null; }), api('roam').catch(function () { return null; })]).then(function (a) {
+				var L = a[0], R = a[1], ev = [], now = Date.now() / 1000;
+				var abs = function (t) { return t < 0 ? now + t : t; };	/* 預覽的模擬資料用相對秒數 */
+				((L && L.wan_watch && L.wan_watch.events) || []).forEach(function (e) {
+					ev.push({ ts: abs(e.ts), type: 'wan', level: 'warn', text: '連不出去 ' + e.secs + ' 秒，自動重新連線' + (e.has_ip ? '' : '（當時沒有 IP）') });
+				});
+				((R && R.events) || []).forEach(function (e) {
+					var band = e.type == 'band';
+					ev.push({ ts: abs(e.ts), type: 'roam', level: 'ok', device: e.name || e.mac,
+						text: (band ? '換頻段：' : '漫遊：') + e.from + ' → ' + e.to + (e.rssi_to ? '（' + e.rssi_from + ' → ' + e.rssi_to + ' dBm）' : '') });
+				});
+				if (!L && !R) return withMeta({ available: false }, 'none');
+				ev.sort(function (x, y) { return y.ts - x.ts; });
+				return withMeta({ events: ev.filter(function (e) { return e.ts > now - 7 * 86400; }) }, 'base');
+			});
+		}
 	};
+	/* 黑潮 DNS 的 /api/status 精簡版（總覽、網際網路、遠端頁共用；25 秒內重用） */
+	var kuroCache = null;
+	function kuroStatus() {
+		if (kuroCache && Date.now() - kuroCache.t < 25000) return kuroCache.p;
+		var p = fetch('/kuroshio_api.cgi?op=api&path=%2Fapi%2Fstatus&q=lite%3D1', { credentials: 'same-origin', cache: 'no-store', headers: { 'X-TW-Request': '1' } })
+			.then(function (r) { return r.text(); }).then(function (t) { var j = JSON.parse(t); return j && j.ok !== false ? (j.result || j) : null; })
+			.catch(function () { return null; });
+		kuroCache = { t: Date.now(), p: p };
+		return p;
+	}
 	function cleanHost(h) { return String(h || '').replace(/\.lan$/i, '').replace(/^\*$/, ''); }
 	function guessType(name, t) {
 		var n = String(name || '').toLowerCase();
@@ -786,7 +846,7 @@ var TW = (function () {
 		return 'other';
 	}
 	/* 用現有資料組出健康路徑：只說得出確定的事，不能判斷的段落標「未知」 */
-	function healthFromBase(wan, router, wifi, dns, dev) {
+	function healthFromBase(wan, router, wifi, dns, dev, lat) {
 		var seg = [];
 		var weak = (dev.devices || []).filter(function (d) { return d.online && d.signal_dbm != null && d.signal_dbm < -75; });
 		var wl = (dev.devices || []).filter(function (d) { return d.online && d.conn == 'wifi'; });
@@ -797,7 +857,7 @@ var TW = (function () {
 		var radioOn = wifi.radio['2.4'] || wifi.radio['5'];
 		seg.push({ id: 'wifi', label: 'Wi-Fi', state: radioOn ? 'ok' : 'warn',
 			summary: radioOn ? wl.length + ' 台連線中' : 'Wi-Fi 已關閉',
-			evidence: '頻道：2.4G ' + (wifi.channel['2.4'] == '0' ? '自動' : wifi.channel['2.4']) + '、5G ' + (wifi.channel['5'] == '0' ? '自動' : wifi.channel['5']) + '（鄰近干擾之後的版本才看得到）',
+			evidence: '頻道：2.4G ' + (wifi.channel['2.4'] == '0' ? '自動' : wifi.channel['2.4']) + '、5G ' + (wifi.channel['5'] == '0' ? '自動' : wifi.channel['5']) + '（鄰近干擾：到 Wi-Fi 頁按「掃描附近的 Wi-Fi」）',
 			actions: [{ label: 'Wi-Fi 設定', href: 'tw_wifi.asp' }] });
 		var rs = 'ok', rsum = (router.cpu_pct == null ? '' : 'CPU ' + router.cpu_pct + ' %、') + '記憶體 ' + (router.mem_used_pct == null ? '--' : router.mem_used_pct) + ' %';
 		if (router.cpu_pct > 90 || router.mem_used_pct > 90) rs = 'warn';
@@ -808,14 +868,21 @@ var TW = (function () {
 			summary: wan.connected ? '已連線 ' + fmtDur(wan.uptime_s) : '沒有連線',
 			evidence: (wan.proto_label || '') + (wan.ip4 ? ' · ' + wan.ip4 : '') + (wan.ether ? ' · 網路線 ' + wan.ether : ''),
 			actions: wan.connected ? [] : [{ label: '檢查網際網路設定', href: 'tw_internet.asp' }] });
-		seg.push({ id: 'internet', label: '網際網路', state: wan.connected ? wan.internet : 'bad',
-			summary: wan.internet == 'ok' ? '連得到外面' : (wan.internet == 'warn' ? '偵測中或不穩定' : '連不到外面'),
-			evidence: '延遲與掉包紀錄之後的版本才有', actions: [] });
+		/* 延遲與掉包：tw-stats 每 10 秒量一次（/tw_api.asp?q=latency），門檻跟總覽的延遲卡一樣 */
+		var ist = wan.connected ? wan.internet : 'bad', iev;
+		if (lat && lat.available !== false && !lat.warming_up && lat.current_ms != null) {
+			iev = '延遲 ' + lat.current_ms + ' ms（平常 ' + lat.baseline_ms + ' ms）' + (lat.loss_pct ? '、掉包 ' + lat.loss_pct + ' %' : '、沒有掉包');
+			if (ist == 'ok' && (lat.current_ms > lat.baseline_ms * 3 + 20 || lat.loss_pct >= 5)) ist = 'warn';
+		} else iev = lat && lat.warming_up ? '延遲資料收集中' : (lat && lat.reason == 'disabled' ? '延遲監測已關閉（診斷頁可開啟）' : '');
+		seg.push({ id: 'internet', label: '網際網路', state: ist,
+			summary: wan.internet == 'ok' ? (ist == 'warn' ? '連得到外面，但延遲或掉包偏高' : '連得到外面') : (wan.internet == 'warn' ? '偵測中或不穩定' : '連不到外面'),
+			evidence: iev, actions: ist == 'warn' ? [{ label: '看延遲紀錄', href: 'tw_diag.asp' }] : [] });
 		if (dns && dns.available !== false) {
 			var ds = !dns.enabled ? 'off' : (dns.healthy ? 'ok' : (dns.running ? 'warn' : 'bad'));
 			seg.push({ id: 'dns', label: 'DNS', state: ds,
 				summary: !dns.enabled ? '使用業者 DNS' : (dns.healthy ? '黑潮 DNS 運作中' : (dns.running ? '黑潮 DNS 暫時改用業者 DNS' : '黑潮 DNS 沒有執行')),
-				evidence: '', actions: [{ label: 'DNS 設定', href: 'tw_internet.asp#dns' }] });
+				evidence: dns.queries != null ? '今天 ' + dns.queries + ' 筆查詢、擋下 ' + dns.blocked + ' 筆' + (dns.p50_ms != null ? '、回應中位數 ' + dns.p50_ms + ' ms' : '') : '',
+				actions: [{ label: 'DNS 設定', href: 'tw_internet.asp#dns' }] });
 		} else {
 			seg.push({ id: 'dns', label: 'DNS', state: 'unknown', summary: '使用業者 DNS', evidence: '', actions: [] });
 		}
@@ -829,7 +896,7 @@ var TW = (function () {
 			notices.push({ level: 'warn', title: (d.name || d.mac) + ' 的 Wi-Fi 訊號弱', evidence: d.signal_dbm + ' dBm（建議 -65 dBm 以上）', href: 'tw_devices.asp?mac=' + encodeURIComponent(d.mac), action: '查看' });
 		});
 		if (ct > 0.8) notices.push({ level: ct > 0.9 ? 'bad' : 'warn', title: '連線追蹤表用量偏高', evidence: router.conntrack_count + ' / ' + router.conntrack_max, href: 'tw_diag.asp', action: '診斷' });
-		return { headline: headline, level: level, segments: seg, notices: notices.slice(0, 3), partial: true };
+		return { headline: headline, level: level, segments: seg, notices: notices.slice(0, 3), partial: true, has_latency: !!(lat && lat.current_ms != null) };
 	}
 	function reportText(h) {
 		var lines = ['padavan-tw 診斷報告', '時間：' + new Date().toLocaleString('zh-TW'), '結論：' + h.headline, ''];

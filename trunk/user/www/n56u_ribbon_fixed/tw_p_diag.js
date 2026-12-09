@@ -11,12 +11,52 @@ function page_init() {
 	h += '<div class="tw-grid-2">' + U.card({ title: '事件時間軸', bodyId: 'dg-events', body: U.stateBox('loading') }) + U.card({ title: '測速', bodyId: 'dg-speed', body: U.stateBox('loading') }) + '</div>';
 	h += U.card({ title: '更多工具', body: '<div class="tw-actions">' + U.button('系統記錄', { small: true, href: 'Main_LogStatus_Content.asp' }) + U.button('連線狀態表', { small: true, href: 'Main_CTStatus_Content.asp' }) +
 		U.button('路由表', { small: true, href: 'Main_RouteStatus_Content.asp' }) + U.button('即時流量', { small: true, href: 'Main_TrafficMonitor_realtime.asp' }) + U.button('網路地圖', { small: true, href: 'Main_NetMap.asp' }) + '</div>' });
+	h += dg_ww_card();
 	h += dg_loop_card();
 	U.mount(h);
 	dg_bpdu_load();
 	if (TW.qs('run') == '1') dg_run();
-	U.poll(function () { return Promise.all([U.api('latency').then(function (r) { DG.lat = r; dg_lat(); }), U.api('events').then(dg_events)]); }, 30000);
+	U.poll(function () { return Promise.all([U.api('latency').then(function (r) { DG.lat = r; dg_lat(); dg_ww_state(); }), U.api('events').then(dg_events)]); }, 30000);
 	U.api('speedtest').then(dg_speed);
+}
+
+/* ---------- 斷線自動重新連線（tw_wan_watch、tw_wan_watch_sec；rc 的 tw_stats.c，狀態在 latency 的 wan_watch） ---------- */
+var DG_WW_SECS = [30, 60, 120, 300];
+function dg_ww_card() {
+	var U = TW, on = NV.wan_watch != '0', sec = +NV.wan_watch_sec || 30;
+	if (DG_WW_SECS.indexOf(sec) < 0) DG_WW_SECS.push(sec);
+	var b = '<label class="tw-switch"><input type="checkbox" id="dg-ww"' + (on ? ' checked' : '') + '><span class="tw-track"></span>連不出去時自動重新連線（重新撥號）</label>' +
+		'<div class="tw-field"><label for="dg-ww-sec">連不出去多久之後重新連線</label><select id="dg-ww-sec" style="width:auto">' +
+		DG_WW_SECS.sort(function (a, b) { return a - b; }).map(function (s) { return '<option value="' + s + '"' + (s == sec ? ' selected' : '') + '>' + (s < 60 ? s + ' 秒' : s / 60 + ' 分鐘') + '</option>'; }).join('') + '</select></div>' +
+		'<p class="tw-small tw-muted">業者機房維護時，可能拿著 IP 卻連不出去，或撥號拿到不能上網的 IP，重新撥號通常就會好。路由器每 10 秒確認 HiNet DNS、TWNIC、Cloudflare 連不連得到，三個都連不上超過設定的時間，再用網站連線確認一次，確定真的斷了才重新連線。重新連線後還是不通，會隔 2、5、10、30 分鐘再試，不會一直撥號。沒有拿到 IP 時至少等 90 秒，網路線沒接、固定 IP 不會動作。</p>' +
+		'<div class="tw-actions">' + U.button('套用', { small: true, onclick: 'dg_ww_apply()' }) + '</div>' +
+		'<div id="dg-ww-state" class="tw-small tw-muted" style="margin-top:12px">讀取狀態…</div>';
+	return U.card({ title: '斷線自動重新連線', body: b });
+}
+function dg_ww_state() {
+	var U = TW, el = U.$('dg-ww-state'), w = DG.lat && DG.lat.wan_watch;
+	if (!el) return;
+	if (!w) { el.textContent = DG.lat && DG.lat.warming_up ? '資料收集中（開機後約 1 分鐘）。' : DG.lat && DG.lat.reason == 'disabled' ? '延遲監測關閉時不會動作。' : '讀不到狀態。'; return; }
+	var S = {
+		off: ['off', NV.sw_mode == '3' ? 'AP 模式不需要' : NV.wan_proto == 'static' ? '固定 IP 不會動作' : '已關閉'],
+		ok: ['ok', '連外正常'],
+		bad: ['warn', '連不出去 ' + w.bad_for + ' 秒，超過 ' + (w.has_ip ? w.sec : Math.max(w.sec, 90)) + ' 秒會重新連線'],
+		wait: ['warn', w.next_in ? '剛重新連線過，' + Math.ceil(w.next_in / 60) + ' 分鐘內不會再重撥' : '等待中'],
+		nolink: ['bad', 'WAN 網路線沒有連上，不會重新連線'],
+		icmp: ['warn', 'ping 不通但網站連得上（可能只是 ping 被擋），不重新連線']
+	}[w.state] || ['unknown', w.state];
+	var h = '<div class="tw-inline">' + U.dot(S[0]) + '<b>' + U.esc(S[1]) + '</b></div>' +
+		'<div style="margin-top:4px">開機以來自動重新連線 ' + (w.total || 0) + ' 次</div>';
+	if (w.events && w.events.length) h += '<ul style="margin:6px 0 0;padding-left:18px">' + w.events.map(function (e) {
+		return '<li>' + U.esc(U.fmtTime(e.ts, true)) + '：' + (e.has_ip ? '拿著 IP 但連不出去' : '沒有拿到 IP') + ' ' + e.secs + ' 秒，重新連線</li>';
+	}).join('') + '</ul>';
+	el.className = 'tw-small'; el.innerHTML = h;
+}
+function dg_ww_apply() {
+	var U = TW, on = U.$('dg-ww').checked ? '1' : '0', sec = U.$('dg-ww-sec').value;
+	if (on == (NV.wan_watch == '0' ? '0' : '1') && sec == (NV.wan_watch_sec || '30')) { U.toast('沒有變更'); return; }
+	U.apply({ sid: 'General;', fields: { tw_wan_watch: on, tw_wan_watch_sec: sec }, title: '套用斷線自動重新連線？',
+		impacts: ['不會中斷網路，10 秒內生效'] });
 }
 
 /* ---------- Wi-Fi 迴圈保護（tw_wifi_bpdu、tw_wifi_fast；rc 的 tw_wifibpdu.c） ----------
@@ -88,7 +128,7 @@ function dg_run() {
 }
 function dg_render(r) {
 	var U = TW;
-	var h = U.conclusion({ state: r.level, title: r.headline, sub: '剛剛檢查完成' + (r._source == 'api' ? ' · 耗時 ' + r.duration_s + ' 秒' : '') + (r.partial ? ' · 依路由器目前能取得的資料判斷，延遲、掉包、干擾、網站回應等細項之後的版本才有' : '') });
+	var h = U.conclusion({ state: r.level, title: r.headline, sub: '剛剛檢查完成' + (r._source == 'api' ? ' · 耗時 ' + r.duration_s + ' 秒' : '') + (r.partial ? ' · 依路由器現有的資料判斷' + (r.has_latency ? '' : '；延遲與掉包資料還沒有') + '，鄰近干擾請到 Wi-Fi 頁掃描' : '') });
 	h += '<ol class="tw-timeline" aria-label="逐段檢查結果">' + (r.segments || []).map(function (s, i) {
 		var acts = (s.actions || []).map(function (a) {
 			var btn = a.href == '#reconnect' ? U.button(a.label, { small: true, onclick: 'TW.wanReconnect()' }) : U.button(a.label, { small: true, href: a.href });
@@ -145,7 +185,7 @@ function dg_download() {
 /* ---------- 延遲與掉包 ---------- */
 function dg_lat_pick(id) { DG.target = id; dg_lat(); }
 function dg_lat() {
-	var U = TW, r = DG.lat, g = U.guard(r, { unavailable: '延遲與掉包紀錄之後的版本才有（路由器每 10 秒量一次業者閘道、HiNet DNS、TWNIC、Cloudflare）' });
+	var U = TW, r = DG.lat, g = U.guard(r, { unavailable: r && r.reason == 'disabled' ? '延遲監測已關閉（打開後路由器每 10 秒量一次業者閘道、HiNet DNS、TWNIC、Cloudflare）' : '這個韌體沒有延遲監測' });
 	if (g) { U.set('dg-lat', g); return; }
 	var ts = r.targets || [];
 	U.set('dg-lat-pick', '<div class="tw-seg" role="group" aria-label="目標"><button type="button" aria-pressed="' + (DG.target == 'all') + '" onclick="dg_lat_pick(\'all\')">全部</button>' +
@@ -175,15 +215,15 @@ function dg_lat() {
 
 /* ---------- 事件、測速 ---------- */
 function dg_events(r) {
-	var U = TW, g = U.guard(r, { unavailable: '事件紀錄之後的版本才有；現在可以先看系統記錄' });
+	var U = TW, g = U.guard(r, { unavailable: '路由器沒有另外整理事件紀錄（斷線自動重新連線的紀錄在下面的卡片），其他事件請看系統記錄' });
 	if (g) { U.set('dg-events', g + '<div class="tw-actions">' + U.button('系統記錄', { small: true, href: 'Main_LogStatus_Content.asp' }) + '</div>'); return; }
 	DG.events = r.events || [];
-	U.set('dg-events', U.timeline(DG.events.slice(0, 20), '最近沒有事件'));
+	U.set('dg-events', U.timeline(DG.events.slice(0, 20), '最近 7 天沒有斷線重連、漫遊或換頻段') + '<div class="tw-small tw-muted">只列斷線自動重新連線與 Wi-Fi 漫遊；其他事件請看' + ' <a href="Main_LogStatus_Content.asp">系統記錄</a></div>');
 }
 function dg_speed(r) {
 	var U = TW;
 	if (!r || r.available === false) {
-		U.set('dg-speed', U.stateBox('unavailable', '路由器端測速之後的版本才能使用') +
+		U.set('dg-speed', U.stateBox('unavailable', '路由器不提供測速（路由器自己測會受 CPU 限制，測不出方案的真實速度）') +
 			'<p class="tw-small">現在可以在電腦用 <b>Speedtest.net</b> 或中華電信的測速網站，用網路線接路由器測，結果最準。</p>');
 		return;
 	}

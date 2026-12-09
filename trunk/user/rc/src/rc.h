@@ -180,6 +180,19 @@ int tw_stats_main(int argc, char **argv);
 
 /* tw_nat66.c */
 void tw_nat66_check(void);
+#if defined (USE_IPV6)
+void tw_lan_ula(char *buf, size_t len);
+#if defined (APP_KUROSHIO)
+int  is_kuroshio_hijack6(void);
+int  kuroshio_ula6(char *buf, size_t len);
+void tw_kuro_ula_check(void);
+#endif
+#endif
+
+#if defined (APP_KUROSHIO)
+/* services_ex.c */
+int  is_kuroshio_hijack(void);
+#endif
 
 /* tw_wifibpdu.c */
 int  tw_wifi_bpdu_mode(void);
@@ -188,6 +201,32 @@ void tw_wifi_bpdu_check(void);
 
 /* tw_mod.c */
 void tw_mod_check(void);
+/* tw_migrate.c */
+int tw_migrate_defaults(int old_ver);
+int tw_lock_apply(void);
+void tw_migrate_log(void);
+
+/* padavan-tw：連線追蹤上限的下限（鎖定；跟 defaults.c 的 nf_max_conn 出廠值一致，只能調高不能調低） */
+#if (BOARD_RAM_SIZE >= 256)
+#define TW_NF_CONN_MIN		65536
+#elif (BOARD_RAM_SIZE > 128)
+#define TW_NF_CONN_MIN		32768
+#elif (BOARD_RAM_SIZE > 32)
+#define TW_NF_CONN_MIN		16384
+#else
+#define TW_NF_CONN_MIN		8192
+#endif
+
+/* tw_pause.c */
+void tw_pause_check(void);
+
+/* tw_wdt.c */
+int tw_wdt_main(int argc, char *argv[]);
+int is_tw_wdt_run(void);
+void start_tw_wdt(void);
+void stop_tw_wdt(void);
+void tw_wdt_check(void);
+int tw_wdt_disarm_for_flash(void);
 void tw_stp_timers(void);
 int rand_seed_by_time(void);
 void set_pagecache_reclaim(void);

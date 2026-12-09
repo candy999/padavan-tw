@@ -187,7 +187,7 @@ refresh_ntp(void)
 
 	result = eval("/usr/sbin/ntpd", "-qt", "-S", NTPC_DONE_SCRIPT, "-p", ntp_server);
 
-	logmessage("NTP Client", "Synchronizing time to %s.", ntp_server);
+	logmessage("NTP 校時", "正在向 %s 校正時間", ntp_server);
 	return result;
 }
 
@@ -252,13 +252,21 @@ tw_acs_daily_check(void)
 static void
 tw_roamd_check(void)
 {
+	static int last_on = -1;
 	int on = nvram_get_int("tw_roam_enable");
 	int running = pids("tw-roamd");
 
+	/* 觀察（1）↔ 建議（2）：tw-roamd 只在啟動時讀模式，改了就重新啟動 */
+	if (on && running && last_on > 0 && on != last_on) {
+		doSystem("killall %s", "tw-roamd");
+		running = 0;
+		sleep(1);
+	}
 	if (on && !running)
 		eval("/sbin/tw-roamd");
 	else if (!on && running)
 		doSystem("killall %s", "tw-roamd");
+	last_on = on;
 }
 
 /* padavan-tw：igmpproxy 0.3 會當掉（D3 實測開機約 1 分鐘 SIGSEGV），應該在跑卻不在時重新啟動 */
@@ -599,7 +607,7 @@ ntpc_updated_main(int argc, char *argv[])
 		/* update current system time to RTC chip */
 		system("hwclock -w");
 #endif
-		logmessage("NTP Client", "System time changed, offset: %ss", offset);
+		logmessage("NTP 校時", "系統時間已校正，差 %s 秒", offset);
 		sleep(5);
 		nvram_set_int("ntp_ready", 1);
 	}
@@ -659,6 +667,8 @@ watchdog_on_timer(void)
 	tw_nat66_check();
 	tw_wifi_bpdu_check();
 	tw_mod_check();
+	tw_pause_check();
+	tw_wdt_check();
 
 	/* update kernel timezone daylight */
 	setkernel_tz();

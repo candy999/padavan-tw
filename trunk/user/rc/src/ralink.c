@@ -826,8 +826,14 @@ gen_ralink_config(int is_soc_ap, int is_aband, int disable_autoscan)
 
 	//AutoChannelSkipList
 	if (!is_aband) {
+		if (nvram_wlan_get_int(0, "HT_BW") >= 1)
+			/* padavan-tw：2.4G 40 MHz 只選頻段中間的 3＋7、4＋8、5＋9（主頻道 3～5，延伸頻道在上面），
+			 * 不選靠近頻段邊緣的組合（1＋5、2＋6 貼著 2400 MHz 下緣，6＋10 以上靠近上緣），
+			 * 邊緣的組合比較容易被頻譜遮罩限制、有些晶片會降功率（2026-12-01 使用者決定）。
+			 * 主頻道 1～4 驅動一定往上延伸，5～7 照 HT_EXTCHA（出廠 1＝往上） */
+			sprintf(list, "%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", 1, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14);
 		/* padavan-tw：台灣 2.4G 開放 1-13，但 12、13 有些裝置（美規）掃不到，自動選頻不選 */
-		if (strcasecmp(nvram_wlan_get(0, "country_code"), "TW") == 0)
+		else if (strcasecmp(nvram_wlan_get(0, "country_code"), "TW") == 0)
 			sprintf(list, "%d;%d;%d", 12, 13, 14);
 		else
 			sprintf(list, "%d", 14);
@@ -1218,15 +1224,8 @@ gen_ralink_config(int is_soc_ap, int is_aband, int disable_autoscan)
 	fprintf(fp, "HT_LinkAdapt=%d\n", 0);
 
 	//HT_OpMode
-	i_gfe = nvram_wlan_get_int(is_aband, "HT_OpMode");
-	if (i_gfe) i_gfe = 1;
-	if (!is_aband) {
-		if (i_phy_mode != PHY_11N)
-			i_gfe = 0; // GreenField only for N only
-	} else {
-		if (i_phy_mode != PHY_11N_5G && i_phy_mode != PHY_11VHT_N_MIXED)
-			i_gfe = 0; // GreenField only for N, N/AC only
-	}
+	/* padavan-tw：Greenfield 鎖定關閉（D3 實測開著會斷線；tw_migrate.c 的鎖定表），不看 nvram */
+	i_gfe = 0;
 	fprintf(fp, "HT_OpMode=%d;%d\n", i_gfe, i_gfe);
 
 	//HT_MpduDensity
@@ -1325,22 +1324,25 @@ gen_ralink_config(int is_soc_ap, int is_aband, int disable_autoscan)
 	fprintf(fp, "HT_BAWinSize=%d\n", i_val);
 
 	//802.11KVR
+	/* padavan-tw：第二個 SSID 是 IoT 網路（原訪客網路），固定不宣告 11k／v／r，
+	 * 舊的 IoT、印表機、出單機看不懂這些能力時也連得上（docs/ROAM-COOP.md 第 13 節） */
 	i_val = nvram_wlan_get_int(is_aband, "HT_80211KV");
-	fprintf(fp, "RRMEnable=%d;%d\n", i_val,i_val);
-	fprintf(fp, "WNMEnable=%d;%d\n", i_val,i_val);
+	fprintf(fp, "RRMEnable=%d;0\n", i_val);
+	fprintf(fp, "WNMEnable=%d;0\n", i_val);
 	i_val = nvram_wlan_get_int(is_aband, "HT_80211R");
-	#if defined (BOARD_MT7915_DBDC)
-	if (is_aband)
-	{fprintf(fp, "FtSupport=%d;%d\n", i_val, i_val);}
-	else
-	{fprintf(fp, "FtSupport=%d;%d\n", i_val, i_val);}
+	fprintf(fp, "FtSupport=%d;0\n", i_val);
 	fprintf(fp, "FtOtd=0;0\n");
 	fprintf(fp, "FtRic=1;1\n");
-	#else
-	fprintf(fp, "FtSupport=%d\n",i_val);
-	fprintf(fp, "FtOtd=0\n");
-	fprintf(fp, "FtRic=1\n");
-	#endif
+	/* padavan-tw：802.11r 的 Mobility Domain 用 SSID 算，家裡每台 padavan-tw（以及同名的兩個頻段）自動一樣，
+	 * 手機才能在它們之間快速漫遊；不用驅動預設的 "RT"（附近別家聯發科的 AP 也是 RT） */
+	{
+		static const char md_tbl[] = "ABCDEFGHJKLMNPQSUVWXYZ23456789KM";
+		const char *md_ssid = nvram_wlan_get(is_aband, "ssid");
+		unsigned int md_h = 5381;
+		while (*md_ssid)
+			md_h = md_h * 33 + (unsigned char)*md_ssid++;
+		fprintf(fp, "FtMdId1=%c%c\n", md_tbl[md_h & 31], md_tbl[(md_h >> 5) & 31]);
+	}
 
 	//HT_GI
 	fprintf(fp, "HT_GI=%d;%d\n", 1, 1);

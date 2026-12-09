@@ -192,6 +192,7 @@ extern int ej_route_table(int eid, webs_t wp, int argc, char **argv);
 extern int ej_conntrack_table(int eid, webs_t wp, int argc, char **argv);
 extern int wl_ioctl(const char *ifname, int cmd, struct iwreq *pwrq);
 extern int ej_wl_auth_list(int eid, webs_t wp, int argc, char **argv);
+extern int ej_tw_wl_detail(int eid, webs_t wp, int argc, char **argv);
 #if BOARD_HAS_5G_RADIO
 extern int ej_wl_status_5g(int eid, webs_t wp, int argc, char **argv);
 extern int ej_wl_scan_5g(int eid, webs_t wp, int argc, char **argv);
@@ -216,6 +217,9 @@ extern void do_restore_st_post(const char *url, FILE *stream, int clen, char *bo
 #define KUROSHIO_IMPORT_MAX	(16 * 1024 * 1024)
 extern void do_kuroshio_import_post(const char *url, FILE *stream, int clen, char *boundary);
 #endif
+
+// tw_api_vpn.c（padavan-tw：/tw_api.asp?q=vpn，WireGuard 伺服器的裝置連線狀態）
+extern int tw_api_vpn(webs_t wp);
 
 // web_ex.c
 extern void nvram_commit_safe(void);

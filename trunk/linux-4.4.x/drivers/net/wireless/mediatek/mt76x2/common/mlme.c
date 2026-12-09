@@ -3978,7 +3978,8 @@ VOID BssEntrySet(
 #endif /* defined(DOT11R_FT_SUPPORT) || defined(DOT11K_RRM_SUPPORT) */
 
 		pEid = (PEID_STRUCT) pVIE;
-		while ((Length + 2 + (USHORT)pEid->Len) <= LengthVIE)    
+		/* padavan-tw：pVIE 可能是 NULL（LengthVIE 0），原本先讀 pEid->Len 才比長度 → 讀位址 1 當機 */
+		while (pEid != NULL && (Length + 2) <= LengthVIE && (Length + 2 + (USHORT)pEid->Len) <= LengthVIE)
 		{
 #define WPS_AP		0x01
 			switch(pEid->Eid)

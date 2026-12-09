@@ -264,6 +264,14 @@ do_upload_file(FILE *stream, int clen, char *bndr, const char *fn, const char *o
 					filelen = count;
 				} else {
 					/* part of boundary marker may be writed to file, ignore this */
+					/* padavan-tw：分界線跨兩次讀取時，前半段（ptr - pb 個位元組，最多 64）已經寫進檔案，
+					 * 原本留在檔尾（約 4% 的上傳會中）。截掉 */
+					long extra = (long)(ptr - pb);
+					if (extra > 0 && fflush(fp) == 0) {
+						long pos = ftell(fp);
+						if (pos >= extra && ftruncate(fileno(fp), pos - extra) == 0)
+							fseek(fp, pos - extra, SEEK_SET);
+					}
 					filelen = 0;
 					break;
 				}
@@ -276,8 +284,10 @@ do_upload_file(FILE *stream, int clen, char *bndr, const char *fn, const char *o
 		filelen -= count;
 		fwrite(ptr, 1, count, fp);
 		
-		if (bndr && count >= 64)
-			memcpy(buf, ptr + count - 64, 64);
+		/* padavan-tw：保留「前 64 位元組＋這次的資料」最後 64 個位元組，給下一輪找跨區塊的分界線。
+		 * 原本只在 count >= 64 時更新，少於 64 時留著更早的資料，截檔尾時會算錯 */
+		if (bndr)
+			memmove(buf, buf + count, 64);
 	}
 
 	if (!valid_header)

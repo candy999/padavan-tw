@@ -254,6 +254,15 @@ static void spi_nor_set_4byte_opcodes(struct spi_nor *nor,
 	nor->erase_opcode = spi_nor_convert_3to4_erase(nor->erase_opcode);
 }
 
+/*
+ * padavan-tw：Flash 有沒有被切到 4-byte 位址模式（1＝有）。看 /sys/module/spi_nor/parameters/tw_4byte_mode。
+ * 切了的話，看門狗重開、panic 後的自動重開都不經過關機流程，Flash 停在 4-byte 模式，開機程式讀不到韌體；
+ * rc 的 tw-wdt 依這個決定能不能啟動硬體看門狗。
+ */
+static int tw_4byte_mode;
+module_param(tw_4byte_mode, int, 0444);
+MODULE_PARM_DESC(tw_4byte_mode, "1 if the SPI NOR flash was switched to 4-byte address mode");
+
 /* Enable/disable 4-byte addressing mode. */
 static inline int set_4byte(struct spi_nor *nor, const struct flash_info *info,
 			    int enable)
@@ -954,7 +963,10 @@ static const struct flash_info spi_nor_ids[] = {
 	{ "w25q128fw", INFO(0xef6018, 0, 64 * 1024, 256, SECT_4K) },
 	{ "w25q128jv", INFO(0xef7018, 0, 64 * 1024, 256, SECT_4K) },
 	{ "w25q128jwm", INFO(0xef8018, 0, 64 * 1024, 256, SECT_4K) },
-	{ "w25q256", INFO(0xef4019, 0, 64 * 1024, 512, SECT_4K) },
+	/* padavan-tw：W25Q256FV／JV 有 4-byte 專用指令（13h／0Ch／12h／21h／DCh），改用它們，
+	 * Flash 就一直停在 3-byte 位址模式。原本用 EN4B 切到 4-byte 模式，只有正常關機才切回來；
+	 * 看門狗重開、panic 後的自動重開不經過關機，Breed 讀不到韌體而卡住（Newifi D3，2026-12-01 實測） */
+	{ "w25q256", INFO(0xef4019, 0, 64 * 1024, 512, SECT_4K | SPI_NOR_4B_OPCODES) },
 	{ "w25q256jw", INFO(0xef6019, 0, 64 * 1024, 512, SECT_4K) },
 	{ "w25q256jvm", INFO(0xef7019, 0, 64 * 1024, 512, 0) },
 	{ "w25q256jwm", INFO(0xef8019, 0, 64 * 1024, 512, SECT_4K) },
@@ -1451,8 +1463,10 @@ int spi_nor_scan(struct spi_nor *nor, const char *name, enum read_mode mode)
 		if (JEDEC_MFR(info) == SNOR_MFR_SPANSION ||
 		    info->flags & SPI_NOR_4B_OPCODES)
 			spi_nor_set_4byte_opcodes(nor, info);
-		else
+		else {
 			set_4byte(nor, info, 1);
+			tw_4byte_mode = 1;
+		}
 	} else {
 		nor->addr_width = 3;
 	}

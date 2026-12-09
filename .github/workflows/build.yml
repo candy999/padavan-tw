@@ -1,21 +1,13 @@
-# padavan-tw 韌體編譯
-# - 推送到 main / claude/** 分支：編譯 NEWIFI3 與 CR660x，韌體放在 Actions 的 Artifacts（保留 14 天）
-# - 推送 v* 標籤（例如 v2026.11.12）：編譯並發布到 GitHub Releases
+# padavan-tw 4.4 韌體編譯（main 這條線上只留手動執行）
+# 2026-12 起 main 是 Linux 5.10（Newifi D3），由 firmware-510.yml 編譯與發布；4.4 機型的正式建置與發布
+# 在 legacy/4.4 分支（那邊的 build.yml 處理推送與 v* 標籤）。這裡不再因推送或標籤自動觸發，
+# 免得 main 的 v* 標籤發出 4.4 韌體；要在這條線上試編 4.4 機型，用手動執行。
 # - 手動執行（Actions → Build Firmware → Run workflow）：可以選任何一個 configs/templates 機型、可以選擇是否發布
 # 所有機型編譯時都會套用 trunk/configs/tw/common.config（台灣版共用設定）
 
 name: Build Firmware
 
 on:
-  push:
-    branches:
-      - main
-      - "claude/**"
-    tags:
-      - "v*"
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
   workflow_dispatch:
     inputs:
       target:

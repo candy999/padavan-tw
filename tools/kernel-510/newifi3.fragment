@@ -1,0 +1,96 @@
+# padavan-tw：Newifi3 在 5.10 的設定，最後疊上去（優先於 4.4 設定與 OpenWrt mt7621 設定）
+# 內建 dts、命令列從 dts 來（跟 4.4 一樣）
+CONFIG_DTB_TW_NEWIFI3=y
+CONFIG_BUILTIN_DTB=y
+CONFIG_MIPS_NO_APPENDED_DTB=y
+# CONFIG_MIPS_RAW_APPENDED_DTB is not set
+CONFIG_MIPS_CMDLINE_FROM_DTB=y
+# CONFIG_CMDLINE_BOOL is not set
+# 有線網路用原廠 raeth，不用 mtk_eth_soc＋DSA（兩者都比對 mediatek,mt7621-eth）
+CONFIG_RAETH=y
+# 收包用 NAPI（原廠在 MT7621 用 HI tasklet），可再用 raeth.napi_threaded 改成核心執行緒
+CONFIG_RAETH_MT7621_NAPI=y
+# CONFIG_NET_MEDIATEK_SOC is not set
+# CONFIG_NET_DSA is not set
+# 按鍵用 gpio-button-hotplug，不能同時開核心的 gpio-keys-polled
+# CONFIG_KEYBOARD_GPIO_POLLED is not set
+# CONFIG_KEYBOARD_GPIO is not set
+CONFIG_GPIO_SYSFS=y
+# 原廠 Wi-Fi 靠 wireless extensions
+CONFIG_WL_MEDIATEK=y
+CONFIG_WIFI_DRIVER=y
+CONFIG_FIRST_IF_MT7603E=y
+CONFIG_SECOND_IF_MT7612E=y
+CONFIG_THIRD_IF_NONE=y
+# 硬體 NAT
+CONFIG_HW_NAT=y
+CONFIG_RA_NAT_HW=y
+CONFIG_RA_HW_NAT=m
+# 4.4 內建的平台驅動，在 5.10 對到 OpenWrt／官方的版本（PCIe、pinctrl 在 5.10 還在 staging）
+CONFIG_STAGING=y
+CONFIG_PCI_MT7621=y
+CONFIG_PCI_MT7621_PHY=y
+CONFIG_PINCTRL_RT2880=y
+CONFIG_SPI_MT7621=y
+CONFIG_GPIO_MT7621=y
+CONFIG_MT7621_WDT=y
+CONFIG_MTD_SPI_NOR=y
+CONFIG_MTD_SPLIT_FIRMWARE=y
+CONFIG_MTD_SPLIT_FIRMWARE_NAME="firmware"
+CONFIG_MTD_SPLIT_UIMAGE_FW=y
+# 4.4 的 /proc/mtd 沒有 rootfs_data；開著的話 5.10 會在 squashfs 後面多切一塊可寫的 rootfs_data（約 6.8 MB、沒人管），mtd 編號也跟 4.4 不同
+# CONFIG_MTD_SPLIT_SQUASHFS_ROOT is not set
+CONFIG_MTD_OF_PARTS=y
+# 5.10 內建的 exFAT、WireGuard 取代 4.4 的外掛版本
+CONFIG_EXFAT_FS=m
+CONFIG_WIREGUARD=y
+# 4.4 正式建置：範本 NEWIFI3.config 開了 CONFIG_FIRMWARE_INCLUDE_SFE，trunk/configure 因此打開 SHORTCUT_FE，
+# 它會 select 連線追蹤事件、多接收者事件鏈、逾時擴充（xt_FULLCONENAT 也靠事件）。5.10 同樣打開
+CONFIG_SHORTCUT_FE=y
+CONFIG_NF_CONNTRACK_EVENTS=y
+CONFIG_NF_CONNTRACK_CHAIN_EVENTS=y
+CONFIG_NF_CONNTRACK_TIMEOUT=y
+# 軟體 QoS 重測（2026-12-06 使用者要求）：11/18 在 4.4 測 cake 約 400 Mbps 到頂，但當時還有斷流等問題沒修，結果不準。
+# 5.10 內建 cake，收包可分散到兩核（threaded NAPI，OpenWrt 移植），開機後要重測能不能跑滿 500 Mbps
+CONFIG_NET_SCHED=y
+CONFIG_NET_SCH_CAKE=m
+CONFIG_NET_SCH_FQ_CODEL=y
+CONFIG_NET_SCH_HTB=m
+CONFIG_NET_SCH_INGRESS=m
+CONFIG_NET_CLS_ACT=y
+CONFIG_NET_CLS_U32=m
+CONFIG_NET_CLS_FW=m
+CONFIG_NET_ACT_MIRRED=m
+CONFIG_NET_ACT_CONNMARK=m
+# SQM 的 Wi-Fi 下載排序（2026-12-08）：無線介面掛 prio（小封包先送），小封包用 pedit 改 DSCP 成 CS5，
+# 無線驅動依 DSCP 選 WMM 等級（影音），csum 重算 IPv4 標頭檢查碼
+CONFIG_NET_SCH_PRIO=m
+CONFIG_NET_ACT_PEDIT=m
+CONFIG_NET_ACT_CSUM=m
+CONFIG_IFB=m
+CONFIG_RPS=y
+# 12/6 審查：下面這些在 5.10 是新符號或預設值不同，沒指定就吃 Kconfig 預設，跟 4.4（也跟 OpenWrt）不一樣，
+# 收送包路徑有成本，QoS／吞吐量跟 4.4 比會失準。照 4.4 設
+# 預設佇列規則：4.4 的 sch_generic.c 寫死 fq_codel；5.10 沒設會是 pfifo_fast
+CONFIG_NET_SCH_DEFAULT=y
+CONFIG_DEFAULT_FQ_CODEL=y
+# 4.4 是 STACKPROTECTOR（一般）；5.10 預設 STRONG
+CONFIG_STACKPROTECTOR=y
+# CONFIG_STACKPROTECTOR_STRONG is not set
+# 4.4 沒有「每個函式的區域變數清零」
+CONFIG_INIT_STACK_NONE=y
+# CONFIG_INIT_STACK_ALL_ZERO is not set
+# CONFIG_IO_URING is not set
+# PCIe 省電：4.4 沒有；開著可能讓 PCIe Wi-Fi 晶片進低功耗狀態，OpenWrt 也關
+# CONFIG_PCIEASPM is not set
+# 計時器：4.4 是固定週期（HZ_PERIODIC）
+CONFIG_HZ_PERIODIC=y
+# CONFIG_NO_HZ_IDLE is not set
+# CONFIG_NO_HZ_FULL is not set
+# ipset（2026-12-08）：韌體有 ipset 指令、rc 開機會載入 xt_set 與 ip_set_hash_ip／mac／net，4.4 跟 5.10 原本都沒開，
+# ipset 一律回「Kernel error received: Invalid argument」。configs/tw/kernel-NEWIFI3.config 也補了，這裡寫明讓 config-check 檢查
+CONFIG_IP_SET=m
+CONFIG_IP_SET_HASH_IP=m
+CONFIG_IP_SET_HASH_MAC=m
+CONFIG_IP_SET_HASH_NET=m
+CONFIG_NETFILTER_XT_SET=m

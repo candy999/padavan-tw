@@ -22,6 +22,7 @@
 #include <unistd.h>
 #include <net/ethernet.h>
 #include <net/if.h>
+#include <arpa/inet.h>
 
 #include "rc.h"
 
@@ -102,17 +103,24 @@ nat66_ensure(void)
 		nat66_ula, nat66_wan, nat66_ula, nat66_wan);
 }
 
-static void
-nat66_enable(const char *wan_if)
+/* 每台固定的區網 ULA 前綴 "fdXX:XXXX:XXXX::"：RFC 4193 的 fd＋40 位元全域 ID，這裡用 br0 MAC 的後 5 個位元組。
+ * NAT66 與黑潮 DNS 積極劫持共用同一段（路由器自己是 ::1） */
+void
+tw_lan_ula(char *buf, size_t len)
 {
 	unsigned char ea[ETHER_ADDR_LEN];
-	char prefix[64];
 
 	if (!ether_atoe(nvram_safe_get("lan_hwaddr"), ea))
 		memset(ea, 0x5a, sizeof(ea));
-	/* RFC 4193：fd＋40 位元的全域 ID，這裡用 MAC 後 5 個位元組，每台固定 */
-	snprintf(nat66_ula, sizeof(nat66_ula), "fd%02x:%02x%02x:%02x%02x::",
-		ea[1], ea[2], ea[3], ea[4], ea[5]);
+	snprintf(buf, len, "fd%02x:%02x%02x:%02x%02x::", ea[1], ea[2], ea[3], ea[4], ea[5]);
+}
+
+static void
+nat66_enable(const char *wan_if)
+{
+	char prefix[64];
+
+	tw_lan_ula(nat66_ula, sizeof(nat66_ula));
 	snprintf(nat66_wan, sizeof(nat66_wan), "%s", wan_if);
 
 	module_smart_load("ip6table_nat", NULL);
@@ -129,18 +137,103 @@ nat66_enable(const char *wan_if)
 static void
 nat66_disable(const char *why)
 {
+	/* 不只刪記下來的 WAN：WAN 換介面時（例如改成 PPPoE），防火牆重啟會照 ip6_nat66_state
+	 * 用新的介面寫回規則，接著拿到前綴就停用，只刪舊介面會留下一條。這個 ULA 的規則全部刪掉 */
 	nat66_rule("-D");
+	doSystem("ip6tables -t nat -S POSTROUTING 2>/dev/null | grep -F -- '-s %s/64 ' | grep MASQUERADE"
+		 " | sed 's/^-A /-D /' | while read r; do ip6tables -t nat $r; done", nat66_ula);
+#if defined (APP_KUROSHIO)
+	/* 黑潮積極劫持用過這個位址（裝置記住的 IPv6 DNS 是它）：留到重新開機，見 tw_kuro_ula_check() */
+	if (nvram_match("kuroshio_ula", ""))
+#endif
 	doSystem("ip -6 addr del %s1/64 dev %s 2>/dev/null", nat66_ula, IFNAME_BR);
 	nvram_set_temp("ip6_nat66_state", "");
 	nat66_on = 0;
 	logmessage("IPv6", "停止 NAT66（%s）", why);
 }
 
+#if defined (APP_KUROSHIO)
+/*
+ * 黑潮 DNS 積極劫持的 IPv6 部分（照黑潮 OpenWrt：IPv6 導向 ULA，沒有 ULA 就建立）：
+ * 路由器在 br0 上的 ULA "fdXX:XXXX:XXXX::1/64"（tw_lan_ula），dnsmasq（constructor:br0）會一併用 RA 廣播這段前綴，
+ * 裝置一定連得到；防火牆把 IPv6 的 53 埠 DNAT 到它，RA／DHCPv6 也發它當 DNS（services_ex.c、firewall_ex.c）。
+ * 位址可能被 IPv6 重啟（flush scope global）拿掉：watchdog 每輪（約 10 秒）經 tw_nat66_check() 補回。
+ * 關掉積極劫持時位址留到重新開機（同 OpenWrt 的 ULA 一直都在）：裝置經 DHCPv6／RA 記住的 DNS 就是這個位址，
+ * 要等它們下次更新才換掉（Windows 的 DHCPv6 資訊最久一天），拿掉的話這段期間它們的 IPv6 DNS 查不到。
+ * 留著時 dnsmasq 照常在這個位址回答（不劫持）。暫存 nvram kuroshio_ula＝這次開機加過的位址
+ * （呼叫的有 watchdog 與 rc 的防火牆、DHCP 程序，狀態不能放在程序自己的變數）
+ */
+
+int
+is_kuroshio_hijack6(void)
+{
+	return (is_kuroshio_hijack() && get_ipv6_type() != IPV6_DISABLED) ? 1 : 0;
+}
+
+int
+kuroshio_ula6(char *buf, size_t len)
+{
+	char pfx[48];
+
+	tw_lan_ula(pfx, sizeof(pfx));
+	snprintf(buf, len, "%s1", pfx);
+	return 1;
+}
+
+/* br0 上有沒有這個位址（/proc/net/if_inet6 是 32 個十六進位字元） */
+static int
+br_has_addr6(const char *addr)
+{
+	struct in6_addr a;
+	char want[33], hex[40], dev[IFNAMSIZ + 1];
+	unsigned int idx, plen, scope, flags;
+	int i, found = 0;
+	FILE *fp;
+
+	if (inet_pton(AF_INET6, addr, &a) != 1)
+		return 0;
+	for (i = 0; i < 16; i++)
+		sprintf(want + i * 2, "%02x", a.s6_addr[i]);
+	fp = fopen("/proc/net/if_inet6", "r");
+	if (!fp)
+		return 0;
+	while (fscanf(fp, "%32s %x %x %x %x %16s", hex, &idx, &plen, &scope, &flags, dev) == 6) {
+		if (strcmp(dev, IFNAME_BR) == 0 && strcmp(hex, want) == 0) {
+			found = 1;
+			break;
+		}
+	}
+	fclose(fp);
+	return found;
+}
+
+void
+tw_kuro_ula_check(void)
+{
+	char ula[48];
+
+	if (!is_kuroshio_hijack6())
+		return;
+	kuroshio_ula6(ula, sizeof(ula));
+	if (!br_has_addr6(ula)) {
+		doSystem("ip -6 addr add %s/64 dev %s 2>/dev/null", ula, IFNAME_BR);
+		logmessage("黑潮DNS", "積極劫持：區網加上 IPv6 ULA %s（IPv6 的 DNS 導向這個位址）", ula);
+	}
+	if (!nvram_match("kuroshio_ula", ula))
+		nvram_set_temp("kuroshio_ula", ula);
+}
+#endif
+
 void
 tw_nat66_check(void)
 {
 	char wan_if[IFNAMSIZ + 1];
-	int want = nat66_wanted(wan_if, sizeof(wan_if));
+	int want;
+
+#if defined (APP_KUROSHIO)
+	tw_kuro_ula_check();
+#endif
+	want = nat66_wanted(wan_if, sizeof(wan_if));
 
 	if (nat66_on) {
 		if (!want) {

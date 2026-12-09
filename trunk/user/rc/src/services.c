@@ -47,7 +47,7 @@ start_syslogd(void)
 	char *syslogd_argv[] = {
 		"/sbin/syslogd",
 		log_rot,			/* max size before rotation */
-		"-b0",				/* purge on rotate */
+		"-b1",				/* padavan-tw：輪替時保留一份 syslog.log.0（原本 -b0 滿了就整份清掉，連開機記錄一起不見） */
 		"-S",				/* smaller output */
 		"-D",				/* drop duplicates */
 		"-O", "/tmp/syslog.log",	/* syslog file */
@@ -364,7 +364,7 @@ void restart_vlmcsd(void){
 
 #if defined(APP_IPERF3)
 int is_iperf3_run(void){
-	if (check_if_file_exist("/usr/bin/iperf3"))
+	if (check_if_file_exist("/bin/iperf3"))
 	{
 		if (pids("iperf3"))
 			return 1;
@@ -741,7 +741,7 @@ start_logger(int showinfo)
 		logmessage(LOGNAME, "bootloader version: %s", nvram_safe_get("blver"));
 #endif
 #endif
-		logmessage(LOGNAME, "firmware version: %s", nvram_safe_get("firmver_sub"));
+		logmessage(LOGNAME, "韌體版本：%s", nvram_safe_get("firmver_sub"));
 	}
 
 	start_klogd();
@@ -756,20 +756,18 @@ stop_logger(void)
 	kill_services(svcs, 3, 1);
 }
 
+/* padavan-tw：「CPU 看門狗」原本載入 rt_timer_wdg 模組，這版核心沒有這個模組，改用晶片的硬體看門狗（tw_wdt.c） */
 void
 start_watchdog_cpu(void)
 {
-	if (nvram_get_int("watchdog_cpu") != 0)
-		module_smart_load("rt_timer_wdg", NULL);
+	start_tw_wdt();
 }
 
+/* padavan-tw：看門狗鎖定開啟（tw_migrate.c 的鎖定表），後台改不到；這裡只負責確定它在跑 */
 void
 restart_watchdog_cpu(void)
 {
-	if (nvram_get_int("watchdog_cpu") == 0)
-		module_smart_unload("rt_timer_wdg", 0);
-	else
-		module_smart_load("rt_timer_wdg", NULL);
+	start_tw_wdt();
 }
 
 int

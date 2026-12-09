@@ -599,7 +599,7 @@ int rt2880_qdma_eth_send(struct END_DEVICE *ei_local, struct net_device *dev,
 {
 	unsigned int length = skb->len;
 	struct QDMA_txdesc *cpu_ptr, *prev_cpu_ptr;
-	struct QDMA_txdesc dummy_desc;
+	struct QDMA_txdesc dummy_desc = {};	/* 沒設到的位元（VLAN_TAG、TUI_CO、VQID0…）不能是堆疊殘值 */
 	struct PSEUDO_ADAPTER *p_ad;
 	unsigned long flags;
 	unsigned int next_txd_idx, qidx;
@@ -723,11 +723,11 @@ int rt2880_qdma_eth_send(struct END_DEVICE *ei_local, struct net_device *dev,
 			}
 		} else {
 			ei_local->stat.tx_packets++;
-			ei_local->stat.tx_bytes += skb->len;
+			ei_local->stat.tx_bytes += length;	/* 寫完 QTX_CTX_PTR 後 skb 可能已被送完釋放 */
 		}
 	} else {
 		ei_local->stat.tx_packets++;
-		ei_local->stat.tx_bytes += skb->len;
+		ei_local->stat.tx_bytes += length;
 	}
 	if (ei_local->features & FE_INT_NAPI) {
 		if (ei_local->tx_full == 1) {
@@ -745,13 +745,13 @@ int rt2880_qdma_eth_send_tso(struct END_DEVICE *ei_local,
 {
 	unsigned int length = skb->len;
 	struct QDMA_txdesc *cpu_ptr, *prev_cpu_ptr;
-	struct QDMA_txdesc dummy_desc;
-	struct QDMA_txdesc init_dummy_desc;
+	struct QDMA_txdesc dummy_desc = {};	/* 沒設到的位元（VLAN_TAG、TUI_CO、VQID0…）不能是堆疊殘值 */
+	struct QDMA_txdesc init_dummy_desc = {};
 	int ctx_idx;
 	struct iphdr *iph = NULL;
 	struct QDMA_txdesc *init_cpu_ptr;
 	struct tcphdr *th = NULL;
-	struct skb_frag_struct *frag;
+	skb_frag_t *frag;
 	unsigned int nr_frags = skb_shinfo(skb)->nr_frags;
 	unsigned int len, size, frag_txd_num, qidx;
 	dma_addr_t offset;
@@ -918,7 +918,7 @@ int rt2880_qdma_eth_send_tso(struct END_DEVICE *ei_local,
 		/* 1. set or get init value for current fragment */
 		offset = 0;
 		frag = &skb_shinfo(skb)->frags[i];
-		len = frag->size;
+		len = skb_frag_size(frag);
 		frag_txd_num = cal_frag_txd_num(len);
 		for (frag_txd_num = frag_txd_num;
 		     frag_txd_num > 0; frag_txd_num--) {
@@ -942,8 +942,8 @@ int rt2880_qdma_eth_send_tso(struct END_DEVICE *ei_local,
 			cpu_ptr->txd_info4.QID = init_qid1;
 			cpu_ptr->txd_info1.SDP =
 			    dma_map_page(&ei_local->qdma_pdev->dev,
-					 frag->page.p,
-					 frag->page_offset +
+					 skb_frag_page(frag),
+					 skb_frag_off(frag) +
 					 offset, size, DMA_TO_DEVICE);
 			if (unlikely(dma_mapping_error
 					(&ei_local->qdma_pdev->dev,
@@ -1052,11 +1052,11 @@ int rt2880_qdma_eth_send_tso(struct END_DEVICE *ei_local,
 			}
 		} else {
 			ei_local->stat.tx_packets++;
-			ei_local->stat.tx_bytes += skb->len;
+			ei_local->stat.tx_bytes += length;	/* 寫完 QTX_CTX_PTR 後 skb 可能已被送完釋放 */
 		}
 	} else {
 		ei_local->stat.tx_packets++;
-		ei_local->stat.tx_bytes += skb->len;
+		ei_local->stat.tx_bytes += length;
 	}
 	if (ei_local->features & FE_INT_NAPI) {
 		if (ei_local->tx_full == 1) {
@@ -1246,22 +1246,26 @@ int ei_qdma_start_xmit(struct sk_buff *skb, struct net_device *dev, int gmac_no)
 	struct END_DEVICE *ei_local = netdev_priv(dev);
 	unsigned int num_of_txd = 0;
 	unsigned int nr_frags = skb_shinfo(skb)->nr_frags, i;
-	struct skb_frag_struct *frag;
+	skb_frag_t *frag;
 	struct PSEUDO_ADAPTER *p_ad;
 	int ring_no;
+#if defined(CONFIG_RA_HW_NAT)  || defined(CONFIG_RA_HW_NAT_MODULE)
+	int (*nat_tx)(struct sk_buff *, int);
+#endif
 
 	ring_no = skb->queue_mapping + (gmac_no - 1) * gmac1_txq_num;
 
 #if defined(CONFIG_RA_HW_NAT)  || defined(CONFIG_RA_HW_NAT_MODULE)
-	if (ra_sw_nat_hook_tx) {
-		if (ra_sw_nat_hook_tx(skb, gmac_no) != 1) {
+	nat_tx = READ_ONCE(ra_sw_nat_hook_tx);	/* 只讀一次，理由同 raether.c */
+	if (nat_tx) {
+		if (nat_tx(skb, gmac_no) != 1) {
 			dev_kfree_skb_any(skb);
 			return 0;
 		}
 	}
 #endif
 
-	dev->trans_start = jiffies;	/* save the timestamp */
+	netif_trans_update(dev);	/* save the timestamp */
 	/*spin_lock_irqsave(&ei_local->page_lock, flags); */
 
 	/* check free_txd_num before calling rt288_eth_send() */
@@ -1271,7 +1275,7 @@ int ei_qdma_start_xmit(struct sk_buff *skb, struct net_device *dev, int gmac_no)
 		if (nr_frags != 0) {
 			for (i = 0; i < nr_frags; i++) {
 				frag = &skb_shinfo(skb)->frags[i];
-				num_of_txd += cal_frag_txd_num(frag->size);
+				num_of_txd += cal_frag_txd_num(skb_frag_size(frag));
 			}
 		}
 	} else {

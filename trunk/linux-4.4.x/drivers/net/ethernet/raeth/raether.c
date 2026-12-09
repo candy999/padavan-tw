@@ -13,6 +13,10 @@
  * GNU General Public License for more details.
  */
 #include "raether.h"
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+#include <linux/dma-map-ops.h>	/* padavan-tw：arch_setup_dma_ops 5.10 起宣告在這裡 */
+#include <linux/rtnetlink.h>	/* padavan-tw：threaded NAPI 開關用 rtnl_lock */
+#endif
 #include "ra_mac.h"
 #include "ra_ioctl.h"
 #include "ra_switch.h"
@@ -129,6 +133,7 @@ static int ei_set_mac2_addr(struct net_device *dev, void *p)
 	return 0;
 }
 
+#ifdef TW_SW_LRO
 static int rt_get_skb_header(struct sk_buff *skb, void **iphdr, void **tcph,
 			     u64 *hdr_flags, void *priv)
 {
@@ -171,6 +176,7 @@ static void ei_sw_lro_init(struct net_device *dev)
 	ei_local->lro_mgr.get_skb_header = rt_get_skb_header;
 	lro_flush_needed = 0;
 }
+#endif /* TW_SW_LRO */
 
 static void ei_reset_statistics(struct END_DEVICE *ei_local)
 {
@@ -219,6 +225,9 @@ static int rt2880_eth_recv(struct net_device *dev,
 	unsigned int rx_dma_owner_idx, rx_next_idx;
 	void *rx_data, *rx_data_next, *new_data;
 	unsigned int skb_size;
+#if defined(CONFIG_RA_HW_NAT)  || defined(CONFIG_RA_HW_NAT_MODULE)
+	int (*nat_rx)(struct sk_buff *);
+#endif
 
 #ifdef CONFIG_RAETH_RW_PDMAPTR_FROM_VAR
 	rx_dma_owner_idx = (ei_local->rx_calc_idx[0] + 1) % num_rx_desc;
@@ -266,7 +275,10 @@ static int rt2880_eth_recv(struct net_device *dev,
 		rx_skb = raeth_build_skb(rx_data, skb_size);
 
 		if (unlikely(!rx_skb)) {
-			put_page(virt_to_head_page(rx_data));
+			/* rx_data 還掛在接收環上（skb_err 會拿它重新給硬體），不能釋放；要收的是這輪新配的 new_data。原本的 put_page 對 kmalloc 的緩衝區也不對 */
+			dma_unmap_single(dev->dev.parent, dma_addr,
+					 MAX_RX_LENGTH, DMA_FROM_DEVICE);
+			raeth_free_skb_data(new_data);
 			pr_err("build_skb failed\n");
 			goto skb_err;
 		}
@@ -334,8 +346,9 @@ static int rt2880_eth_recv(struct net_device *dev,
  * ra_sw_nat_hook_rx return 0 --> FWD & without netif_rx
  */
 #if defined(CONFIG_RA_HW_NAT)  || defined(CONFIG_RA_HW_NAT_MODULE)
-		if ((!ra_sw_nat_hook_rx) ||
-		    (ra_sw_nat_hook_rx && ra_sw_nat_hook_rx(rx_skb))) {
+		/* hw_nat 卸載時會把掛勾設成 NULL；只讀一次，不會在判斷與呼叫之間被清掉 */
+		nat_rx = READ_ONCE(ra_sw_nat_hook_rx);
+		if (!nat_rx || nat_rx(rx_skb)) {
 #endif
 			if (!(ei_local->features & FE_SW_LRO)) {
 				if (ei_local->features & FE_INT_NAPI)
@@ -347,8 +360,10 @@ static int rt2880_eth_recv(struct net_device *dev,
 			} else {
 				if (likely(rx_skb->ip_summed ==
 					   CHECKSUM_UNNECESSARY)) {
+#ifdef TW_SW_LRO
 					lro_receive_skb(&ei_local->lro_mgr,
 							rx_skb, NULL);
+#endif
 				} else {
 					if (ei_local->features & FE_INT_NAPI)
 						/* napi_gro_receive(napi, rx_skb); */
@@ -398,7 +413,9 @@ static int rt2880_eth_recv(struct net_device *dev,
 	}			/* for */
 
 	if (lro_flush_needed) {
+#ifdef TW_SW_LRO
 		ei_lro_flush_all(&ei_local->lro_mgr);
+#endif
 		lro_flush_needed = 0;
 	}
 
@@ -692,6 +709,81 @@ static void ei_func_register(struct END_DEVICE *ei_local)
 #endif
 }
 
+#ifdef CONFIG_RAETH_MT7621_NAPI
+/*
+ * padavan-tw：MT7621 用 NAPI 收包（CONFIG_RAETH_MT7621_NAPI）。
+ * ei_interrupt 已清掉中斷狀態、關掉收包中斷，這裡收完再打開，跟 ei_receive（tasklet）一樣。
+ * rt2880_eth_recv 最多收 budget+1 包、回傳「收到的包數＋1」，撞到上限或丟包時回傳 budget+1，
+ * 所以用 budget-1 去呼叫：回傳 >= budget 就當還有，回傳 budget；否則收了 ret-1 包。
+ */
+static int raeth_poll_rx_mt7621(struct napi_struct *napi, int budget)
+{
+	struct END_DEVICE *ei_local =
+	    container_of(napi, struct END_DEVICE, napi_rx);
+	struct net_device *dev = dev_raether;
+	unsigned long reg_int_mask, flags;
+	int ret, done;
+
+	if (unlikely(ei_local->tx_ring_full))
+		return budget;	/* 跟 tasklet 一樣，送出環滿時先不收（只有 PDMA 送出會發生） */
+
+	ret = ei_local->ei_eth_recv(dev, napi, budget - 1);
+	if (ret >= budget)
+		return budget;
+	done = ret > 0 ? ret - 1 : 0;
+
+	if (napi_complete_done(napi, done)) {
+		spin_lock_irqsave(&ei_local->irq_lock, flags);
+		/* Enable RX interrupt */
+		reg_int_mask = sys_reg_read(ei_local->fe_rx_int_enable);
+		sys_reg_write(ei_local->fe_rx_int_enable,
+			      reg_int_mask | ei_local->rx_mask);
+		spin_unlock_irqrestore(&ei_local->irq_lock, flags);
+	}
+	return done;
+}
+#endif
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+/*
+ * padavan-tw：threaded NAPI（5.12 的功能，OpenWrt 22.03 回移到 5.10）。
+ * raeth 的 NAPI 掛在 dummy_dev 上，不在 eth2，所以 /sys/class/net/eth2/threaded 寫入會回 EOPNOTSUPP。
+ * 改用這個參數切換（做法同 mtk_eth_soc 在 dummy_dev 上設 threaded）：
+ *   /sys/module/raeth/parameters/napi_threaded（執行中可改）、開機參數 raeth.napi_threaded=1
+ * 預設關（跟原本一樣走軟中斷）；開了以後收包在核心執行緒 napi/raeth-N 裡做，可以被排到別的 CPU。
+ */
+static bool raeth_napi_threaded;
+static bool raeth_napi_added;
+
+static int raeth_napi_threaded_set(const char *val, const struct kernel_param *kp)
+{
+	struct END_DEVICE *ei_local;
+	bool on;
+	int err = kstrtobool(val, &on);
+
+	if (err)
+		return err;
+	if (!raeth_napi_added || !dev_raether) {
+		raeth_napi_threaded = on;	/* 還沒建 NAPI：開機參數，ei_init 時套用 */
+		return 0;
+	}
+	ei_local = netdev_priv(dev_raether);
+	rtnl_lock();
+	err = dev_set_threaded(&ei_local->dummy_dev, on);
+	rtnl_unlock();
+	if (!err)
+		raeth_napi_threaded = on;
+	return err;
+}
+
+static const struct kernel_param_ops raeth_napi_threaded_ops = {
+	.set = raeth_napi_threaded_set,
+	.get = param_get_bool,
+};
+module_param_cb(napi_threaded, &raeth_napi_threaded_ops, &raeth_napi_threaded, 0644);
+MODULE_PARM_DESC(napi_threaded, "NAPI 在核心執行緒裡跑（threaded NAPI）");
+#endif
+
 static int __init ei_init(struct net_device *dev)
 {
 	struct END_DEVICE *ei_local = netdev_priv(dev);
@@ -733,7 +825,12 @@ static int __init ei_init(struct net_device *dev)
 			} else {
 				netif_napi_add(&ei_local->dummy_dev,
 					       &ei_local->napi_rx,
-					       raeth_poll_rx, MTK_NAPI_WEIGHT);
+#ifdef CONFIG_RAETH_MT7621_NAPI
+					       raeth_poll_rx_mt7621,
+#else
+					       raeth_poll_rx,
+#endif
+					       MTK_NAPI_WEIGHT);
 			}
 		} else {
 			netif_napi_add(&ei_local->dummy_dev, &ei_local->napi,
@@ -741,13 +838,25 @@ static int __init ei_init(struct net_device *dev)
 		}
 	}
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+	if (ei_local->features & FE_INT_NAPI) {
+		/* 執行緒名稱 napi/raeth-N；ndo_init 時已經拿著 rtnl */
+		strlcpy(ei_local->dummy_dev.name, "raeth", IFNAMSIZ);
+		raeth_napi_added = true;
+		if (raeth_napi_threaded && dev_set_threaded(&ei_local->dummy_dev, true))
+			raeth_napi_threaded = false;
+	}
+#endif
+
 	spin_lock_init(&ei_local->page_lock);
 	spin_lock_init(&ei_local->irq_lock);
 	spin_lock_init(&ei_local->mdio_lock);
 	ether_setup(dev);
 
+#ifdef TW_SW_LRO
 	if (ei_local->features & FE_SW_LRO)
 		ei_sw_lro_init(dev);
+#endif
 
 	ei_func_register(ei_local);
 
@@ -1258,6 +1367,10 @@ static irqreturn_t ei_interrupt(int irq, void *dev_id)
 
 		if (ei_local->features & FE_INT_WORKQ)
 			schedule_work(&ei_local->rx_wq);
+#ifdef CONFIG_RAETH_MT7621_NAPI
+		else if (ei_local->features & FE_INT_NAPI)
+			napi_schedule(&ei_local->napi_rx);
+#endif
 		else
 			tasklet_hi_schedule(&ei_local->rx_tasklet);
 	} else if (recv == 1 && ei_local->tx_ring_full == 1) {
@@ -1786,7 +1899,9 @@ static int fe_int_enable(struct net_device *dev)
 	if (ei_local->architecture & (GE1_SGMII_AN | GE2_SGMII_AN)) {
 		err0 = request_irq(ei_local->irq0, ei_fe_interrupt,
 				   MT_TRIGGER_LOW, dev->name, dev);
-	} else if (ei_local->features & FE_INT_NAPI) {
+	} else if ((ei_local->features & FE_INT_NAPI) &&
+		   !IS_ENABLED(CONFIG_RAETH_MT7621_NAPI)) {
+		/* MT7621 的 NAPI 收包仍用下面的 ei_interrupt（QDMA 的中斷暫存器只有它處理） */
 		if (ei_local->features & FE_INT_NAPI_TX_RX)
 			err0 =
 			    request_irq(ei_local->irq0, ei_interrupt_napi_sep,
@@ -2426,12 +2541,20 @@ static int ei_clock_disable(struct END_DEVICE *ei_local)
 }
 
 static struct ethtool_ops ra_ethtool_ops = {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4,20,0)
+	.get_link_ksettings = et_get_link_ksettings,
+#else
 	.get_settings = et_get_settings,
+#endif
 	.get_link = et_get_link,
 };
 
 static struct ethtool_ops ra_virt_ethtool_ops = {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4,20,0)
+	.get_link_ksettings = et_virt_get_link_ksettings,
+#else
 	.get_settings = et_virt_get_settings,
+#endif
 	.get_link = et_virt_get_link,
 };
 
@@ -3192,6 +3315,7 @@ static int rather_probe(struct platform_device *pdev)
 	struct net_device *netdev;
 	struct device_node *node;
 	const char *mac_addr;
+	int mac_len = 0;
 	int ret;
 	int i;
 
@@ -3267,9 +3391,11 @@ static int rather_probe(struct platform_device *pdev)
 	ei_local->switch_np = of_parse_phandle(pdev->dev.of_node,
 					       "mediatek,switch", 0);
 
-	/* get MAC address */
-	mac_addr = of_get_mac_address(pdev->dev.of_node);
-	if (mac_addr)
+	/* get MAC address
+	 * padavan-tw：直接讀 dts 的 mac-address。5.13 起 of_get_mac_address 改成把位址寫進呼叫者的緩衝區，
+	 * OpenWrt 22.03 也把這個改法移植回 5.10，用版本號分不出來；Newifi3 的 dts 填的是全 0，跟 4.4 一樣不會套用 */
+	mac_addr = of_get_property(pdev->dev.of_node, "mac-address", &mac_len);
+	if (mac_addr && mac_len == ETH_ALEN && is_valid_ether_addr((const u8 *)mac_addr))
 		ether_addr_copy(netdev->dev_addr, mac_addr);
 
 	/* get IRQs */

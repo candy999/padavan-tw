@@ -58,6 +58,19 @@ g_buf_alloc(char *g_buf_now)
 	return (g_buf_now);
 }
 
+/* padavan-tw：把 nvram 值放進 g_buf_pool，以剩下的空間為上限。原本 strcpy 沒有上限，
+ * 某個值太長（SSH nvram set、還原設定檔）會蓋掉 init（PID 1）的資料，防火牆重建時當掉、每次開機都重開 */
+static char *
+g_buf_put(const char *s)
+{
+	size_t left = sizeof(g_buf_pool) - (size_t)(g_buf - g_buf_pool);
+
+	if (left < 2)
+		return "";
+	snprintf(g_buf, left, "%s", s);
+	return (g_buf_alloc(g_buf));
+}
+
 static char *
 proto_conv(const char *proto_name, int idx)
 {
@@ -113,9 +126,7 @@ portrange_conv(const char *port_name, int idx)
 	char itemname_arr[32];
 
 	snprintf(itemname_arr, sizeof(itemname_arr), "%s%d", port_name, idx);
-	strcpy(g_buf, nvram_safe_get(itemname_arr));
-
-	return (g_buf_alloc(g_buf));
+	return g_buf_put(nvram_safe_get(itemname_arr));
 }
 
 static char *
@@ -124,9 +135,7 @@ ip_conv(const char *ip_name, int idx)
 	char itemname_arr[32];
 
 	snprintf(itemname_arr, sizeof(itemname_arr), "%s%d", ip_name, idx);
-	strcpy(g_buf, nvram_safe_get(itemname_arr));
-
-	return (g_buf_alloc(g_buf));
+	return g_buf_put(nvram_safe_get(itemname_arr));
 }
 
 static char *
@@ -135,9 +144,7 @@ general_conv(const char *ip_name, int idx)
 	char itemname_arr[32];
 
 	snprintf(itemname_arr, sizeof(itemname_arr), "%s%d", ip_name, idx);
-	strcpy(g_buf, nvram_safe_get(itemname_arr));
-
-	return (g_buf_alloc(g_buf));
+	return g_buf_put(nvram_safe_get(itemname_arr));
 }
 
 static char *
@@ -272,7 +279,8 @@ iprange_ex_conv(const char *ip_name, int idx)
 	i=j=k=0;
 	mask=32;
 
-	while (*(ip+i)) {
+	/* padavan-tw：startip／endip 只有 16 位元組，原本沒有上限（值太長會蓋掉堆疊） */
+	while (*(ip+i) && j < 15 && k < 15) {
 		if (*(ip+i)=='*') {
 			startip[j++] = '0';
 			endip[k++] = '0';
@@ -1368,10 +1376,26 @@ ipt_mangle_rules(const char *man_if, const char *wan_if, int use_man)
 }
 
 static void
-ipt_raw_rules(void)
+ipt_raw_rules(char *lan_if, char *lan_ip)
 {
 	FILE *fp;
 	const char *ipt_file = "/tmp/ipt_raw.rules";
+	/* 路由器自己的 DNS 不進連線追蹤（nvram fw_dns_notrack，預設 1）
+	 * 2026-11-25 壓測：每秒數百筆不重複網域時，每筆查詢在 nf_conntrack 佔 3 個位置
+	 * （用戶端↔dnsmasq、dnsmasq↔黑潮 DNS（lo）、黑潮 DNS↔上游），表先滿、開始丟封包，接著整台卡住。
+	 * 這裡只拿掉前兩個：lo 上的封包，以及區網送到「路由器自己的 IP」的 UDP 53 與回覆。
+	 * INPUT 鏈對 lo 與區網介面本來就全部放行（不看連線狀態）；送到外部 DNS 的查詢、
+	 * 「強制 DNS」轉址（目的地不是路由器）照樣追蹤，NAT 不受影響。 */
+	/* nvram_safe_get_int 沒設定時讀到 0（atoi("")），不會用預設值：沒設定就當 1。
+	 * b440d0c 刷進 D3 後才發現規則沒有加上（預設值也補進 defaults.c） */
+	int i_notrack = (*nvram_safe_get("fw_dns_notrack")) ? nvram_safe_get_int("fw_dns_notrack", 1, 0, 1) : 1;
+
+	if (i_notrack) {
+		module_smart_load("iptable_raw", NULL);
+		module_smart_load("xt_CT", NULL);
+		if (!is_module_loaded("xt_CT"))
+			i_notrack = 0;
+	}
 
 	if (!(fp=fopen(ipt_file, "w")))
 		return;
@@ -1379,6 +1403,25 @@ ipt_raw_rules(void)
 	fprintf(fp, "*%s\n", "raw");
 	fprintf(fp, ":%s %s [0:0]\n", "PREROUTING", "ACCEPT");
 	fprintf(fp, ":%s %s [0:0]\n", "OUTPUT", "ACCEPT");
+
+	/* padavan-tw（12/6）：「強制 DNS」或黑潮積極劫持把區網送到外部的 53 埠轉給路由器（nat 表的 DNAT）時，
+	 * dnsmasq 的回覆是「來源 lan_ip:53、從 br0 出去」，會符合下面 OUTPUT 那條而被標成不追蹤，
+	 * NAT 的反向轉換就不做：裝置問 8.8.8.8，回覆卻從路由器的 IP 回來，多數解析器會丟掉而逾時。
+	 * 有轉址時不加 br0 那兩條（lo 照舊）。代價是這段改回要追蹤 */
+	int dns_dnat = nvram_match("redirect_all_dns", "1");
+#if defined (APP_KUROSHIO)
+	if (is_kuroshio_hijack())
+		dns_dnat = 1;
+#endif
+
+	if (i_notrack) {
+		fprintf(fp, "-A %s -i %s -j CT --notrack\n", "PREROUTING", "lo");
+		fprintf(fp, "-A %s -o %s -j CT --notrack\n", "OUTPUT", "lo");
+		if (!dns_dnat && lan_ip && is_valid_ipv4(lan_ip)) {
+			fprintf(fp, "-A %s -i %s -d %s -p udp --dport %d -j CT --notrack\n", "PREROUTING", lan_if, lan_ip, 53);
+			fprintf(fp, "-A %s -o %s -s %s -p udp --sport %d -j CT --notrack\n", "OUTPUT", lan_if, lan_ip, 53);
+		}
+	}
 
 	fprintf(fp, "COMMIT\n\n");
 	fclose(fp);
@@ -1763,6 +1806,19 @@ ip6t_nat_rules(char *man_if)
 		if (*n66 && w6 && *w6)
 			fprintf(fp, "-A POSTROUTING -s %s -o %s -j MASQUERADE\n", n66, w6);
 	}
+#if defined (APP_KUROSHIO)
+	/* 黑潮 DNS 積極劫持：區網送往任何 IPv6 DNS 的 53 埠轉到路由器的 ULA（dnsmasq），核心沒有 IPv6 REDIRECT，用 DNAT */
+	{
+		char ula[48];
+
+		if (is_kuroshio_hijack6() && kuroshio_ula6(ula, sizeof(ula))) {
+			tw_kuro_ula_check();
+			module_smart_load("ip6table_nat", NULL);
+			fprintf(fp, "-A PREROUTING -i %s -p udp --dport 53 -j DNAT --to-destination [%s]:53\n", IFNAME_BR, ula);
+			fprintf(fp, "-A PREROUTING -i %s -p tcp --dport 53 -j DNAT --to-destination [%s]:53\n", IFNAME_BR, ula);
+		}
+	}
+#endif
 	fprintf(fp, "COMMIT\n\n");
 	fclose(fp);
 		doSystem("ip6tables-restore %s", ipt_file);
@@ -1865,6 +1921,13 @@ ipt_nat_rules(char *man_if, char *man_ip,
 			fprintf(fp, "-I %s -i %s -p tcp --dport 53 -j DNAT --to %s\n", "PREROUTING", lan_if, lan_ip);
 			fprintf(fp, "-I %s -i %s -p udp --dport 53 -j DNAT --to %s\n", "PREROUTING", lan_if, lan_ip);
 		}
+#if defined (APP_KUROSHIO)
+		/* 黑潮 DNS 積極劫持（services_ex.c 的 is_kuroshio_hijack）：同一條規則，WAN 還沒連上也要有 */
+		else if (is_kuroshio_hijack()) {
+			fprintf(fp, "-I %s -i %s -p tcp --dport 53 -j DNAT --to %s\n", "PREROUTING", lan_if, lan_ip);
+			fprintf(fp, "-I %s -i %s -p udp --dport 53 -j DNAT --to %s\n", "PREROUTING", lan_if, lan_ip);
+		}
+#endif
 		
 		/* BattleNET (PREROUTING + POSTROUTING) */
 		if (wan_ip && nvram_match("sp_battle_ips", "1")) {
@@ -2258,7 +2321,7 @@ start_firewall_ex(void)
 		strcpy(logdrop, "DROP");
 
 	/* IPv4 Raw rules */
-	ipt_raw_rules();
+	ipt_raw_rules(lan_if, lan_ip);
 
 	/* IPv4 Mangle rules */
 	ipt_mangle_rules(man_if, wan_if, i_use_man);
@@ -2303,5 +2366,11 @@ start_firewall_ex(void)
 	module_smart_unload("iptable_raw", 0);
 	module_smart_unload("iptable_mangle", 0);
 	module_smart_unload("ip6table_mangle", 0);
+
+#if defined (USE_HW_NAT)
+	/* padavan-tw：SQM（封包排序）。上面重建時清掉了 mangle 表，這裡依 nvram twq_* 重新插入分類規則、設定 QDMA 佇列，
+	 * 模式 2 另外啟動 tw-sqm-auto；也套用多線程收包。約 1 秒，可以重複執行 */
+	doSystem("/usr/bin/tw-sqm start");
+#endif
 }
 

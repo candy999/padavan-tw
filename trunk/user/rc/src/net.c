@@ -446,6 +446,16 @@ start_igmpproxy(char *wan_ifname)
 	if (nvram_invmatch("mr_enable_x", "1"))
 		return;
 
+	/* padavan-tw：上游沒有 IPv4 位址時 igmpproxy 一定起不來（"There must be at least 1 Vif as upstream"），
+	 * 以前還會留下 IGMPPROXY_WANT，watchdog 就一直重新啟動它。2026-11-24 D3：PPPoE 時 MAN（eth2.2）
+	 * 從數據機拿到的位址跟區網同一段而沒有套用，從 restart_iptv 啟動就是這樣。
+	 * 先不啟動；MAN 拿到位址時 man_up 會再呼叫這裡。PPPoE 的群播照原本設計只走 MAN，不改走 ppp0
+	 * （中華電信 PPPoE 沒有群播，MOD 走交換器橋接；出廠預設 IGMP 代理開，改走 ppp0 會讓每台都多跑一個） */
+	if (get_interface_addr4(wan_ifname) == INADDR_ANY) {
+		logmessage("igmpproxy", "上游 %s 沒有 IPv4 位址，先不啟動 IGMP 代理（拿到位址後會自動啟動）", wan_ifname);
+		return;
+	}
+
 	fp = fopen(igmpproxy_conf, "w");
 	if (fp) {
 		altnet = nvram_get("mr_altnet_x");
@@ -568,17 +578,17 @@ is_hwnat_allow(void)
 static void
 hwnat_configure(void)
 {
-	const char *hwnat_status = "Disabled";
+	const char *hwnat_status = "關閉";
 
 	if (!is_module_loaded("hw_nat")) {
-		logmessage(LOGNAME, "%s: %s", "Hardware NAT/Routing", hwnat_status);
+		logmessage(LOGNAME, "%s：%s", "硬體 NAT", hwnat_status);
 		return;
 	}
 
 	module_param_set_int("hw_nat", "wan_vid", get_vlan_vid_wan());
 
-	hwnat_status = "Enabled, IPoE/PPPoE offload [WAN]<->[LAN/WLAN]";
-	logmessage(LOGNAME, "%s: %s", "Hardware NAT/Routing", hwnat_status);
+	hwnat_status = (nvram_get_int("hw_nat_mode") == 1) ? "開啟，卸載網際網路↔有線與 Wi-Fi（IPoE／PPPoE）" : "開啟，卸載網際網路↔有線（IPoE／PPPoE），Wi-Fi 走 CPU";
+	logmessage(LOGNAME, "%s：%s", "硬體 NAT", hwnat_status);
 }
 #endif /* USE_HW_NAT */
 
@@ -780,6 +790,9 @@ set_nf_conntrack(void)
 #endif
 
 	i_nf_val = nvram_safe_get_int("nf_max_conn", 16384, 4096, i_nf_lim);
+	/* padavan-tw：鎖定只能調高（rc.h 的 TW_NF_CONN_MIN，跟出廠值一致） */
+	if (i_nf_val < TW_NF_CONN_MIN && TW_NF_CONN_MIN <= i_nf_lim)
+		i_nf_val = TW_NF_CONN_MIN;
 	fput_int("/proc/sys/net/nf_conntrack_max", i_nf_val);
 }
 

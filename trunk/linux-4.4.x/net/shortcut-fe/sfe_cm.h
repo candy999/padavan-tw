@@ -155,6 +155,28 @@ extern int (*athrs_fast_nat_recv)(struct sk_buff *skb);
 extern int nf_ct_tcp_no_window_check;
 
 /*
+ * padavan-tw：5.10 的 nf_conntrack_tcp_be_liberal 只放寬 conntrack 自己的視窗檢查，
+ * 不會在 seen[].flags 留下 IP_CT_TCP_FLAG_BE_LIBERAL，SFE 看不到。
+ * 4.4 的 nf_ct_tcp_no_window_check 寫死 1，SFE 從來不檢查序號；5.10 這個變數是 0，
+ * SFE 會檢查序號，實測每條連線第一個快速轉送的封包就 TCP_SEQ_EXCEEDS_RIGHT_EDGE、整條清掉，
+ * 等於完全沒有加速（12/8 D3：create_requests 5、flushes 5、pkts_forwarded 0）。
+ * 所以 SFE 也照 be_liberal 跳過序號檢查，跟 conntrack 一致，執行中改 sysctl 也跟著變。
+ */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+#include <net/netfilter/nf_conntrack.h>
+#include <net/netfilter/nf_conntrack_l4proto.h>
+static inline bool sfe_ct_tcp_be_liberal(struct nf_conn *ct)
+{
+	return nf_tcp_pernet(nf_ct_net(ct))->tcp_be_liberal != 0;
+}
+#else
+static inline bool sfe_ct_tcp_be_liberal(struct nf_conn *ct)
+{
+	return false;
+}
+#endif
+
+/*
  * This callback will be called in a timer
  * at 100 times per second to sync stats back to
  * Linux connection track.

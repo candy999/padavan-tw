@@ -22,6 +22,7 @@
 
 #include <linux/module.h>
 #include <linux/version.h>
+#include <linux/tw_kcompat.h>	/* padavan-tw：跨核心版本相容巨集 */
 #include <linux/kernel.h>
 #include <linux/types.h>
 #include <linux/pci.h>
@@ -46,13 +47,23 @@
 #include <linux/if_vlan.h>
 #include <linux/ppp_defs.h>
 
-/* LRO support */
+/* LRO support：inet_lro 在 4.6 移除；之後只剩硬體 LRO，軟體 LRO 整段不編 */
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4,6,0)
 #include <linux/inet_lro.h>
+#define TW_SW_LRO 1
+#elif defined(CONFIG_RAETH_LRO)
+#error "CONFIG_RAETH_LRO（軟體 LRO）需要 inet_lro，4.6 起的核心沒有"
+#endif
 
 #include <linux/delay.h>
 #include <linux/sched.h>
 
+/* padavan-tw：pci-dma-compat.h 後來搬到 linux/，6.x 拿掉；raeth 其實沒用到 pci_* DMA 函式 */
+#if __has_include(<asm-generic/pci-dma-compat.h>)
 #include <asm-generic/pci-dma-compat.h>
+#elif __has_include(<linux/pci-dma-compat.h>)
+#include <linux/pci-dma-compat.h>
+#endif
 
 #include <linux/of_device.h>
 #include <linux/of_address.h>
@@ -283,8 +294,10 @@ struct END_DEVICE {
 
 	struct mii_if_info mii_info;
 	struct lro_counters lro_counters;
+#ifdef TW_SW_LRO
 	struct net_lro_mgr lro_mgr;
 	struct net_lro_desc lro_arr[8];
+#endif
 	struct vlan_group *vlgrp;
 
 	/* virtual base addr from device tree */
@@ -339,6 +352,7 @@ struct END_DEVICE {
 	unsigned int *rls_cnt;
 };
 
+#ifdef TW_SW_LRO
 #ifdef CONFIG_INET_LRO
 static inline void ei_lro_flush_all(struct net_lro_mgr *lro_mgr)
 {
@@ -349,6 +363,7 @@ static inline void ei_lro_flush_all(struct net_lro_mgr *lro_mgr)
 {
 }
 #endif
+#endif /* TW_SW_LRO */
 
 struct net_device_stats *ra_get_stats(struct net_device *dev);
 

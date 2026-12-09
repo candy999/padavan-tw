@@ -24,8 +24,10 @@ config_test:
 		make configure && touch config_done; \
 	fi )
 
+# padavan-tw：原始碼是 GitHub 的標籤快照，沒有 configure，要先跑 autogen.sh（autoreconf）產生
 configure:
 	( cd $(SRC_NAME) ; \
+	[ -x ./configure ] || ./autogen.sh || exit 1 ; \
 	./configure \
 		--prefix=/usr \
 		--enable-shared=no \

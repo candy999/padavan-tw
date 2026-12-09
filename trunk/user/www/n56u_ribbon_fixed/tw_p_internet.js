@@ -48,6 +48,9 @@ function in_status(r) {
 	var h = U.conclusion({ state: st, title: t, sub: U.esc(sub.join(' · ')) });
 	if (!r.connected && r.last_error) h += '<div class="tw-note tw-s-bad"><b>原因：</b>' + U.esc(r.last_error) + '<br>檢查下面的帳號密碼；如果剛改過，按「重新連線」。</div>';
 	else if (!r.connected) h += '<div class="tw-note tw-s-bad">先確認網路線接在路由器的 WAN 孔、數據機燈號正常；PPPoE 請檢查帳號密碼。</div>';
+	if (r.man_conflict) h += '<div class="tw-note tw-s-warn"><b>數據機給的位址跟家裡區網同一段：</b>數據機發給這台 ' + U.esc(r.man_conflict.ip) + '，區網也是 ' + U.esc(r.man_conflict.lan) + '，所以這個位址沒有套用。' +
+		'<br>撥號上網不受影響；受影響的是：從家裡連不到數據機的管理頁；數據機那一側的群播（IGMP 代理）也不會啟動（中華電信 MOD 不受影響，它不經過這裡）。' +
+		'<br><b>要解決（擇一）：</b><br>1. <a href="Advanced_LAN_Content.asp">把區網改成別的網段</a>（例如 192.168.2.1，改完裝置要重新連線）<br>2. 用不到數據機時，在<a href="Advanced_WAN_Content.asp">原始 WAN 設定</a>把「PPPoE 與 MAN 存取」設為「否」</div>';
 	if (r.ip6) h += '<div class="tw-small tw-muted">IPv6：' + U.esc(r.ip6) + '</div>';
 	U.set('in-status', h);
 	var s = U.$('in-sub'); if (s) s.textContent = r.connected ? (r.proto_label || '') + ' 已連線 ' + U.fmtDur(r.uptime_s) : '沒有連線';
@@ -69,7 +72,7 @@ function in_cgnat(r) {
 		h += '<div class="tw-note tw-s-bad">外面的人連不到你家：<b>連接埠轉送、WireGuard 從外面連回家都不會通</b>。要向業者申請「公網 IP」（中華電信動態 IP 本來就是公網；有線電視業者常需要另外申請）。</div>';
 	}
 	if (r.public_ip && r.public_ip != r.wan_ip) h += '<div class="tw-small tw-muted">對外看到的位址：' + U.esc(r.public_ip) + '</div>';
-	if (r.method == 'wan_ip') h += '<div class="tw-partial">' + U.icon('info', 14) + '<span>依路由器拿到的位址判斷；更準確的檢查（比對對外位址）之後的版本才有。</span></div>';
+	if (r.method == 'wan_ip') h += '<div class="tw-partial">' + U.icon('info', 14) + '<span>依路由器拿到的位址判斷（路由器不另外連到外面查詢對外位址）。</span></div>';
 	U.set('in-cgnat', h);
 }
 
@@ -94,6 +97,10 @@ function in_isp_pick(id, init) {
 		h += '<div class="tw-field"><label for="in-mtu">MTU（每個封包的最大大小）</label><div class="tw-inline"><input type="number" id="in-mtu" min="1280" max="1492" style="width:120px" value="' + U.esc(NV.pppoe_mtu || '1480') + '">' +
 			'<button type="button" class="tw-btn tw-btn-sm" id="in-mtu-btn" onclick="in_mtu_detect()">自動偵測</button></div>' +
 			'<div class="tw-help" id="in-mtu-res">中華電信光世代建議 1480（PPPoE 理論上限 1492）；部分網站打不開、IPv6 時好時壞時，按「自動偵測」找出最適合的值（約 20 秒，要已經連線）。</div></div>';
+		/* J5：中華電信光世代的 IPv6 是 PPPoE＋DHCPv6 取得前綴（ip6_service=dhcp6，padavan-tw 出廠預設就是這樣） */
+		h += '<div class="tw-field"><label class="tw-switch"><input type="checkbox" id="in-ip6"' + (NV.ipv6 ? ' checked' : '') + '><span class="tw-track"></span>IPv6</label>' +
+			'<div class="tw-help">' + (/hinet/.test(id) ? '中華電信光世代有提供 IPv6（撥號後自動取得前綴），建議開著。' : '業者有提供 IPv6 才有作用。') +
+			'業者沒有給可分配的前綴時，區網自動改用 NAT66。細項在 <a href="Advanced_IPv6_Content.asp">原始 IPv6 設定</a>。</div></div>';
 	} else if (o.proto == 'static') {
 		h += '<div class="tw-fields">' + [['in-ip', 'IP 位址', 'wan_ip'], ['in-mask', '子網路遮罩', 'wan_mask'], ['in-gw', '預設閘道', 'wan_gw'], ['in-dns1', 'DNS 伺服器 1', 'dns1'], ['in-dns2', 'DNS 伺服器 2（選填）', 'dns2']].map(function (f) {
 			return '<div class="tw-field"><label for="' + f[0] + '">' + f[1] + '</label><input type="text" id="' + f[0] + '" maxlength="15" value="' + U.esc(same ? NV[f[2]] : '') + '"></div>';
@@ -122,6 +129,11 @@ function in_isp_apply() {
 		if (pass) f.wan_pppoe_passwd = pass;
 		f.wan_pppoe_mtu = mtu; f.wan_pppoe_mru = mtu;
 		f.wan_dnsenable_x = '1';
+		if (U.$('in-ip6')) {
+			var ip6 = U.$('in-ip6').checked;
+			/* 開：沒有設定過就用 dhcp6（光世代）；原本有別的設定（例如 6rd）就保留；關：空字串 */
+			f.ip6_service = ip6 ? (NV.ipv6 || 'dhcp6') : '';
+		}
 	} else if (o.proto == 'static') {
 		var v = {}, bad = null;
 		[['in-ip', 'wan_ipaddr', 1], ['in-mask', 'wan_netmask', 1], ['in-gw', 'wan_gateway', 1], ['in-dns1', 'wan_dns1_x', 1], ['in-dns2', 'wan_dns2_x', 0]].forEach(function (x) {
@@ -137,11 +149,12 @@ function in_isp_apply() {
 	}
 	/* 沒有任何變更就不要嚇人說「會中斷」（httpd 也不會重啟 WAN） */
 	var nvOf = { wan_proto: NV.wan_proto, wan_pppoe_username: NV.pppoe_user, wan_pppoe_mtu: NV.pppoe_mtu, wan_pppoe_mru: NV.pppoe_mru, wan_dnsenable_x: NV.dns_auto,
-		wan_ipaddr: NV.wan_ip, wan_netmask: NV.wan_mask, wan_gateway: NV.wan_gw, wan_dns1_x: NV.dns1, wan_dns2_x: NV.dns2 };
+		wan_ipaddr: NV.wan_ip, wan_netmask: NV.wan_mask, wan_gateway: NV.wan_gw, wan_dns1_x: NV.dns1, wan_dns2_x: NV.dns2, ip6_service: NV.ipv6 };
 	if (Object.keys(f).every(function (k) { return k != 'wan_pppoe_passwd' && String(f[k]) == String(nvOf[k] == null ? '' : nvOf[k]); })) { U.toast('沒有變更'); return; }
 	if (NV.wan_proto != o.proto) imp.push('連線方式從 ' + ({ pppoe: 'PPPoE', dhcp: '自動取得 IP', static: '固定 IP' }[NV.wan_proto] || NV.wan_proto) + ' 改成 ' + ({ pppoe: 'PPPoE', dhcp: '自動取得 IP', static: '固定 IP' }[o.proto]));
 	imp.push('設定錯了不會影響登入後台（區域網路不變），可以再改回來');
-	U.apply({ sid: 'Layer3Forwarding;IPConnection;PPPConnection;', fields: f, title: '套用連線方式？', impacts: imp });
+	if (f.ip6_service != null && f.ip6_service != NV.ipv6) imp.push(f.ip6_service ? '開啟 IPv6（撥號後自動取得前綴）' : '關閉 IPv6');
+	U.apply({ sid: 'Layer3Forwarding;IPConnection;PPPConnection;' + (f.ip6_service != null ? 'IP6Connection;' : ''), fields: f, title: '套用連線方式？', impacts: imp });
 }
 function in_mtu_detect() {
 	var U = TW, b = U.$('in-mtu-btn'), r = U.$('in-mtu-res');
@@ -178,13 +191,14 @@ function in_dns(r) {
 		'<li>加密 DNS（DoT／DoH）給手機用：' + (NV.kuro_dot == '1' || NV.kuro_doh == '1' ? '開啟' + (NV.kuro_domain ? '（' + U.esc(NV.kuro_domain) + '）' : '') : '關閉（要先設定網域）') + '</li></ul>';
 	if (r.upstreams) {
 		h += U.table({ cols: [{ key: 'n', label: '上游', cls: 'tw-cell-main' }, { key: 's', label: '狀態' }, { key: 'ms', label: '回應' }],
-			rows: r.upstreams.map(function (u) { return { n: U.esc(u.name) + '<span class="tw-dev-sub">' + U.esc(u.addr) + '</span>', s: u.ok ? U.chip('ok', '正常') : U.chip('bad', '逾時'), ms: u.ms == null ? '--' : u.ms + ' ms' }; }) });
+			rows: r.upstreams.map(function (u) { return { n: U.esc(u.name) + '<span class="tw-dev-sub">' + U.esc(u.addr) + '</span>', s: u.paused ? U.chip('warn', '暫停中') : u.ok ? U.chip('ok', '正常') : U.chip('bad', '失敗'), ms: u.ms == null ? '--' : u.ms + ' ms' }; }) });
 	}
 	if (r.cert_expiry_ts) {
 		var days = Math.round((r.cert_expiry_ts - Date.now() / 1000) / 86400);
-		h += '<div class="tw-small ' + (days < 14 ? '' : 'tw-muted') + '"' + (days < 14 ? ' style="color:var(--warn)"' : '') + '>憑證 ' + days + ' 天後到期' + (days < 14 ? '（會自動更新；如果一直沒更新，檢查 Cloudflare Token）' : '') + '</div>';
+		h += '<div class="tw-small ' + (days < 14 ? '' : 'tw-muted') + '"' + (days < 14 ? ' style="color:var(--warn)"' : '') + '>憑證 ' + days + ' 天後到期' + (days < 14 ? '（會自動更新；如果一直沒更新，檢查黑潮 DNS 設定裡 DNS 業者的 token）' : '') + '</div>';
 	}
-	if (r.partial) h += '<div class="tw-partial">' + U.icon('info', 14) + '<span>查詢數、擋下數、上游狀態之後的版本才有。</span></div>';
+	if (r.partial && on) h += '<div class="tw-partial">' + U.icon('info', 14) + '<span>' + (r.running ? '黑潮 DNS 的統計暫時讀不到（可能正在重新啟動），稍後重新整理。' : '黑潮 DNS 沒有執行，沒有上游狀態。') + '</span></div>';
+	if (r.queries != null) h += '<div class="tw-small tw-muted">今天 ' + U.num(r.queries) + ' 筆查詢、擋下 ' + U.num(r.blocked) + ' 筆、換到台灣 CDN ' + U.num(r.cdn_rewrites) + ' 筆' + (r.chained ? '；跟主路由器的黑潮 DNS 串接中' : '') + '</div>';
 	h += '<div class="tw-actions">' + U.button('套用', { primary: true, onclick: 'in_dns_apply()' }) + U.button('黑潮 DNS 完整設定', { small: true, ghost: true, href: 'tw_kuroshio.asp' }) + '</div>';
 	U.set('in-dns', h);
 }
@@ -208,6 +222,7 @@ function in_more_card() {
 			'手機、電腦這時通常仍優先走 IPv4，NAT66 主要讓只有 IPv6 的服務也連得到。拿到真正的前綴後會自動停用。</div>' +
 			'<div class="tw-actions">' + U.button('套用', { small: true, onclick: 'in_nat66_apply()' }) + '</div><dl class="tw-kv">';
 	}
+	b += '<dt>封包排序</dt><dd>遊戲、通話、網頁點擊這類小封包先走，大量下載照跑 · <a href="tw_sqm.asp">設定</a></dd>';
 	b +=
 		'<dt>MAC 位址</dt><dd>業者綁定網卡位址時，可以在 <a href="Advanced_WAN_Content.asp">原始 WAN 設定</a> 複製電腦的 MAC</dd></dl>';
 	return U.card({ title: 'IPv6 與其他', body: b });
