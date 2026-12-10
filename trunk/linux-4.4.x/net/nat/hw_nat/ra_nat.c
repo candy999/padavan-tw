@@ -2975,6 +2975,9 @@ int get_skb_interface(struct sk_buff *skb)
 	else
 		return 0;
 }
+/* padavan-tw：綁定整段一次一顆 CPU（見 ppe_tx_handler） */
+static DEFINE_SPINLOCK(tw_bind_lock);
+
 int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
 {
 	struct foe_entry *entry;
@@ -2982,6 +2985,7 @@ int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
 	struct ps_entry *ps_entry;
 #endif
 	u8 which_region;
+	unsigned long tw_bind_flags = 0;
 #if defined(CONFIG_PPE_MIB)
 	int count = 100000;
 #endif
@@ -3153,38 +3157,45 @@ int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
 			pr_info(" which_region = %d\n", which_region);
 		}
 
+		/* padavan-tw：綁定整段（解析 → 組條目 → 進入綁定）一次只讓一顆 CPU 做。解析結果 ppe_parse_result
+		 * 是全域變數，Wi-Fi 送出（下載）與 eth2 送出（上傳）在不同 CPU 同時綁定時會互相蓋掉，條目拿到另一條連線的
+		 * 位址、埠或 VLAN。5.10 實測（2026-12-10，D3 電腦 5G 8 條平行 100 kB 下載）：卡約 14 秒的連線，條目第一次綁定的
+		 * 轉換後位址埠是另一條連線的上傳方向，等條目老化重綁才恢復；上傳條目拿到下載的 L2 解析時沒有 VLAN，
+		 * 上傳封包被交回 CPU 從 eth2 不帶 VLAN 送出。4.4 的條目直接寫在硬體表上，同樣會混。綁定只在
+		 * HIT_UNBIND_RATE_REACH 時發生，鎖的成本很小 */
+		spin_lock_irqsave(&tw_bind_lock, tw_bind_flags);
 		/* get start addr for each layer */
 		if (ppe_parse_layer_info(skb)) {
 			memset(FOE_INFO_START_ADDR(skb), 0, FOE_INFO_LEN);
-			return 1;
+			goto tw_bind_abort;
 		}
 		/* Set Layer2 Info */
 		if (ppe_fill_L2_info(skb, entry)) {
 			memset(FOE_INFO_START_ADDR(skb), 0, FOE_INFO_LEN);
-			return 1;
+			goto tw_bind_abort;
 		}
 		/* Set Layer3 Info */
 		if (ppe_fill_L3_info(skb, entry)) {
 			memset(FOE_INFO_START_ADDR(skb), 0, FOE_INFO_LEN);
-			return 1;
+			goto tw_bind_abort;
 		}
 
 		/* Set Layer4 Info */
 		if (ppe_fill_L4_info(skb, entry)) {
 			memset(FOE_INFO_START_ADDR(skb), 0, FOE_INFO_LEN);
-			return 1;
+			goto tw_bind_abort;
 		}
 
 		/* Set force port info */
 		if (ppe_setforce_port_info(skb, entry, gmac_no)) {
 			memset(FOE_INFO_START_ADDR(skb), 0, FOE_INFO_LEN);
-			return 1;
+			goto tw_bind_abort;
 		}
 
 		/* Set Pseudo Interface info in Foe entry */
 		if (ppe_set_ext_if_num(skb, entry)) {
 			memset(FOE_INFO_START_ADDR(skb), 0, FOE_INFO_LEN);
-			return 1;
+			goto tw_bind_abort;
 		}
 		if (tw_trace && IS_IPV4_HNAPT(entry) &&
 		    (entry->ipv4_hnapt.sport == 443 || entry->ipv4_hnapt.dport == 443))
@@ -3245,6 +3256,7 @@ int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
 		ps_entry->en = 0x1 << 1;
 		ps_entry->pkt_cnt = 0x10;
 #endif
+		spin_unlock_irqrestore(&tw_bind_lock, tw_bind_flags);
 
 #if defined(CONFIG_MACH_MT7623) || defined(CONFIG_ARCH_MT7622) || \
 defined(CONFIG_ARCH_MT7623)
@@ -3295,6 +3307,10 @@ defined(CONFIG_ARCH_MT7623)
 #endif
 	}
 
+	return 1;
+
+tw_bind_abort:	/* padavan-tw：綁定途中放棄（見 tw_bind_lock） */
+	spin_unlock_irqrestore(&tw_bind_lock, tw_bind_flags);
 	return 1;
 }
 
