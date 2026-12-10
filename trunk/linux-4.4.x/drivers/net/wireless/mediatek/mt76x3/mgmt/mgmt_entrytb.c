@@ -615,6 +615,13 @@ MAC_TABLE_ENTRY *MacTableInsertEntry(
 
 			} while (FALSE);
 
+#if defined(MT7603) || defined(MT7628)
+			/* padavan-tw：這個 WCID 之前的用戶端離開時打開了 PSE 轉向（見 MacTableDeleteEntry），
+			 * 給新用戶端之前一定要關掉，不然新用戶端的封包（含 EAPOL）會被轉回主機丟掉 */
+			if (pAd->chipCap.hif_type == HIF_MT)
+				MtAsicStaTxRedirect(pAd, (UCHAR)i, FALSE);
+#endif /* MT7603 || MT7628 */
+
 			tr_tb_set_entry(pAd, i, pEntry);
 #ifdef DATA_QUEUE_RESERVE
 			tr_entry->high_pkt_cnt = 0;
@@ -955,10 +962,15 @@ BOOLEAN MacTableDeleteEntry(RTMP_ADAPTER *pAd, USHORT wcid, UCHAR *pAddr)
 #endif /* DOT11_N_SUPPORT */
 
 #if defined(MT7603) || defined(MT7628)
-			/* padavan-tw：先丟掉晶片裡還排給這個用戶端的封包，再清 WTBL（同上游 mt7603_sta_remove），
-			 * 避免晶片一直重送、整個無線電卡約 3 秒 */
-			if (IS_ENTRY_CLIENT(pEntry) && pAd->chipCap.hif_type == HIF_MT)
+			/* padavan-tw：用戶端離開時，晶片會一直重送還排給它的封包（每個 15 次），把 PSE 的頁配額佔滿，
+			 * 其他用戶端的封包也進不了晶片，整個無線電卡 2～4 秒。主機 TX 環裡通常還有上百個給它的封包，
+			 * 只清一次不夠（清完又進來）。所以先打開 PSE 轉向（之後進來的直接轉回主機丟掉），
+			 * 再清掉已經在晶片裡的（同上游 mt7603_sta_remove），之後再清 WTBL。
+			 * 轉向在這個 WCID 給新用戶端時（MacTableInsertEntry）關掉，跟 5G 的丟包遮罩一樣。 */
+			if (IS_ENTRY_CLIENT(pEntry) && pAd->chipCap.hif_type == HIF_MT) {
+				MtAsicStaTxRedirect(pAd, (UCHAR)wcid, TRUE);
 				MtAsicFlushStaTxQ(pAd, (UCHAR)wcid);
+			}
 #endif /* MT7603 || MT7628 */
 
 			/* Delete this entry from ASIC on-chip WCID Table*/

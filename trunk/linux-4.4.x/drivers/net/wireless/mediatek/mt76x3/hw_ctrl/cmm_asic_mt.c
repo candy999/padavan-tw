@@ -6814,6 +6814,32 @@ VOID MtAsicACQueue(RTMP_ADAPTER *pAd, UINT8 ucation, UINT8 BssidIdx, UINT32 u4Ac
 
 
 /*
+ * padavan-tw：PSE 轉向表（PSE_RTA）。打開時，之後進 PSE、給這個 WCID 的封包直接轉回主機（port 0 queue 1，
+ * 跟原廠省電取回用的同一條路），主機收到 RMAC_RX_PKT_TYPE_RETRIEVE 時，這個用戶端已經刪除
+ * （ps_state 是 IDLE），parse_rx_packet_type 回傳 0，RxRing1DoneInterruptHandle 直接釋放。
+ * 作用等同 5G（mt76x2）的 TX_WCID_DROP_MASK：用戶端離開時打開，這個 WCID 給新用戶端時關掉。
+ * 關掉的寫法跟原廠 MtClearPseRdTab 一樣（規則清成 0）。只讀寫暫存器加忙等，可以在 MacTabLock 底下呼叫。
+ */
+VOID MtAsicStaTxRedirect(RTMP_ADAPTER *pAd, UCHAR wcid, BOOLEAN enable)
+{
+	UINT32 val, i;
+
+	val = PSE_RTA_RD_KICK_BUSY | PSE_RTA_RD_RW | PSE_RTA_TAG(wcid);
+	if (enable)
+		val |= PSE_RTA_RD_RULE_F | PSE_RTA_RD_RULE_PID(0) | PSE_RTA_RD_RULE_QID(1);
+	RTMP_IO_WRITE32(pAd, PSE_RTA, val);
+	for (i = 0; i < 500; i++) {
+		RTMP_IO_READ32(pAd, PSE_RTA, &val);
+		if (GET_PSE_RTA_RD_KICK_BUSY(val) == 0)
+			break;
+		RtmpusecDelay(10);
+	}
+	if (i == 500)
+		DBGPRINT(RT_DEBUG_ERROR, ("%s: wcid %d RTA busy (0x%x)\n", __FUNCTION__, wcid, val));
+}
+
+
+/*
  * padavan-tw：用戶端離開時，把晶片裡還排著要送給它的封包丟掉。
  * 不丟的話晶片會一直重送（對方已經不在、不會回 ACK），期間整個無線電的 TX DMA 停住約 3 秒，
  * 其他用戶端都收不到（D3 實測：2.4G 大量下載中斷線，手機 ping 卡 2.4～3.8 秒）。
