@@ -1177,6 +1177,13 @@ BOOLEAN MacTableDeleteEntry(RTMP_ADAPTER *pAd, USHORT wcid, UCHAR *pAddr)
 
 #ifdef DROP_MASK_SUPPORT
 			drop_mask_release_per_client(pAd, pEntry);
+			/* padavan-tw：用戶端離開時，晶片裡還排著要送給它的封包會一直重送（沒人回 ACK），
+			 * 期間整個無線電的 DMA 停住約 3 秒，其他用戶端都收不到（D3 實測：大量下載中斷線，手機 ping 卡 2.4～3.8 秒）。
+			 * 跟上游 mt76x02_sta_remove 一樣先打開這個 WCID 的丟包遮罩，讓晶片直接丟掉；
+			 * 同一個編號之後給新用戶端時，drop_mask_init_per_client 會關掉。
+			 * 計時器已經在上一行取消，不會被 drop_mask_timer_action 提早關掉。 */
+			if (IS_ENTRY_CLIENT(pEntry))
+				asic_set_drop_mask(pAd, pEntry->Aid, TRUE);
 #endif /* DROP_MASK_SUPPORT */
 
 
