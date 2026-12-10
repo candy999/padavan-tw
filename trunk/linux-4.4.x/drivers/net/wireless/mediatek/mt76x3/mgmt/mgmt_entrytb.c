@@ -954,6 +954,13 @@ BOOLEAN MacTableDeleteEntry(RTMP_ADAPTER *pAd, USHORT wcid, UCHAR *pAddr)
 			BASessionTearDownALL(pAd, pEntry->wcid);
 #endif /* DOT11_N_SUPPORT */
 
+#if defined(MT7603) || defined(MT7628)
+			/* padavan-tw：先丟掉晶片裡還排給這個用戶端的封包，再清 WTBL（同上游 mt7603_sta_remove），
+			 * 避免晶片一直重送、整個無線電卡約 3 秒 */
+			if (IS_ENTRY_CLIENT(pEntry) && pAd->chipCap.hif_type == HIF_MT)
+				MtAsicFlushStaTxQ(pAd, (UCHAR)wcid);
+#endif /* MT7603 || MT7628 */
+
 			/* Delete this entry from ASIC on-chip WCID Table*/
 			RTMP_STA_ENTRY_MAC_RESET(pAd, wcid);
 

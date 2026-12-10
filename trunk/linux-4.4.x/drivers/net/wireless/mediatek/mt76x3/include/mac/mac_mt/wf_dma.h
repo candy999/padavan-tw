@@ -33,6 +33,13 @@
 #define WF_DMA_BASE		0x21C00
 #define DMA_DCR0		(WF_DMA_BASE + 0x000)
 #define DMA_DCR1		(WF_DMA_BASE + 0x004)	/* 0x21c04 */
+/* padavan-tw：把某個 WCID 在 PSE 裡排著的封包搬到別的佇列（定義照上游 mt76 mt7603 regs.h 的 MT_DMA_FQCR0） */
+#define DMA_FQCR0		(WF_DMA_BASE + 0x008)	/* 0x21c08 */
+#define FQCR0_TARGET_WCID(p)	((p) & 0xff)
+#define FQCR0_TARGET_QID(p)	(((p) & 0x1f) << 16)
+#define FQCR0_DEST_PORT_ID(p)	(((p) & 0x3) << 22)
+#define FQCR0_DEST_QUEUE_ID(p)	(((p) & 0x1f) << 24)
+#define FQCR0_BUSY		(1 << 31)
 #define RXSM_GROUP1_EN	(1 << 11)
 #define RXSM_GROUP2_EN	(1 << 12)
 #define RXSM_GROUP3_EN	(1 << 13)

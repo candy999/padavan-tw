@@ -1495,6 +1495,7 @@ VOID MtAsicSetRxPspollFilter(struct _RTMP_ADAPTER *pAd, CHAR enable);
 #if defined(MT7603) || defined(MT7628)
 INT32 MtAsicGetThemalSensor(struct _RTMP_ADAPTER *pAd, CHAR type);
 VOID MtAsicACQueue(struct _RTMP_ADAPTER *pAd, UINT8 ucation, UINT8 BssidIdx, UINT32 u4AcQueueMap);
+VOID MtAsicFlushStaTxQ(struct _RTMP_ADAPTER *pAd, UCHAR wcid);
 #endif /* MT7603 || MT7628 */
 #endif /* __RTMP_CHIP_H__ */
 

@@ -6813,5 +6813,80 @@ VOID MtAsicACQueue(RTMP_ADAPTER *pAd, UINT8 ucation, UINT8 BssidIdx, UINT32 u4Ac
 }
 
 
+/*
+ * padavan-tw：用戶端離開時，把晶片裡還排著要送給它的封包丟掉。
+ * 不丟的話晶片會一直重送（對方已經不在、不會回 ACK），期間整個無線電的 TX DMA 停住約 3 秒，
+ * 其他用戶端都收不到（D3 實測：2.4G 大量下載中斷線，手機 ping 卡 2.4～3.8 秒）。
+ * 做法照上游 mt76 的 mt7603_filter_tx(abort=true)：WTBL 設 skip_tx → TX_ABORT 指定這個 WCID、
+ * 沖掉 AC0-3 → FQCR 把它在 AC0-3 的封包搬到 PSE 的 free queue → 取消 skip_tx。
+ * 只讀寫暫存器加忙等，可以在 MacTabLock（spin_lock_bh）底下呼叫。
+ */
+VOID MtAsicFlushStaTxQ(RTMP_ADAPTER *pAd, UCHAR wcid)
+{
+	struct wtbl_entry tb_entry;
+	/* AC0=bit0、AC1=bit5、AC2=bit10、AC3=bit16（BSS 0，跟 MtAsicACQueue 的算法一樣） */
+	const UINT32 ac_mask = (1 << 0) | (1 << 5) | (1 << 10) | (1 << 16);
+	UINT32 dw3_addr, val, i, q;
+#ifdef RTMP_PCI_SUPPORT
+	ULONG IrqFlags = 0;
+#endif /* RTMP_PCI_SUPPORT */
+
+	if (pAd->mac_ctrl.wtbl_entry_cnt[0] == 0 || wcid >= pAd->mac_ctrl.wtbl_entry_cnt[0])
+		return;
+	NdisZeroMemory(&tb_entry, sizeof(tb_entry));
+	if (mt_wtbl_get_entry234(pAd, wcid, &tb_entry) == FALSE)
+		return;
+	dw3_addr = tb_entry.wtbl_addr[0] + 12;
+
+	/* 1. skip_tx（WTBL1 DW3 bit31）：仲裁器不再挑這個 WCID 的封包 */
+#ifdef RTMP_PCI_SUPPORT
+	RTMP_IRQ_LOCK(&pAd->irq_lock, IrqFlags);
+#endif /* RTMP_PCI_SUPPORT */
+	RTMP_IO_READ32(pAd, dw3_addr, &val);
+	RTMP_IO_WRITE32(pAd, dw3_addr, val | (1U << 31));
+#ifdef RTMP_PCI_SUPPORT
+	RTMP_IRQ_UNLOCK(&pAd->irq_lock, IrqFlags);
+#endif /* RTMP_PCI_SUPPORT */
+
+	/* 2. TX_ABORT 指定這個 WCID，沖掉 AC0-3 正在送／重送的，再重新啟動佇列（最多等 20 ms，同上游） */
+	RTMP_IO_WRITE32(pAd, ARB_TXENTRYR, 1 | ((UINT32)wcid << 8));
+	RTMP_IO_WRITE32(pAd, ARB_TQCR2, ac_mask);
+	for (i = 0; i < 2000; i++) {
+		RTMP_IO_READ32(pAd, ARB_TQCR2, &val);
+		if ((val & ac_mask) == 0)
+			break;
+		RtmpusecDelay(10);
+	}
+	RTMP_IO_WRITE32(pAd, ARB_TQCR0, ac_mask);
+	RTMP_IO_WRITE32(pAd, ARB_TXENTRYR, 0);
+	if (i == 2000)
+		DBGPRINT(RT_DEBUG_ERROR, ("%s: wcid %d AC flush timeout (0x%x)\n", __FUNCTION__, wcid, val));
+
+	/* 3. 把這個 WCID 在 AC0-3 的封包搬到 PSE（port 3）的 free queue（8），每個 AC 最多等 5 ms */
+	for (q = 0; q < 4; q++) {
+		RTMP_IO_WRITE32(pAd, DMA_FQCR0, FQCR0_BUSY | FQCR0_TARGET_WCID(wcid) | FQCR0_TARGET_QID(q) |
+				FQCR0_DEST_PORT_ID(3) | FQCR0_DEST_QUEUE_ID(8));
+		for (i = 0; i < 500; i++) {
+			RTMP_IO_READ32(pAd, DMA_FQCR0, &val);
+			if ((val & FQCR0_BUSY) == 0)
+				break;
+			RtmpusecDelay(10);
+		}
+		if (i == 500)
+			DBGPRINT(RT_DEBUG_ERROR, ("%s: wcid %d FQCR q%d busy (0x%x)\n", __FUNCTION__, wcid, q, val));
+	}
+
+	/* 4. 取消 skip_tx（接著的 AsicDelWcidTab 也會整個重寫 DW3） */
+#ifdef RTMP_PCI_SUPPORT
+	RTMP_IRQ_LOCK(&pAd->irq_lock, IrqFlags);
+#endif /* RTMP_PCI_SUPPORT */
+	RTMP_IO_READ32(pAd, dw3_addr, &val);
+	RTMP_IO_WRITE32(pAd, dw3_addr, val & ~(1U << 31));
+#ifdef RTMP_PCI_SUPPORT
+	RTMP_IRQ_UNLOCK(&pAd->irq_lock, IrqFlags);
+#endif /* RTMP_PCI_SUPPORT */
+}
+
+
 #endif /* MT7603 ||MT7628  */
 
