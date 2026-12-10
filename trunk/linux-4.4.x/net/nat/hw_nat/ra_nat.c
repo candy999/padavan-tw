@@ -743,6 +743,11 @@ module_param(tw_ka_dup_wlan, ulong, 0444);
 /* padavan-tw：落在 MT7621 壞格、所以沒有綁定的次數（正常應該一直是 0，見 foe_fdb.c foe_is_bad_entry） */
 static unsigned long tw_bad_entry_skip;
 module_param(tw_bad_entry_skip, ulong, 0444);
+/* padavan-tw：壞格的 static 標記不見了（硬體把它當一般格寫入）、當場補回的次數；最後一次是哪一格 */
+static unsigned long tw_bad_entry_remark;
+module_param(tw_bad_entry_remark, ulong, 0444);
+static unsigned long tw_bad_entry_last;
+module_param(tw_bad_entry_last, ulong, 0444);
 /* padavan-tw：交回 CPU 的封包帶著「要綁定」的 CPU reason（QDMA 模式下是無效值）／條目不是 BIND 的次數 */
 static unsigned long tw_fcpu_stale_reach, tw_fcpu_notbind;
 module_param(tw_fcpu_stale_reach, ulong, 0444);
@@ -3134,6 +3139,13 @@ int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
 	 * 只擋「要綁定」的封包，保活、取樣等其他情況照原本處理 */
 	if (FOE_AI(skb) == HIT_UNBIND_RATE_REACH && foe_is_bad_entry(FOE_ENTRY_NUM(skb))) {
 		tw_bad_entry_skip++;
+		tw_bad_entry_last = FOE_ENTRY_NUM(skb);
+		/* 會落到這裡表示這格的 static 標記已經不見、被硬體當一般格用了（D3 5.10 長測：第 2508 格，
+		 * 交叉風暴加壓後同一條連線 10 秒內被擋 51 次）。當場把這格清掉並補回標記，免得一直落在這格 */
+		if (!entry->udib1.sta) {
+			foe_del_entry_by_num(FOE_ENTRY_NUM(skb));
+			tw_bad_entry_remark++;
+		}
 		return 1;
 	}
 
