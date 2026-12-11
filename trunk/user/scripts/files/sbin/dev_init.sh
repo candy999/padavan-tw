@@ -25,6 +25,8 @@ mkdir /dev/pts
 mount -t devpts devpts /dev/pts
 
 mount -t debugfs debugfs /sys/kernel/debug
+# padavan-tw：上次當機的核心記錄（ramoops）。沒掛的話 /sys/fs/pstore 一直是空的，看起來像沒當過機（2026-12-11）
+[ -d /sys/fs/pstore ] && mount -t pstore pstore /sys/fs/pstore 2>/dev/null
 
 ln -sf /etc_ro/mdev.conf /etc/mdev.conf
 mdev -s
