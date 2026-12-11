@@ -3069,6 +3069,11 @@ static void tw_bind_check(struct foe_entry *hw, u32 want, u32 idx)
 	ib1.w = *(volatile u32 *)hw;
 	if (ib1.b.state != BIND) {
 		tw_bind_state_lost++;
+		/* 印出寫的與讀回的第一個字：狀態是 FIN（連線剛好結束，硬體自己改的，無害）、UNBIND（被未綁定的
+		 * 回寫蓋掉）還是 INVALID（被別的地方作廢）；長測 12/11 兩次（約十幾萬次綁定裡），當時沒有印 */
+		if (net_ratelimit())
+			pr_info("TWHNAT state_lost idx=%u cpu=%d want=%08x got=%08x\n",
+				idx, smp_processor_id(), want, ib1.w);
 		return;
 	}
 	if (IS_IPV4_GRP(hw))
