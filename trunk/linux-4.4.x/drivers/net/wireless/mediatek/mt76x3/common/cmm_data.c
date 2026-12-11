@@ -2569,16 +2569,32 @@ VOID rtmp_tx_swq_dump(RTMP_ADAPTER *pAd, INT qidx)
 #endif /* DBG */
 
 
+/* padavan-tw：psTokenQueue（省電用戶端的待送記號串列）的鎖（2026-12-11）。
+ * 原廠完全沒鎖：rtmp_ps_enq 在省電處理路徑（MtEnqTxSwqFromPsQueue、MtHandleRxPsPoll）被呼叫，
+ * rtmp_psDeq_req 在送完中斷的 tasklet 裡跑，兩邊可能同時改同一條串列，命令執行緒做到一半也會被同一顆
+ * CPU 的 softirq 插進來。另外用戶端刪除時 tr_entry 的 PsTokenFlag 被清成 0，但記號還掛在串列上，
+ * 同一個 wcid 下次 rtmp_ps_enq 就會再加一次，串列從此斷掉。
+ * D3 極限壓測（2026-12-11 20:28，頻段切換、用戶端大量離開 2.4G）：rtmp_psDeq_req 解到 NULL 的 Next
+ * （BadVA 4），核心 panic 重開。
+ * 改法：串列操作都在這把鎖裡；「在不在串列」改看節點本身的指標（DlListDel 會清成 NULL），不看會被重設的旗標。 */
+static DEFINE_SPINLOCK(tw_ps_token_lock);
+
 VOID rtmp_ps_init(RTMP_ADAPTER *pAd)
 {
 	UINT32  i= 0;
-	/*initial PS Token Queue*/	
+	unsigned long flags;
+
+	spin_lock_irqsave(&tw_ps_token_lock, flags);
+	/*initial PS Token Queue*/
 	DlListInit(&pAd->psTokenQueue);
 
 	for(i=0;i<MAX_LEN_OF_TR_TABLE;i++)
 	{
 		wcid_table[i].wcid = i;
+		wcid_table[i].list.Next = NULL;	/* padavan-tw：重新初始化時，上一輪留下的指標不能被當成「在串列裡」 */
+		wcid_table[i].list.Prev = NULL;
 	}
+	spin_unlock_irqrestore(&tw_ps_token_lock, flags);
 
 }
 
@@ -2597,6 +2613,7 @@ VOID rtmp_ps_listforAll(RTMP_ADAPTER *pAd)
 INT rtmp_ps_enq(RTMP_ADAPTER *pAd, STA_TR_ENTRY *tr_entry)
 {
 	struct WCID_TABLE *pEntry;
+	unsigned long flags;
 
 	if(tr_entry->wcid  >= MAX_LEN_OF_TR_TABLE )
 	{
@@ -2604,17 +2621,19 @@ INT rtmp_ps_enq(RTMP_ADAPTER *pAd, STA_TR_ENTRY *tr_entry)
 	}
 
 	pEntry = &wcid_table[tr_entry->wcid];
-	
-	if( tr_entry->PsTokenFlag != PS_TOKEN_STAT_WCID_PKT)
+
+	spin_lock_irqsave(&tw_ps_token_lock, flags);
+	tr_entry->PsTokenFlag  = PS_TOKEN_STAT_WCID_PKT;
+	if (pEntry->list.Next == NULL)	/* padavan-tw：不在串列裡才加（不看旗標：用戶端刪除時旗標會被清掉，記號卻還掛著） */
 	{
-		 tr_entry->PsTokenFlag  = PS_TOKEN_STAT_WCID_PKT;
-		DlListAdd(&pAd->psTokenQueue,&pEntry->list);		
+		DlListAdd(&pAd->psTokenQueue,&pEntry->list);
 		DBGPRINT(RT_DEBUG_LOUD, ("enqueue PS fifo token to Token Queue, WCID: %d,%d.\n", tr_entry->wcid,pEntry->wcid));
-		
+
 	}else
 	{
 		DBGPRINT(RT_DEBUG_LOUD, ("not need enqueue WCID: %d.\n", tr_entry->wcid));
 	}
+	spin_unlock_irqrestore(&tw_ps_token_lock, flags);
 	/*rtmp_ps_listforAll(pAd);*/
 	return TRUE;
 }
@@ -2623,15 +2642,24 @@ INT rtmp_psDeq_req(RTMP_ADAPTER *pAd)
 {
 	
 	STA_TR_ENTRY *tr_entry = NULL;
-	struct WCID_TABLE *psEntry = NULL, *tmp;
+	struct WCID_TABLE *psEntry = NULL;
 	struct tx_swq_fifo *fifo_swq;
-	
+	unsigned long flags;
+
 	UCHAR cnt=0,i=0;
 	INT32 capCount=0;
 	/*remove first psToken now, should check WCID requeue when report*/
 
-	DlListForEachSafe(psEntry,tmp,&pAd->psTokenQueue,struct WCID_TABLE,list){
-		DlListDel(&psEntry->list);
+	/* padavan-tw：每次在鎖裡取出第一個記號再放開鎖處理（處理中可能呼叫 rtmp_ps_enq，它也要拿鎖）；
+	 * 原廠用 DlListForEachSafe 走串列，迴圈中別人改了串列就會走到已經拿掉的節點 */
+	for (;;) {
+		spin_lock_irqsave(&tw_ps_token_lock, flags);
+		psEntry = DlListFirst(&pAd->psTokenQueue, struct WCID_TABLE, list);
+		if (psEntry)
+			DlListDel(&psEntry->list);
+		spin_unlock_irqrestore(&tw_ps_token_lock, flags);
+		if (!psEntry)
+			break;
 		if( psEntry->wcid >=  MAX_LEN_OF_TR_TABLE)
 		{
 			DBGPRINT(RT_DEBUG_ERROR,("%s(): wcid >MAX_LEN_OF_TR_TABLE \n",__FUNCTION__));
