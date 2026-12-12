@@ -621,7 +621,9 @@ var TW = (function () {
 	function rstats() {
 		if (rstatsCache && Date.now() - rstatsAt < 60000) return Promise.resolve(rstatsCache);
 		return getText('/tw_rstats.asp' + (scenario ? '?scenario=' + encodeURIComponent(scenario) : '')).then(function (t) {
-			var r = (new Function(t + '\n;return { hist: typeof speed_history != "undefined" ? speed_history : null, period: typeof data_period != "undefined" ? data_period : 120 };'))();
+			/* tw_rstats.asp 依序要 ESW_P0、WAN 兩份（rstats 一次只輸出一個介面的歷史；最後停在 WAN，舊的流量頁預設不變） */
+			var r = (new Function(t + '\n;var p0 = typeof tw_hist_p0 != "undefined" && tw_hist_p0 ? tw_hist_p0.ESW_P0 : null, w = typeof speed_history != "undefined" && speed_history ? speed_history.WAN : null;' +
+				'return { hist: w ? { WAN: w, ESW_P0: p0 } : null, period: typeof data_period != "undefined" ? data_period : 60 };'))();
 			rstatsCache = r; rstatsAt = Date.now();
 			return r;
 		});
@@ -678,7 +680,8 @@ var TW = (function () {
 						};
 					}
 					if (h && h.rx && h.rx.length > 2) {
-						var step = r.period || 120, k = 8 / 1000 / step, n = h.rx.length;
+						/* rstats 存的是每秒位元組（rstats.c：diff / ticks / RSTATS_INTERVAL），換 kbps 不用再除間隔（2026-12-12 修：之前多除 60，圖表小 60 倍） */
+						var step = r.period || 60, k = 8 / 1000, n = h.rx.length;
 						o.series = {
 							step: step, start: Math.floor(Date.now() / 1000) - step * (n - 1),
 							down_kbps: h.rx.map(function (x) { return Math.round(x * k); }),
