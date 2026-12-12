@@ -97,20 +97,22 @@ WL_DETAIL = {
 
 
 def rstats_js():
-    """rstats 的 24 小時流量（speed_history），每 120 秒一筆，晚上比較高"""
+    """rstats 的 24 小時流量（speed_history），每 60 秒一筆、單位每秒位元組（同 rstats.c），晚上比較高；先 ESW_P0 再 WAN（同 tw_rstats.asp）"""
     import math
-    n = 720
+    n = 1440
     rx, tx = [], []
     now = time.time()
     for i in range(n):
-        hour = ((now - (n - 1 - i) * 120) / 3600 + 8) % 24
+        hour = ((now - (n - 1 - i) * 60) / 3600 + 8) % 24
         evening = math.exp(-((hour - 21.5) / 2.2) ** 2)
         night = 0.15 if 1 < hour < 7 else 1
         mbps = (12 + 210 * evening) * night + (math.sin(i * 1.7) + 1) * 15 * night
-        rx.append(int(mbps * 1e6 / 8 * 120))
-        tx.append(int(mbps * 0.08 * 1e6 / 8 * 120))
-    return ("\nnetdev = 'WAN';\nspeed_history = {'WAN': {rx: [%s], tx: [%s]}};\n"
-            "data_period = 120;\npoll_next = 120;\n") % (','.join(map(str, rx)), ','.join(map(str, tx)))
+        rx.append(int(mbps * 1e6 / 8))
+        tx.append(int(mbps * 0.08 * 1e6 / 8))
+    p0 = "\nnetdev = 'ESW_P0';\nspeed_history = {'ESW_P0': {rx: [%s], tx: [%s]}};\ndata_period = 60;\npoll_next = 60;\n" % (
+        ','.join(str(x * 9 // 10) for x in rx), ','.join(str(x * 9 // 10) for x in tx))
+    return p0 + "var tw_hist_p0 = speed_history;\n" + ("\nnetdev = 'WAN';\nspeed_history = {'WAN': {rx: [%s], tx: [%s]}};\n"
+            "data_period = 60;\npoll_next = 60;\n") % (','.join(str(x // 5) for x in rx), ','.join(str(x // 5) for x in tx))
 
 
 # ---------- 未來功能的模擬資料（docs/HANDOFF-UI.md 第 6 節） ----------
