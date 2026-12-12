@@ -3006,6 +3006,7 @@ typedef struct _MAC_TABLE_ENTRY {
 
 #ifdef DROP_MASK_SUPPORT
 	RALINK_TIMER_STRUCT dropmask_timer;
+	UINT32 tw_fail_lvl;	/* padavan-tw：連續傳送失敗已觸發過幾次暫時丟包（ContinueTxFailCnt / TW_FAIL_DROP_CNT） */
 #endif /* DROP_MASK_SUPPORT */
 
 #ifdef PS_ENTRY_MAITENANCE

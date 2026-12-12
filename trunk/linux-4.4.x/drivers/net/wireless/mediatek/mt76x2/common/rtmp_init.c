@@ -2068,6 +2068,25 @@ VOID NICUpdateFifoStaCounters(RTMP_ADAPTER *pAd)
 		if (pEntry->ContinueTxFailCnt >= pAd->ApCfg.EntryLifeCheck)
 			ClearTxRingClientAck(pAd, pEntry);
 #endif /* RTMP_MAC_PCI */
+#ifdef DROP_MASK_SUPPORT
+		/* padavan-tw：用戶端已經不回 ACK（例如正在離開，但還沒送出解除關聯、還沒被刪除）時，
+		 * 晶片會一直重送排給它的封包，整個 5G 傳送環停住，其他用戶端也跟著卡（D3 實測：電腦大量下載中
+		 * 從 5G 斷線，環頭 16 個都是給電腦的封包、DMA 停 0.6 秒以上，手機 ping 斷 6.3 秒，2026-12-12）。
+		 * 原本要累積到 EntryLifeCheck（1024 次重送）才處理；這裡每累積 TW_FAIL_DROP_CNT 次、中間沒有任何成功，
+		 * 就打開這個 WCID 的丟包遮罩 1 秒（drop_mask_set_per_client 的計時器會自動關掉）：
+		 * 真的離開了，排給它的封包很快丟完；只是一時收不好，1 秒後恢復，有成功就歸零重算。
+		 * 省電中的用戶端由省電流程處理，這裡不動。 */
+		if (IS_ENTRY_CLIENT(pEntry) && (pEntry->PsMode == PWR_ACTIVE))
+		{
+			UINT32 lvl = pEntry->ContinueTxFailCnt / TW_FAIL_DROP_CNT;
+
+			if (lvl > pEntry->tw_fail_lvl)
+			{
+				pEntry->tw_fail_lvl = lvl;
+				drop_mask_set_per_client(pAd, pEntry, TRUE);
+			}
+		}
+#endif /* DROP_MASK_SUPPORT */
 #endif /* CONFIG_AP_SUPPORT */
 	}
 	else
@@ -2089,6 +2108,9 @@ VOID NICUpdateFifoStaCounters(RTMP_ADAPTER *pAd)
 		/* update NoDataIdleCount when sucessful send packet to STA.*/
 		pEntry->NoDataIdleCount = 0;
 		pEntry->ContinueTxFailCnt = 0;
+#ifdef DROP_MASK_SUPPORT
+		pEntry->tw_fail_lvl = 0;
+#endif /* DROP_MASK_SUPPORT */
 #ifdef WDS_SUPPORT
 		pEntry->LockEntryTx = FALSE;
 #endif /* WDS_SUPPORT */
