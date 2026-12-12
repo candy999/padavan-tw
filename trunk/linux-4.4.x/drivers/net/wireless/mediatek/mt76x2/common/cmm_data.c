@@ -5645,6 +5645,7 @@ VOID drop_mask_init_per_client(
 
 	RTMPInitTimer(ad, &entry->dropmask_timer, GET_TIMER_FUNCTION(drop_mask_timer_action), entry, FALSE);
 
+	entry->tw_fail_lvl = 0;
 	asic_set_drop_mask(ad, entry->Aid, FALSE);
 
 #ifdef NOISE_TEST_ADJUST

@@ -1336,6 +1336,7 @@ typedef struct GNU_PACKED _EID_STRUCT{
 
 /* AP shall drop the sta if contine Tx fail count reach it. */
 #define MAC_ENTRY_LIFE_CHECK_CNT		1024			/* packet cnt. */
+#define TW_FAIL_DROP_CNT		256			/* padavan-tw：連續重送這麼多次沒成功就暫時丟包 1 秒（rtmp_init.c） */
 
 /* Value domain of pMacEntry->Sst */
 typedef enum _Sst {
