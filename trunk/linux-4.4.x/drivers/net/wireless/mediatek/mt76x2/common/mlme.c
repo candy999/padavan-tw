@@ -1135,6 +1135,71 @@ VOID MlmeResetRalinkCounters(RTMP_ADAPTER *pAd)
 	==========================================================================
  */
 #define ADHOC_BEACON_LOST_TIME		(8*OS_HZ)  /* 8 sec*/
+
+#if defined(CONFIG_AP_SUPPORT) && defined(DROP_MASK_SUPPORT) && defined(RLT_MAC) && defined(RTMP_MAC_PCI)
+/*
+ * padavan-tw（2026-12-13）：5G BE 傳送環卡住看門狗，每 100 ms 由 MlmePeriodicExec 呼叫。
+ * MT7612 所有用戶端共用同一個 BE 環、照順序送；環頭排的是一個已經不回 ACK 的用戶端時，晶片一直重送，
+ * 後面其他用戶端的封包全部等著（D3 實測：電腦斷線那幾秒，手機 ping 斷 3.8～6.3 秒）。
+ * 失敗次數要靠送封包流程讀回報，環卡住時根本累積不上去（v2026.12.12 的 256 次門檻沒觸發），所以改成看環本身：
+ * 有積壓但 DMA 索引 200 ms 沒動，讀環頭最多 16 個封包，過半是同一個用戶端（非省電）就打開它的丟包遮罩
+ * 300 ms（dropmask_timer 到時自動關），並把環裡給它的封包改成不等 ACK；之後 1 秒內不再判斷。
+ */
+static VOID tw_be_ring_watchdog(RTMP_ADAPTER *pAd)
+{
+	static UINT32 last_didx = 0xffffffff;
+	static ULONG moved_at, hold_until;
+	UINT32 cidx = 0, didx = 0, backlog, i, j, n, c, best = 0, best_n = 0;
+	UCHAR w[16];
+	MAC_TABLE_ENTRY *pEntry;
+	BOOLEAN cancelled = FALSE;
+
+	if (pAd->chipCap.hif_type != HIF_RLT)
+		return;
+	RTMP_IO_READ32(pAd, TX_RING_CIDX, &cidx);
+	RTMP_IO_READ32(pAd, TX_RING_DIDX, &didx);
+	cidx %= TX_RING_SIZE;
+	didx %= TX_RING_SIZE;
+	backlog = (cidx + TX_RING_SIZE - didx) % TX_RING_SIZE;
+	if (backlog == 0 || didx != last_didx) {
+		last_didx = didx;
+		moved_at = jiffies;
+		return;
+	}
+	if (time_before(jiffies, moved_at + msecs_to_jiffies(200)) || time_before(jiffies, hold_until))
+		return;
+	hold_until = jiffies + msecs_to_jiffies(1000);
+
+	n = backlog < 16 ? backlog : 16;
+	for (i = 0; i < n; i++) {
+		TXWI_STRUC *pTxWI = (TXWI_STRUC *)pAd->TxRing[QID_AC_BE].Cell[(didx + i) % TX_RING_SIZE].DmaBuf.AllocVa;
+		w[i] = pTxWI ? pTxWI->TXWI_N.wcid : 0xff;
+	}
+	for (i = 0; i < n; i++) {
+		for (c = 0, j = 0; j < n; j++)
+			if (w[j] == w[i])
+				c++;
+		if (c > best_n) {
+			best_n = c;
+			best = w[i];
+		}
+	}
+	if (best_n * 2 <= n || best >= MAX_LEN_OF_MAC_TABLE)
+		return;
+	pEntry = &pAd->MacTab.Content[best];
+	if (!IS_ENTRY_CLIENT(pEntry) || pEntry->PsMode != PWR_ACTIVE)
+		return;
+
+	RTMPCancelTimer(&pEntry->dropmask_timer, &cancelled);
+	asic_set_drop_mask(pAd, pEntry->Aid, TRUE);
+	RTMPSetTimer(&pEntry->dropmask_timer, 300);
+	ClearTxRingClientAck(pAd, pEntry);
+	if (net_ratelimit())
+		printk(KERN_INFO "TW5G BE ring stall %u ms, drop wcid %u (%u/%u)\n",
+			jiffies_to_msecs(jiffies - moved_at), best, best_n, n);
+}
+#endif
+
 VOID MlmePeriodicExec(
 	IN PVOID SystemSpecific1, 
 	IN PVOID FunctionContext, 
@@ -1336,10 +1401,13 @@ VOID MlmePeriodicExec(
 #endif /* CONFIG_STA_SUPPORT */
 
 	pAd->bUpdateBcnCntDone = FALSE;
-	
+
 /*	RECBATimerTimeout(SystemSpecific1,FunctionContext,SystemSpecific2,SystemSpecific3);*/
 	pAd->Mlme.PeriodicRound ++;
 	pAd->Mlme.GPIORound++;
+#if defined(CONFIG_AP_SUPPORT) && defined(DROP_MASK_SUPPORT) && defined(RLT_MAC) && defined(RTMP_MAC_PCI)
+	tw_be_ring_watchdog(pAd);
+#endif
 
 #ifndef WFA_VHT_PF
 #ifdef RT8592
