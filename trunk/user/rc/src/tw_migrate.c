@@ -11,7 +11,7 @@
 
 #include "rc.h"
 
-#define TW_DEFAULTS_VER_NOW	4	/* 跟 defaults.c 的 tw_defaults_ver 一致 */
+#define TW_DEFAULTS_VER_NOW	5	/* 跟 defaults.c 的 tw_defaults_ver 一致 */
 
 struct tw_mig {
 	const char *name;
@@ -54,6 +54,14 @@ static const struct tw_mig tw_mig_v4[] = {
 	{ NULL, NULL, NULL, NULL }
 };
 
+static const struct tw_mig tw_mig_v5[] = {
+	/* 從上游 Padavan 升級上來的機器，連外偵測還是上游的中國大陸目標（114DNS、騰訊 14.17.42.40:80），
+	 * padavan-tw 建立時改了出廠預設卻沒有遷移；換成跟出廠預設一樣（第 2 個的連接埠在下面一起改成 53） */
+	{ "di_addr0", "114.114.114.114", "1.1.1.1", "連外偵測的第一個目標從 114DNS 改成 Cloudflare 1.1.1.1" },
+	{ "di_addr2", "14.17.42.40", "101.101.101.101", "連外偵測的第三個目標從騰訊改成 TWNIC 101.101.101.101" },
+	{ NULL, NULL, NULL, NULL }
+};
+
 static const struct {
 	int ver;
 	const struct tw_mig *tab;
@@ -62,6 +70,7 @@ static const struct {
 	{ 2, tw_mig_v2 },
 	{ 3, tw_mig_v3 },
 	{ 4, tw_mig_v4 },
+	{ 5, tw_mig_v5 },
 };
 
 /* 這時 syslogd 還沒啟動，先記下來，start_logger() 之後由 tw_migrate_log() 寫進系統記錄 */
@@ -90,6 +99,11 @@ tw_migrate_defaults(int old_ver)
 				g_done[g_ndone++] = m;
 			n++;
 		}
+	}
+	/* 第 5 版：騰訊那個目標用的是 80 埠，換成 TWNIC 之後要改回 DNS 的 53（TWNIC 沒有開 80） */
+	if (old_ver < 5 && nvram_match("di_addr2", "101.101.101.101") && nvram_match("di_port2", "80")) {
+		nvram_set("di_port2", "53");
+		n++;
 	}
 	snprintf(buf, sizeof(buf), "%d", TW_DEFAULTS_VER_NOW);
 	nvram_set("tw_defaults_ver", buf);
