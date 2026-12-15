@@ -737,6 +737,9 @@ var tw_nav_items = [
 	['system', 'tw_system.asp', '系統', 'gear'],
 	['adv', 'tw_advanced.asp', '進階設定', 'sliders']
 ];
+/* 有編 SQM 時，「流量管理」放在「遠端與分享」後面（原規劃頻寬管理的位置） */
+if (typeof found_app_sqm == 'function' && found_app_sqm())
+	tw_nav_items.splice(5, 0, ['sqm', 'tw_sqm.asp', '流量管理', 'gauge']);
 
 function tw_nav_code(active){
 	var h = '';

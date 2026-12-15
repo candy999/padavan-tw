@@ -74,7 +74,7 @@ var NV = {
 <script type="text/javascript" src="/tw_p_sqm.js"></script>
 </head>
 
-<body onload="TW.start('internet', page_init);" onunLoad="return unload_body();">
+<body onload="TW.start('sqm', page_init);" onunLoad="return unload_body();">
 <div class="wrapper">
 	<div class="container-fluid" style="padding-right: 0px">
 		<div class="row-fluid">

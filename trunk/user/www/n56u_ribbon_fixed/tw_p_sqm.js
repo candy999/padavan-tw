@@ -178,7 +178,7 @@ function sq_section(s) {
 
 function page_init() {
 	var U = TW;
-	var h = U.pageHead({ title: '封包排序（SQM）', crumbs: [{ label: '網際網路', href: 'tw_internet.asp' }, { label: '封包排序' }],
+	var h = U.pageHead({ title: '封包排序（SQM）', crumbs: [{ label: '流量管理' }, { label: '封包排序' }],
 		sub: '調整封包的先後順序：遊戲、通話、網頁點擊這類小封包先走，大量下載照跑。平常不限速，也不額外丟包。' });
 	if (NV.sw_mode == '3') { U.mount(h + U.stateBox('unavailable', 'AP 模式沒有網際網路連線，不需要封包排序')); return; }
 	if (NV.hw_nat_mode == '0') h += '<div class="tw-note tw-s-warn" style="margin-bottom:16px">硬體 NAT 目前關閉，排序不會生效（只有硬體 NAT 轉送的連線才進硬體佇列）。到 <a href="Advanced_WAN_Content.asp">原始 WAN 設定</a> 打開。</div>';

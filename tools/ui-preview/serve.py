@@ -59,7 +59,7 @@ FUNC_VALUES = {
     'found_app_smbd': 1, 'found_app_nmbd': 1, 'found_app_ftpd': 1, 'found_app_sshd': 1,
     'found_app_ttyd': 1, 'found_app_iperf3': 1, 'found_app_sqm': 1, 'found_app_wireguard': 1,
     'found_app_xupnpd': 1, 'found_app_vpnsvr': 1, 'found_app_vpncli': 1, 'found_app_smartdns': 0,
-    'found_app_kuroshio': 1, 'found_app_sqm': 0,
+    'found_app_kuroshio': 1,
     'found_app_ovpn': 1, 'found_app_l2tp': 1,
     # login_state_hook
     'login_safe': 1, 'login_ip_str': "'192.168.2.12'", 'login_mac_str': "'3C:22:FB:00:00:12'",
