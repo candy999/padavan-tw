@@ -18,7 +18,6 @@ function page_init() {
 	h += '<div class="tw-grid-2">' + U.card({ id: 'upnp', title: 'UPnP（自動開連接埠）', body: rm_upnp() }) +
 		U.card({ id: 'domain', title: '網域與憑證', bodyId: 'rm-domain', body: U.stateBox('loading') }) + '</div>';
 	U.mount(h);
-	if (location.hash) { var t = U.$(location.hash.slice(1)); if (t) setTimeout(function () { t.scrollIntoView(); }, 50); }
 	Promise.all([U.api('cgnat'), U.api('devices')]).then(function (a) {
 		RM.cgnat = a[0]; RM.devices = (a[1].devices || []).filter(function (d) { return d.ip && d.conn != 'guest'; });
 		rm_cgnat_note(); rm_pf_render();

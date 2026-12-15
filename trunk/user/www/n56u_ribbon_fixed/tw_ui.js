@@ -199,13 +199,15 @@ var TW = (function () {
 			(o.sub ? '<div class="tw-conclusion-sub">' + o.sub + '</div>' : '') + '</div></div>';
 	}
 	/* 指標卡：數字＋參考值＋迷你曲線 */
+	/* o.href：整格可以點，帶到看得到細節的地方（同頁區塊用 #id，交給 goHash 捲動） */
 	function metric(o) {
-		var cls = 'tw-metric' + (o.state ? ' tw-v-' + o.state : '');
-		var h = '<div class="' + cls + '"><div class="tw-metric-label">' + esc(o.label) + '</div>';
+		var cls = 'tw-metric' + (o.state ? ' tw-v-' + o.state : '') + (o.href ? ' tw-metric-link' : '');
+		var tag = o.href ? 'a' : 'div';
+		var h = '<' + tag + ' class="' + cls + '"' + (o.href ? ' href="' + esc(o.href) + '"' : '') + '><div class="tw-metric-label">' + esc(o.label) + (o.href ? icon('chevron', 14) : '') + '</div>';
 		h += '<div class="tw-metric-value"><span class="tw-num">' + esc(o.value) + '</span>' + (o.unit ? '<small>' + esc(o.unit) + '</small>' : '') + '</div>';
 		if (o.ref) h += '<div class="tw-metric-ref">' + o.ref + '</div>';
 		if (o.spark && o.spark.length > 1) h += spark(o.spark, o.sparkColor);
-		return h + '</div>';
+		return h + '</' + tag + '>';
 	}
 	function spark(values, color) {
 		var v = values.filter(function (x) { return x != null; });
@@ -879,7 +881,7 @@ var TW = (function () {
 		} else iev = lat && lat.warming_up ? '延遲資料收集中' : (lat && lat.reason == 'disabled' ? '延遲監測已關閉（診斷頁可開啟）' : '');
 		seg.push({ id: 'internet', label: '網際網路', state: ist,
 			summary: wan.internet == 'ok' ? (ist == 'warn' ? '連得到外面，但延遲或掉包偏高' : '連得到外面') : (wan.internet == 'warn' ? '偵測中或不穩定' : '連不到外面'),
-			evidence: iev, actions: ist == 'warn' ? [{ label: '看延遲紀錄', href: 'tw_diag.asp' }] : [] });
+			evidence: iev, actions: ist == 'warn' ? [{ label: '看延遲紀錄', href: 'tw_diag.asp#latency' }] : [] });
 		if (dns && dns.available !== false) {
 			var ds = !dns.enabled ? 'off' : (dns.healthy ? 'ok' : (dns.running ? 'warn' : 'bad'));
 			seg.push({ id: 'dns', label: 'DNS', state: ds,
@@ -980,6 +982,34 @@ var TW = (function () {
 				if (window.console) console.error(e);
 			}
 		}
+		goHash();
+		window.addEventListener('hashchange', function () { goHash(); });
+	}
+
+	/* 網址帶 #區塊：等區塊出現（資料是非同步載入的）→ 打開收合的上層 → 捲到那裡（留出頂部列）→ 閃一下框線。
+	 * 上面的卡片載入後會把區塊往下推，所以 0.4、1.2 秒再對齊一次；使用者自己捲動了就不再拉回 */
+	function goHash(h) {
+		h = h || location.hash;
+		if (!h || h.length < 2 || window.TW_HASH_ROUTE) return;	/* 黑潮頁用 # 切換分頁，不是區塊 */
+		var id = decodeURIComponent(h.slice(1)), tries = 0, moved = false;
+		var stop = function () { moved = true; };
+		window.addEventListener('wheel', stop, { once: true, passive: true });
+		window.addEventListener('touchmove', stop, { once: true, passive: true });
+		(function look() {
+			var el = $id(id);
+			if (!el) { if (++tries < 40) setTimeout(look, 100); return; }
+			for (var p = el; p; p = p.parentElement) if (p.tagName == 'DETAILS') p.open = true;
+			var go = function () {
+				if (moved) return;
+				/* 頂部列是 sticky，高度隨視窗寬度變（窄螢幕會換行），每次量實際的底邊 */
+				var bar = document.querySelector('.wrapper > div.container-fluid:first-of-type'), off = 12;
+				if (bar && getComputedStyle(bar).position == 'sticky') off += bar.getBoundingClientRect().height;
+				window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.pageYOffset - off));
+			};
+			go(); setTimeout(go, 400); setTimeout(go, 1200);
+			el.classList.remove('tw-flash'); void el.offsetWidth; el.classList.add('tw-flash');
+			setTimeout(function () { el.classList.remove('tw-flash'); }, 2000);
+		})();
 	}
 	function mount(html) {
 		var el = $id('tw-page');
@@ -997,7 +1027,7 @@ var TW = (function () {
 		qrSvg: qrSvg, wifiQrText: wifiQrText, dialog: dialog, closeDialog: closeDialog, toast: toast,
 		apply: apply, listAdd: listAdd, listDel: listDel, hiddenForm: hiddenForm, poll: poll, macKey: macKey, macColon: macColon,
 		api: api, base: base, rstats: rstats, adapters: adapters, reportText: reportText, latestRelease: latestRelease,
-		guessType: guessType, scenario: scenario, mount: mount, set: set, start: start,
+		guessType: guessType, scenario: scenario, mount: mount, set: set, start: start, goHash: goHash,
 		wanReconnect: wanReconnect, rebootRouter: rebootRouter
 	};
 })();

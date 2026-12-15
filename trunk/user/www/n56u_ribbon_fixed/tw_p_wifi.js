@@ -17,7 +17,6 @@ function page_init() {
 	h += U.card({ id: 'roam', title: '多台 AP 與漫遊', bodyId: 'wf-roam', body: U.stateBox('loading') });
 	U.mount(h);
 	wf_share_render();
-	if (location.hash) { var t = U.$(location.hash.slice(1)); if (t) setTimeout(function () { t.scrollIntoView(); }, 50); }
 	U.poll(function () {
 		return Promise.all([U.api('wifi').then(function (r) { WF.api = r; wf_channel_render(); }), U.api('roam').then(wf_roam_render)]);
 	}, 30000);
@@ -43,7 +42,7 @@ function wf_name_card() {
 		(['psk', 'open'].indexOf(NV.rt_auth) < 0 ? '<br>目前使用進階的加密方式（' + U.esc(NV.rt_auth) + '），請到原始設定頁修改。' : '') + '</div></div>';
 	b += '<div id="wf-name-err" class="tw-small" style="color:var(--bad)"></div>';
 	b += '<div class="tw-actions">' + U.button('套用', { primary: true, onclick: 'wf_name_apply()', disabled: ['psk', 'open'].indexOf(NV.rt_auth) < 0 }) + '<span class="tw-cost">所有 Wi-Fi 裝置會斷線，要用新名稱或密碼重新連線</span></div>';
-	return U.card({ title: '名稱與密碼', body: b });
+	return U.card({ id: 'basic', title: '名稱與密碼', body: b });
 }
 function wf_peek(id, btn) {
 	var i = TW.$(id);
@@ -82,7 +81,7 @@ function wf_name_apply() {
 function wf_share_card() {
 	var b = '<div class="tw-seg" role="group" aria-label="要分享哪個網路"><button type="button" id="wf-sh-main" aria-pressed="true" onclick="wf_share_pick(\'main\')">家用網路</button>' +
 		'<button type="button" id="wf-sh-guest" aria-pressed="false" onclick="wf_share_pick(\'guest\')">IoT 網路</button></div><div id="wf-share"></div>';
-	return TW.card({ title: '分享 Wi-Fi', lead: '手機相機掃描 QR 碼就能連線，不用唸密碼', body: b });
+	return TW.card({ id: 'share', title: '分享 Wi-Fi', lead: '手機相機掃描 QR 碼就能連線，不用唸密碼', body: b });
 }
 function wf_share_pick(w) {
 	WF.share = w;

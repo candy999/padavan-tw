@@ -10,6 +10,7 @@
  * - 分頁：#status、#dashboard…（各頁的程式在 tw_kuro_*.js，用到才載入）
  * 注意：httpd 會處理 .js 裡的 ej 標記，這個檔案不能出現小於號接百分號或井號
  */
+window.TW_HASH_ROUTE = true;	/* 這組頁面用網址的 # 切換分頁，TW.goHash 不要當成區塊來捲動 */
 var KURO = (function () {
 	'use strict';
 	var U = TW, esc = U.esc;
