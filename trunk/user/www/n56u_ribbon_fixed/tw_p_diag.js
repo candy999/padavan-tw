@@ -7,9 +7,9 @@ function page_init() {
 	var h = U.pageHead({ title: '診斷', sub: '網路變慢、斷線時，逐段找出問題在哪裡',
 		actions: U.button('開始檢查', { primary: true, icon: 'search', id: 'dg-run', onclick: 'dg_run()' }) + U.button('複製診斷報告', { icon: 'copy', onclick: 'dg_copy()' }) + U.button('下載報告', { icon: 'download', onclick: 'dg_download()' }) });
 	h += '<section class="tw-card" id="dg-result"><p class="tw-small tw-muted">按「開始檢查」：依序檢查 Wi-Fi → 路由器 → 業者 → DNS → 網站，每一段都會說明結果與建議。</p></section>';
-	h += U.card({ title: '延遲與掉包（24 小時）', bodyId: 'dg-lat', body: U.stateBox('loading'), extra: '<span id="dg-lat-pick"></span>' });
-	h += '<div class="tw-grid-2">' + U.card({ title: '事件時間軸', bodyId: 'dg-events', body: U.stateBox('loading') }) + U.card({ title: '測速', bodyId: 'dg-speed', body: U.stateBox('loading') }) + '</div>';
-	h += U.card({ title: '更多工具', body: '<div class="tw-actions">' + U.button('系統記錄', { small: true, href: 'Main_LogStatus_Content.asp' }) + U.button('連線狀態表', { small: true, href: 'Main_CTStatus_Content.asp' }) +
+	h += U.card({ id: 'latency', title: '延遲與掉包（24 小時）', bodyId: 'dg-lat', body: U.stateBox('loading'), extra: '<span id="dg-lat-pick"></span>' });
+	h += '<div class="tw-grid-2">' + U.card({ id: 'events', title: '事件時間軸', bodyId: 'dg-events', body: U.stateBox('loading') }) + U.card({ id: 'speedtest', title: '測速', bodyId: 'dg-speed', body: U.stateBox('loading') }) + '</div>';
+	h += U.card({ id: 'tools', title: '更多工具', body: '<div class="tw-actions">' + U.button('系統記錄', { small: true, href: 'Main_LogStatus_Content.asp' }) + U.button('連線狀態表', { small: true, href: 'Main_CTStatus_Content.asp' }) +
 		U.button('路由表', { small: true, href: 'Main_RouteStatus_Content.asp' }) + U.button('即時流量', { small: true, href: 'Main_TrafficMonitor_realtime.asp' }) + U.button('網路地圖', { small: true, href: 'Main_NetMap.asp' }) + '</div>' });
 	h += dg_ww_card();
 	h += dg_loop_card();
@@ -31,7 +31,7 @@ function dg_ww_card() {
 		'<p class="tw-small tw-muted">業者機房維護時，可能拿著 IP 卻連不出去，或撥號拿到不能上網的 IP，重新撥號通常就會好。路由器每 10 秒確認 Google DNS、TWNIC、Cloudflare 連不連得到，三個都連不上超過設定的時間，再用網站連線確認一次，確定真的斷了才重新連線。重新連線後還是不通，會隔 2、5、10、30 分鐘再試，不會一直撥號。沒有拿到 IP 時至少等 90 秒，網路線沒接、固定 IP 不會動作。</p>' +
 		'<div class="tw-actions">' + U.button('套用', { small: true, onclick: 'dg_ww_apply()' }) + '</div>' +
 		'<div id="dg-ww-state" class="tw-small tw-muted" style="margin-top:12px">讀取狀態…</div>';
-	return U.card({ title: '斷線自動重新連線', body: b });
+	return U.card({ id: 'wanwatch', title: '斷線自動重新連線', body: b });
 }
 function dg_ww_state() {
 	var U = TW, el = U.$('dg-ww-state'), w = DG.lat && DG.lat.wan_watch;
@@ -69,7 +69,7 @@ function dg_loop_card() {
 			: '目前 STP 是關閉的（區網設定），這兩個設定不會作用。') + '</p>' +
 		'<div class="tw-actions">' + U.button('套用', { small: true, onclick: 'dg_loop_apply()' }) + '</div>' +
 		'<div id="dg-bpdu-log" class="tw-small tw-muted" style="margin-top:12px">讀取攔截紀錄…</div>';
-	return U.card({ title: 'Wi-Fi 迴圈保護', body: b });
+	return U.card({ id: 'loop', title: 'Wi-Fi 迴圈保護', body: b });
 }
 /* 攔截紀錄：路由器上的 tw-bpdu-status（只讀）——收到的 STP 封包數、自己擋下的數量、改回標準 STP 的頻段、最近 5 次觸發的原因 */
 function dg_bpdu_load() {

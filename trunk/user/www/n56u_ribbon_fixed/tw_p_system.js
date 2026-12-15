@@ -50,7 +50,7 @@ function sy_fw_check() {
 /* ---------- 備份與還原 ---------- */
 function sy_backup_card() {
 	var U = TW;
-	return U.card({ title: '備份與還原', body: '<p class="tw-small">設定檔包含 Wi-Fi 密碼、PPPoE 帳號密碼等，請妥善保存。</p><div class="tw-actions">' +
+	return U.card({ id: 'backup', title: '備份與還原', body: '<p class="tw-small">設定檔包含 Wi-Fi 密碼、PPPoE 帳號密碼等，請妥善保存。</p><div class="tw-actions">' +
 		U.button('下載設定檔', { primary: true, icon: 'download', href: 'Settings_' + U.unent(NV.productid) + '.CFG' }) + U.button('從設定檔還原', { icon: 'upload', href: 'Advanced_SettingBackup_Content.asp' }) + '</div>' +
 		'<div class="tw-small tw-muted">恢復原廠設定也在 <a href="Advanced_SettingBackup_Content.asp">備份與還原頁</a>：會清除所有設定，Wi-Fi 與管理密碼都會變回預設。</div>' });
 }
@@ -63,7 +63,7 @@ function sy_pwd_card() {
 		'<div class="tw-field"><label for="sy-p2">再輸入一次</label><div class="tw-pwd"><input type="password" id="sy-p2" maxlength="64" autocomplete="new-password"></div>' +
 		'<div class="tw-help">至少 8 個字元。這是登入這個後台與 SSH 的密碼，不是 Wi-Fi 密碼。</div></div><div id="sy-p-err" class="tw-small" style="color:var(--bad)"></div>' +
 		'<div class="tw-actions">' + U.button('變更密碼', { onclick: 'sy_pwd_apply()' }) + U.button('遠端管理、SSH 等存取設定', { small: true, ghost: true, href: 'Advanced_Services_Content.asp' }) + '</div>';
-	return U.card({ title: '管理密碼', body: b });
+	return U.card({ id: 'admin-pw', title: '管理密碼', body: b });
 }
 function sy_pwd_apply() {
 	var U = TW, a = U.$('sy-p1').value, b = U.$('sy-p2').value, err = U.$('sy-p-err');
@@ -87,7 +87,7 @@ function sy_reboot_card() {
 		'<div class="tw-field"><label for="sy-rb-t">時間</label><input type="time" id="sy-rb-t" value="' + hh + ':' + mm + '" style="width:140px"></div>' +
 		'<div class="tw-help">長時間運作偶爾會變慢的話可以開。重開機約 1～2 分鐘不能上網，建議挑半夜。</div>' +
 		'<div class="tw-actions">' + U.button('套用', { onclick: 'sy_reboot_apply()' }) + '</div>';
-	return U.card({ title: '定時重開機', body: b });
+	return U.card({ id: 'reboot-sched', title: '定時重開機', body: b });
 }
 function sy_reboot_apply() {
 	var U = TW, on = U.$('sy-rb').checked, days = '', t = (U.$('sy-rb-t').value || '04:00').split(':');
@@ -101,7 +101,7 @@ function sy_reboot_apply() {
 /* ---------- 時間 ---------- */
 function sy_time_card() {
 	var U = TW, now = typeof uptimeStr == 'string' ? uptimeStr.split('(')[0] : '';
-	return U.card({ title: '時間', body: '<dl class="tw-kv"><dt>路由器時間</dt><dd>' + U.esc(now) + '</dd><dt>時區</dt><dd>' + U.esc(NV.tz == 'CCT-8' ? '台北（UTC+8）' : NV.tz) + '</dd>' +
+	return U.card({ id: 'time', title: '時間', body: '<dl class="tw-kv"><dt>路由器時間</dt><dd>' + U.esc(now) + '</dd><dt>時區</dt><dd>' + U.esc(NV.tz == 'CCT-8' ? '台北（UTC+8）' : NV.tz) + '</dd>' +
 		'<dt>自動對時</dt><dd>' + U.esc([NV.ntp0, NV.ntp1].filter(Boolean).join('、') || '--') + '</dd></dl>' +
 		'<div class="tw-small tw-muted">時間會自動和國家時間與頻率標準實驗室（time.stdtime.gov.tw）同步。</div>' +
 		'<div class="tw-actions">' + U.button('時區與對時設定', { small: true, ghost: true, href: 'Advanced_System_Content.asp' }) + '</div>' });
@@ -116,7 +116,7 @@ function sy_misc_card() {
 		'<input type="hidden" id="preferred_lang" value="' + U.esc(NV.lang) + '">' + U.button('切換', { small: true, onclick: 'submit_language()' }) + '</div>' +
 		'<div class="tw-help">新介面目前只有繁體中文；切換語言會影響「進階設定」裡的原始頁面。</div></div>' +
 		'<hr class="tw-sep"><div class="tw-actions">' + U.button('重開機', { icon: 'restart', onclick: 'TW.rebootRouter()' }) + U.button('關機', { icon: 'power', onclick: 'shutdown()' }) + U.button('登出', { onclick: 'logout()' }) + '</div>';
-	return U.card({ title: '燈號、語言與電源', body: b });
+	return U.card({ id: 'led', title: '燈號、語言與電源', body: b });
 }
 function sy_led(el) {
 	var v = el.checked ? '1' : '0';

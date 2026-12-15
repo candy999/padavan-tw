@@ -25,7 +25,6 @@ function page_init() {
 	in_mod_link();
 	U.api('cgnat').then(in_cgnat);
 	U.poll(function () { return Promise.all([U.api('wan').then(in_status), U.api('dns').then(in_dns)]); }, 10000);
-	if (location.hash) { var t = U.$(location.hash.slice(1)); if (t) setTimeout(function () { t.scrollIntoView(); }, 50); }
 }
 
 /* ---------- 連線狀態（白話） ---------- */
@@ -227,7 +226,7 @@ function in_more_card() {
 	}
 	b +=
 		'<dt>MAC 位址</dt><dd>業者綁定網卡位址時，可以在 <a href="Advanced_WAN_Content.asp">原始 WAN 設定</a> 複製電腦的 MAC</dd></dl>';
-	return U.card({ title: 'IPv6 與其他', body: b });
+	return U.card({ id: 'ipv6', title: 'IPv6 與其他', body: b });
 }
 
 /* ---------- MOD／IPTV 接法 ----------

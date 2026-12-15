@@ -606,6 +606,15 @@ label, .radio, .checkbox { color: var(--text); }
 .tw-metric-value { font-size: 22px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tw-metric-value small { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 4px; }
 .tw-metric-ref { font-size: 12px; color: var(--muted); }
+/* 可以點的數字格：整格是連結，右上小箭頭提示 */
+a.tw-metric-link { color: inherit; text-decoration: none; cursor: pointer; transition: border-color .15s, background .15s; }
+a.tw-metric-link:hover, a.tw-metric-link:focus { color: inherit; border-color: var(--accent); background: var(--accent-soft); }
+a.tw-metric-link .tw-metric-label { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+a.tw-metric-link .tw-metric-label svg { color: var(--muted); flex: none; }
+/* 用 #區塊 跳過來時：留出頂部列的高度，閃一下框線讓人知道是哪一塊 */
+#tw-page [id] { scroll-margin-top: 76px; }	/* 頁內一般錨點的備用值；goHash 會量實際的頂部列高度 */
+.tw-flash { animation: tw-flash 2s ease-out; }
+@keyframes tw-flash { 0%, 35% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 3px transparent; } }
 .tw-v-ok .tw-metric-value { color: var(--good); }
 .tw-v-warn .tw-metric-value { color: var(--warn); }
 .tw-v-bad .tw-metric-value { color: var(--bad); }

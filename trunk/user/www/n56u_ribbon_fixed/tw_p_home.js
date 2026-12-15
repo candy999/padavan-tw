@@ -11,7 +11,7 @@ function page_init() {
 	h += '<div id="hm-notices"></div>';
 	h += '<div class="tw-grid-2">' +
 		U.card({ title: '網際網路', extra: '<a href="tw_internet.asp">設定</a>', bodyId: 'hm-wan', body: U.stateBox('loading') }) +
-		U.card({ title: '路由器', extra: '<a href="tw_system.asp">系統</a>', bodyId: 'hm-router', body: U.stateBox('loading') }) +
+		U.card({ id: 'hm-router-card', title: '路由器', extra: '<a href="tw_system.asp">系統</a>', bodyId: 'hm-router', body: U.stateBox('loading') }) +
 		'</div>';
 	h += '<div class="tw-grid-2">' +
 		U.card({ title: 'Wi-Fi', extra: '<a href="tw_wifi.asp">管理</a>', bodyId: 'hm-wifi', body: U.stateBox('loading') }) +
@@ -36,6 +36,9 @@ function page_init() {
 
 /* ---------- 健康路徑 ---------- */
 var HM_SEG_ICON = { device: 'devices', wifi: 'wifi', router: 'router', isp: 'isp', internet: 'globe', dns: 'dns' };
+/* 健康路徑每一段「查看詳情」帶去的地方（狀態正常、沒有建議動作時也要有路可走） */
+var HM_SEG_GO = { device: ['tw_devices.asp', '查看裝置清單'], wifi: ['tw_wifi.asp#channel', '查看 Wi-Fi 頻道與干擾'], router: ['#hm-router-card', '查看路由器負載'],
+	isp: ['tw_internet.asp#isp', '查看連線方式'], internet: ['tw_diag.asp#latency', '查看延遲與掉包紀錄'], dns: ['tw_internet.asp#dns', '查看 DNS 設定'] };
 function hm_health(r) {
 	var U = TW, g = U.guard(r);
 	if (g) { U.set('hm-health', g); return; }
@@ -64,13 +67,13 @@ function hm_detail() {
 	if (!s) return '';
 	var h = '<div class="tw-inline">' + U.chip(s.state) + '<b>' + U.esc(s.label) + '：' + U.esc(s.summary) + '</b></div>';
 	if (s.evidence) h += '<div class="tw-small tw-muted">' + U.esc(s.evidence) + '</div>';
-	if (s.actions && s.actions.length) {
-		h += '<div class="tw-actions">' + s.actions.map(function (a) {
-			if (a.href == '#reconnect') return U.button(a.label, { small: true, onclick: 'TW.wanReconnect()' }) + (a.cost ? '<span class="tw-cost">' + U.esc(a.cost) + '</span>' : '');
-			return U.button(a.label, { small: true, href: a.href }) + (a.cost ? '<span class="tw-cost">' + U.esc(a.cost) + '</span>' : '');
-		}).join('') + '</div>';
-	}
-	return h;
+	var acts = s.actions || [], go = HM_SEG_GO[s.id];
+	h += '<div class="tw-actions">' + acts.map(function (a) {
+		if (a.href == '#reconnect') return U.button(a.label, { small: true, onclick: 'TW.wanReconnect()' }) + (a.cost ? '<span class="tw-cost">' + U.esc(a.cost) + '</span>' : '');
+		return U.button(a.label, { small: true, href: a.href }) + (a.cost ? '<span class="tw-cost">' + U.esc(a.cost) + '</span>' : '');
+	}).join('');
+	if (go && !acts.some(function (a) { return a.href == go[0]; })) h += U.button(go[1], { small: true, href: go[0] });
+	return h + '</div>';
 }
 function hm_toggle(id) {
 	HM.open = (HM.open == id) ? null : id;
@@ -87,6 +90,7 @@ function hm_wan_now(r) {
 	var U = TW, g = U.guard(r);
 	if (g) { U.set('hm-wan', g); return; }
 	var down = U.fmtRate(r.rx_kbps), up = U.fmtRate(r.tx_kbps);
+	var sqm = (typeof found_app_sqm == 'function' && found_app_sqm()) ? 'tw_sqm.asp#sq-status-card' : '';
 	var h = '';
 	if (!r.connected) {
 		h += '<div class="tw-note tw-s-bad"><b>網際網路沒有連線。</b>' + U.esc(r.last_error || '') + ' <a href="tw_internet.asp">檢查連線設定</a></div>';
@@ -97,14 +101,14 @@ function hm_wan_now(r) {
 		return '方案的 ' + p + ' %（' + U.rateText(plan) + '）';
 	};
 	h += '<div class="tw-grid-metrics">';
-	h += U.metric({ label: '下載（現在）', value: down.v, unit: down.u, state: 'down', ref: planRef(r.rx_kbps, r.plan_down_kbps) || (r.rx_kbps == null ? '計算中…' : '') });
-	h += U.metric({ label: '上傳（現在）', value: up.v, unit: up.u, state: 'up', ref: planRef(r.tx_kbps, r.plan_up_kbps) });
+	h += U.metric({ label: '下載（現在）', value: down.v, unit: down.u, state: 'down', href: sqm, ref: planRef(r.rx_kbps, r.plan_down_kbps) || (r.rx_kbps == null ? '計算中…' : '') });
+	h += U.metric({ label: '上傳（現在）', value: up.v, unit: up.u, state: 'up', href: sqm, ref: planRef(r.tx_kbps, r.plan_up_kbps) });
 	var L = HM_LAT;
 	if (L && L.available !== false && !L.warming_up && L.current_ms != null) {
 		var st = L.current_ms > L.baseline_ms * 3 + 20 ? 'bad' : (L.current_ms > L.baseline_ms * 1.8 + 10 ? 'warn' : '');
-		h += U.metric({ label: '延遲', value: U.num(L.current_ms), unit: 'ms', state: st, ref: '平常 ' + U.num(L.baseline_ms) + ' ms' + (L.loss_pct ? '、掉包 ' + L.loss_pct + ' %' : '') });
+		h += U.metric({ label: '延遲', value: U.num(L.current_ms), unit: 'ms', state: st, href: 'tw_diag.asp#latency', ref: '平常 ' + U.num(L.baseline_ms) + ' ms' + (L.loss_pct ? '、掉包 ' + L.loss_pct + ' %' : '') });
 	} else {
-		h += U.metric({ label: '延遲', value: '--', ref: L && L.warming_up ? '資料收集中' : L && L.available !== false ? '連不到量測目標' : (L && L.reason == 'disabled' ? '延遲監測已關閉' : '這個韌體沒有延遲監測') });
+		h += U.metric({ label: '延遲', value: '--', href: 'tw_diag.asp#latency', ref: L && L.warming_up ? '資料收集中' : L && L.available !== false ? '連不到量測目標' : (L && L.reason == 'disabled' ? '延遲監測已關閉' : '這個韌體沒有延遲監測') });
 	}
 	h += '</div>';
 	if (r.series && r.series.down_kbps) {
@@ -179,9 +183,9 @@ function hm_devices(r) {
 	on.sort(function (a, b) { return rank(a) - rank(b); });
 	var wifi = on.filter(function (d) { return d.conn == 'wifi' || d.conn == 'guest'; }).length;
 	var h = '<div class="tw-grid-metrics">' +
-		U.metric({ label: '線上', value: on.length, unit: '台' }) +
-		U.metric({ label: 'Wi-Fi', value: wifi, unit: '台' }) +
-		U.metric({ label: r.partial ? '有線或剛離開 Wi-Fi' : '有線', value: on.length - wifi, unit: '台' }) + '</div>';
+		U.metric({ label: '線上', value: on.length, unit: '台', href: 'tw_devices.asp' }) +
+		U.metric({ label: 'Wi-Fi', value: wifi, unit: '台', href: 'tw_devices.asp?filter=wifi' }) +
+		U.metric({ label: r.partial ? '有線或剛離開 Wi-Fi' : '有線', value: on.length - wifi, unit: '台', href: 'tw_devices.asp?filter=wired' }) + '</div>';
 	h += '<div>' + on.slice(0, 5).map(hm_dev_row).join('') + '</div>';
 	U.set('hm-dev', h);
 }
