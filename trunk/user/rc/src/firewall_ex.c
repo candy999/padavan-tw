@@ -1574,6 +1574,26 @@ ip6t_filter_rules(char *man_if, char *wan_if, char *lan_if,
 			}
 		}
 #endif
+#if defined (APP_KUROSHIO)
+		/* padavan-tw：黑潮 DNS 的加密 DNS 開放外網——IPv6 也放行（跟 IPv4 一樣；DDNS 發布 IPv6 時，
+		 * 裝置會優先用 IPv6 連，只開 IPv4 的話會在這裡被擋掉）。4.4 核心的 IPv6 沒有 REDIRECT，DoH 從 IPv6 連要用黑潮的埠（預設 8443），對外埠 443 只轉 IPv4 */
+		if (nvram_get_int("kuroshio_enable") == 1 && nvram_get_int("kuroshio_wan") == 1) {
+			int k_doh = nvram_safe_get_int("kuroshio_doh_port", 8443, 1, 65535);
+			if (nvram_get_int("kuroshio_dot") == 1)
+				fprintf(fp, "-A %s -p %s --dport %d -j %s\n", dtype, "tcp", 853, logaccept);
+			if (nvram_get_int("kuroshio_doq") == 1)
+				fprintf(fp, "-A %s -p %s --dport %d -j %s\n", dtype, "udp", 853, logaccept);
+			if (nvram_get_int("kuroshio_doh") == 1) {
+				fprintf(fp, "-A %s -p %s --dport %d -j %s\n", dtype, "tcp", k_doh, logaccept);
+				fprintf(fp, "-A %s -p %s --dport %d -j %s\n", dtype, "udp", k_doh, logaccept);	/* DoH3 */
+			}
+		}
+#endif
+#if defined (APP_WIREGUARD)
+		/* padavan-tw：WireGuard 伺服器的連線埠，IPv6 也放行 */
+		if (nvram_get_int("wgs_enable") == 1)
+			fprintf(fp, "-A %s -p %s --dport %d -j %s\n", dtype, "udp", nvram_safe_get_int("wgs_port", 51820, 1, 65535), logaccept);
+#endif
 		if (nvram_match("vpns_enable", "1")) {
 			int i_vpns_type = nvram_get_int("vpns_type");
 #if defined (APP_OPENVPN)

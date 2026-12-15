@@ -285,6 +285,22 @@ uci_set() {
 	' "$UCI" > "$tmp" && chmod 600 "$tmp" && mv "$tmp" "$UCI"
 }
 
+# 換掉某個區段的 list 選項（例如 list binds）；區段不存在就不動
+uci_list() { # <區段名稱> <選項> <值…>
+	local s="$1" o="$2" tmp="$UCI.tmp"
+	shift 2
+	UCI_L="$*" awk -v s="$s" -v o="$o" '
+		BEGIN { n = split(ENVIRON["UCI_L"], v, " ") }
+		/^config[ \t]/ {
+			x = $3; gsub(/\047|"/, "", x); insec = (x == s); print
+			if (insec) for (i = 1; i <= n; i++) printf "\tlist %s \047%s\047\n", o, v[i]
+			next
+		}
+		insec && $1 == "list" && $2 == o { next }
+		{ print }
+	' "$UCI" > "$tmp" && chmod 600 "$tmp" && mv "$tmp" "$UCI"
+}
+
 # 埠號：1～65535 的數字，否則用預設值（填錯時黑潮會改用預設，防火牆也是，兩邊才對得上）
 port_or() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) [ "$1" -ge 1 ] && [ "$1" -le 65535 ] && echo "$1" || echo "$2" ;; esac; }
 
@@ -292,6 +308,23 @@ port_or() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) [ "$1" -ge 1 ] && [ "$1" -
 domain_ok() { case "$1" in ''|*[!A-Za-z0-9.-]*|.*|*..*) return 1 ;; esac; return 0; }
 
 wan_if() { ip route 2>/dev/null | awk '/^default/ { for (i = 1; i <= NF; i++) if ($i == "dev") { print $(i + 1); exit } }'; }
+
+# 讀使用者設定（$UCI_SRC）裡某個區段類型的選項；旗標統一成 1／0
+uci_src_flag() { # <區段類型> <選項>
+	local v
+	v=$(awk -v s="$1" -v o="$2" '$1 == "config" { in_s = ($2 == s) } in_s && $1 == "option" && $2 == o { v = $3; gsub(/\047|"/, "", v); print v; exit }' "$UCI_SRC" 2>/dev/null)
+	case "$v" in 1|true|on|yes|enabled) echo 1 ;; *) echo 0 ;; esac
+}
+
+# 路由器自己有公網 IPv6 的網卡：先看 WAN 的 IPv6 介面，沒有再看 br0（有些業者只發前綴、WAN 本身沒有）
+v6_iface() {
+	local i
+	for i in "$(nv wan0_ifname6)" "$(wan_if)" br0; do
+		[ -n "$i" ] || continue
+		ip -6 addr show dev "$i" scope global 2>/dev/null | grep -v 'deprecated\|tentative' | grep -q 'inet6 [23]' && { echo "$i"; return 0; }
+	done
+	return 1
+}
 
 is_public_ip() {
 	case "$1" in
@@ -349,7 +382,7 @@ migrate_uci() {
 }
 
 sync_uci() {
-	local mode="$1" sdir wif wip yes
+	local mode="$1" sdir wif wip yes w6 s
 	mkdir -p "$ETC" "$RUN"
 	chmod 700 "$ETC" "$RUN"
 	# 沒有設定檔、或在後台清空了 → 用預設值（跟 OpenWrt 版同一份）
@@ -393,6 +426,22 @@ sync_uci() {
 	else
 		uci_set ddns ip_source web
 	fi
+	# 發布 IPv6（進階設定的 ddns.ipv6）：路由器現在沒有公網 IPv6 就這次不發布，黑潮會刪掉自己發布過的 AAAA。
+	# 黑潮核心偵測不到 IPv6 時會保留舊記錄（怕偵測失敗誤刪）；這裡用路由器自己的網卡判斷，確定沒有才關。
+	# 看門狗每分鐘再看一次，IPv6 出現或消失（連 3 分鐘）就重新套用（guard）
+	rm -f "$RUN/ddns6"
+	if [ "$(nv kuroshio_ddns)" = "1" ] && [ "$(uci_src_flag ddns ipv6)" = "1" ]; then
+		mkdir -p "$RUN"
+		if w6=$(v6_iface); then
+			uci_set ddns ipv6 1
+			[ -n "$wip" ] && is_public_ip "$wip" && uci_set ddns iface6 "$w6"
+			echo 1 > "$RUN/ddns6"
+		else
+			uci_set ddns ipv6 0
+			echo 0 > "$RUN/ddns6"
+			log "路由器沒有公網 IPv6：這次不發布 IPv6，黑潮發布過的 AAAA 記錄會刪除"
+		fi
+	fi
 
 	yes=$(nv kuroshio_wan)
 	uci_set dot enabled "$(nv kuroshio_dot)"
@@ -404,6 +453,12 @@ sync_uci() {
 	uci_set doh open_wan "${yes:-0}"
 	uci_set doh wan_port "$(port_or "$(nv kuroshio_doh_wan_port)" 443)"
 	uci_set access mode "$(nv kuroshio_access)"
+	# 加密 DNS 也聽 IPv6：黑潮預設只聽 0.0.0.0，DDNS 發布 IPv6 後裝置用 IPv6 連會被拒。
+	# 路由器有開 IPv6 時聽 0.0.0.0 與 ::（使用者在進階設定自己寫了 list binds 的區段不動）
+	for s in dot doq doh; do
+		awk -v s="$s" '$1 == "config" { x = $3; gsub(/\047|"/, "", x); in_s = (x == s) } in_s && $1 == "list" && $2 == "binds" { f = 1 } END { exit !f }' "$UCI_SRC" 2>/dev/null && continue
+		if [ -n "$(nv ip6_service)" ]; then uci_list "$s" binds 0.0.0.0 ::; else uci_list "$s" binds; fi
+	done
 
 	# 3.3.6 起：路由器的 IPv6 關閉時告訴黑潮不要用 IPv6 連上游（只改 /tmp 裡的執行用副本）；
 	# 開著時照使用者的設定（預設 auto，黑潮自己看路由判斷）
@@ -669,7 +724,7 @@ reload() {
 # ---------- 保護 ----------
 
 guard() {
-	local state="" fails=0 tick=0 day today hm t0 now gpid="" rl
+	local state="" fails=0 tick=0 day today hm t0 now gpid="" rl d6 miss6=0
 	trap 'exit 0' TERM INT
 	sleep 2
 	dnsmasq_extra
@@ -708,6 +763,19 @@ guard() {
 			use_servers kuroshio
 			log "接管 DNS"
 			state=kuroshio
+		fi
+
+		# DDNS 發布 IPv6 時：每分鐘看路由器的公網 IPv6 有沒有出現／消失（消失要連 3 分鐘，避開重撥那幾秒），
+		# 跟這一份設定不一樣就在背景重新套用（sync_uci 決定這次發不發 IPv6）
+		if [ $((tick % 60)) -eq 30 ] && [ -f "$RUN/ddns6" ]; then
+			d6=; read -r d6 < "$RUN/ddns6" 2>/dev/null
+			if v6_iface >/dev/null; then
+				miss6=0
+				[ "$d6" = 0 ] && { log "路由器有公網 IPv6 了：重新套用 DDNS 設定（發布 IPv6）"; "$0" reload >/dev/null 2>&1 & }
+			else
+				miss6=$((miss6 + 1))
+				[ "$d6" = 1 ] && [ $miss6 -ge 3 ] && { miss6=0; log "路由器的公網 IPv6 不見了：重新套用 DDNS 設定（刪除 AAAA）"; "$0" reload >/dev/null 2>&1 & }
+			fi
 		fi
 
 		# 每天一次：04:23 檢查憑證續期、04:41 學習資料存檔（hm、today 在這圈開頭取過）
