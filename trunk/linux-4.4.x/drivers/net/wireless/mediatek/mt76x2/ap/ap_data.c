@@ -1387,6 +1387,12 @@ VOID AP_AMPDU_Frame_Tx(RTMP_ADAPTER *pAd, TX_BLK *pTxBlk)
 
 	hdr_offset = TXINFO_SIZE + TXWISize + TSO_SIZE;
 	pMacEntry = pTxBlk->pMacEntry;
+	/* 台灣版：5G 介面重啟時廣播封包可能走進 A-MPDU 路徑（pMacEntry 為 NULL），丟掉這個封包，不讓核心當機 */
+	if (pMacEntry == NULL)
+	{
+		RELEASE_NDIS_PACKET(pAd, pTxBlk->pPacket, NDIS_STATUS_FAILURE);
+		return;
+	}
 	if ((pMacEntry->isCached)
 #ifdef TXBF_SUPPORT
 		&& (TxSndgTypePerEntry == SNDG_TYPE_DISABLE)
@@ -1874,6 +1880,12 @@ VOID AP_AMPDU_Frame_Tx_Hdr_Trns(
 */
 
 	pMacEntry = pTxBlk->pMacEntry;
+	/* 台灣版：5G 介面重啟時廣播封包可能走進 A-MPDU 路徑（pMacEntry 為 NULL），丟掉這個封包，不讓核心當機 */
+	if (pMacEntry == NULL)
+	{
+		RELEASE_NDIS_PACKET(pAd, pTxBlk->pPacket, NDIS_STATUS_FAILURE);
+		return;
+	}
 	if ((pMacEntry->isCached)
 	)
 	{

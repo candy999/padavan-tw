@@ -27,6 +27,7 @@
 	Paul Lin	03-11-28		Modify for supplicant
 */
 #include "rt_config.h"
+#include <linux/random.h>
 
 /* WPA OUI*/
 UCHAR		OUI_WPA[3]				= {0x00, 0x50, 0xF2};
@@ -3383,42 +3384,9 @@ VOID	GenRandom(
 	IN	PRTMP_ADAPTER	pAd, 
 	IN	UCHAR			*macAddr,
 	OUT	UCHAR			*random)
-{	
-	INT		i, curr;
-	UCHAR	local[80], KeyCounter[32];
-	UCHAR	result[80];
-	ULONG	CurrentTime;
-	UCHAR	prefix[] = {'I', 'n', 'i', 't', ' ', 'C', 'o', 'u', 'n', 't', 'e', 'r'};
-
-	/* Zero the related information*/
-	NdisZeroMemory(result, 80);
-	NdisZeroMemory(local, 80);
-	NdisZeroMemory(KeyCounter, 32);	
-
-	for	(i = 0;	i <	32;	i++)
-	{		
-		/* copy the local MAC address*/
-		COPY_MAC_ADDR(local, macAddr);
-		curr =	MAC_ADDR_LEN;
-
-		/* concatenate the current time*/
-		NdisGetSystemUpTime(&CurrentTime);
-		NdisMoveMemory(&local[curr],  &CurrentTime,	sizeof(CurrentTime));
-		curr +=	sizeof(CurrentTime);
-
-		/* concatenate the last result*/
-		NdisMoveMemory(&local[curr],  result, 32);
-		curr +=	32;
-		
-		/* concatenate a variable */
-		NdisMoveMemory(&local[curr],  &i,  2);		
-		curr +=	2;
-
-		/* calculate the result*/
-		PRF(KeyCounter, 32, prefix,12, local, curr, result, 32); 
-	}
-	
-	NdisMoveMemory(random, result,	32);	
+{
+	/* 台灣版：原本只用 MAC 位址與開機時間推導（可被推算，見 2026-12 mt_wifi「SAEnguine」公告），改用核心的加密亂數 */
+	get_random_bytes(random, 32);
 }
 
 /*
