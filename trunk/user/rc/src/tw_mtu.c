@@ -5,7 +5,7 @@
  *
  * 做法：從 WAN 介面送出「不可分片」（DF）的 ICMP echo，用二分搜尋找出
  * 每個目標都回應得到的最大 IP 封包大小，就是建議的 MTU。
- * - 預設介面＝預設路由的介面；預設目標＝HiNet DNS、Google DNS、Cloudflare DNS
+ * - 預設介面＝預設路由的介面；預設目標＝Cloudflare DNS、Google DNS、TWNIC DNS（不綁特定業者）
  * - PPPoE 的上限是 1492（乙太網路 1500 減 8 位元組 PPPoE 標頭）；
  *   介面目前的 MTU 比上限小時會暫時調高來測，結束（或中斷）時一定改回原值
  * - 最後一行輸出「MTU=數字」給網頁讀取；測不到時輸出「MTU=0」並回傳 1
@@ -256,7 +256,7 @@ probe_target(int fd, const char *target, int upper, unsigned short id)
 int
 tw_mtu_probe_main(int argc, char **argv)
 {
-	static const char *def_targets[] = { "168.95.1.1", "8.8.8.8", "1.1.1.1" };
+	static const char *def_targets[] = { "1.1.1.1", "8.8.8.8", "101.101.101.101" };
 	const char **targets = def_targets;
 	int ntargets = 3, upper, fd, i, opt, best = 0, ok = 0, r;
 	int pmtu = IP_PMTUDISC_PROBE;
