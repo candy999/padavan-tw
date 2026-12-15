@@ -235,7 +235,9 @@ if [ "$ap" = "1" ] || [ "$1" = "scan" ] ; then
 		logger -t "【连接 AP】" "【Security:""$(echo $Security)""】【Signal(%):""$(echo $Signal)""】【WMode:""$(echo $WMode)""】"
 		if [ "$apblack" = "1" ] ; then
 			sleep 7
-			ping_text=`ping -4 223.5.5.5 -c 1 -w 4 -q`
+			# padavan-tw：原本只 ping 阿里 DNS 223.5.5.5（中國大陸，跨境路由慢會被誤判成沒網路）；改成 Cloudflare，不通再試 Google
+			ping_text=`ping -4 1.1.1.1 -c 1 -w 4 -q`
+			echo "$ping_text" | grep -q "round-trip" || ping_text=`ping -4 8.8.8.8 -c 1 -w 4 -q`
 			ping_time=`echo $ping_text | awk -F '/' '{print $4}'| awk -F '.' '{print $1}'`
 			ping_loss=`echo $ping_text | awk -F ', ' '{print $3}' | awk '{print $1}'`
 			if [ ! -z "$ping_time" ] ; then
