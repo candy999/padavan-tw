@@ -771,6 +771,9 @@ dns_setup() {
 
 # 執行 acme.sh：token 放在這家業者的環境變數，不寫進指令列（ps 看得到指令列）
 acme_run() {
+	# Padavan 的 busybox 沒有 readlink：acme.sh 算不出自己的資料夾，就不會去 /usr/lib/acme/dnsapi 找驗證腳本
+	# （「Cannot find DNS API hook」，憑證永遠申請不到）。直接告訴它在哪裡
+	export _SCRIPT_HOME="${ACME%/*}"
 	case "$DNS_HOOK" in
 	dns_cf) CF_Token="$DNS_TOKEN" CURL_CA_BUNDLE="$CA" "$ACME" "$@" ;;
 	dns_desec)
