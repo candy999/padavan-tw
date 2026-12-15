@@ -26,6 +26,7 @@
 */
 
 #include "rt_config.h"
+#include <linux/random.h>
 #include <stdarg.h>
 #ifdef DOT11R_FT_SUPPORT
 #include "ft.h"
@@ -6410,29 +6411,10 @@ VOID Drop(RTMP_ADAPTER *pAd, MLME_QUEUE_ELEM *Elem)
  */
 UCHAR RandomByte(RTMP_ADAPTER *pAd)
 {
-	ULONG i;
-	UCHAR R, Result;
+	/* 台灣版：原本是以開機時間播種的 32 位元 LFSR（可被推算），改用核心的加密亂數 */
+	UCHAR R;
 
-	R = 0;
-
-	if (pAd->Mlme.ShiftReg == 0)
-	NdisGetSystemUpTime((ULONG *)&pAd->Mlme.ShiftReg);
-
-	for (i = 0; i < 8; i++) 
-	{
-		if (pAd->Mlme.ShiftReg & 0x00000001) 
-		{
-			pAd->Mlme.ShiftReg = ((pAd->Mlme.ShiftReg ^ LFSR_MASK) >> 1) | 0x80000000;
-			Result = 1;
-		} 
-		else 
-		{
-			pAd->Mlme.ShiftReg = pAd->Mlme.ShiftReg >> 1;
-			Result = 0;
-		}
-		R = (R << 1) | Result;
-	}
-
+	get_random_bytes(&R, 1);
 	return R;
 }
 

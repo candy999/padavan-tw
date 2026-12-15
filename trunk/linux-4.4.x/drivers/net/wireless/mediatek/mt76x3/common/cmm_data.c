@@ -553,7 +553,7 @@ UINT32 parse_rx_packet_type(RTMP_ADAPTER *ad, RX_BLK *rx_blk, VOID *rx_packet)
 
                 if (rxv->rx_byte_cnt != (rxv->rxv_cnt * 44 + 4))
                 {
-                    DBGPRINT(RT_DEBUG_ERROR, ("ReceivedByteCnt not equal rxv_entry required!\n"));
+                    DBGPRINT(RT_DEBUG_TRACE, ("ReceivedByteCnt not equal rxv_entry required!\n")); /* 台灣版：無害（只是略過這筆回報），降級避免洗掉核心記錄 */
                 }
                 else
                 {
@@ -586,7 +586,7 @@ UINT32 parse_rx_packet_type(RTMP_ADAPTER *ad, RX_BLK *rx_blk, VOID *rx_packet)
                             txs->txs_cnt, txs->rx_byte_cnt));
                 if (txs->rx_byte_cnt != (txs->txs_cnt * 20 + 4))
                 {
-                    DBGPRINT(RT_DEBUG_ERROR, ("ReceivedByteCnt not equal txs_entry required!\n"));
+                    DBGPRINT(RT_DEBUG_TRACE, ("ReceivedByteCnt not equal txs_entry required!\n")); /* 台灣版：無害（只是略過這筆回報），降級避免洗掉核心記錄 */
                 }
                 else
                 {
