@@ -285,6 +285,22 @@ uci_set() {
 	' "$UCI" > "$tmp" && chmod 600 "$tmp" && mv "$tmp" "$UCI"
 }
 
+# 換掉某個區段的 list 選項（例如 list binds）；區段不存在就不動
+uci_list() { # <區段名稱> <選項> <值…>
+	local s="$1" o="$2" tmp="$UCI.tmp"
+	shift 2
+	UCI_L="$*" awk -v s="$s" -v o="$o" '
+		BEGIN { n = split(ENVIRON["UCI_L"], v, " ") }
+		/^config[ \t]/ {
+			x = $3; gsub(/\047|"/, "", x); insec = (x == s); print
+			if (insec) for (i = 1; i <= n; i++) printf "\tlist %s \047%s\047\n", o, v[i]
+			next
+		}
+		insec && $1 == "list" && $2 == o { next }
+		{ print }
+	' "$UCI" > "$tmp" && chmod 600 "$tmp" && mv "$tmp" "$UCI"
+}
+
 # 埠號：1～65535 的數字，否則用預設值（填錯時黑潮會改用預設，防火牆也是，兩邊才對得上）
 port_or() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) [ "$1" -ge 1 ] && [ "$1" -le 65535 ] && echo "$1" || echo "$2" ;; esac; }
 
@@ -366,7 +382,7 @@ migrate_uci() {
 }
 
 sync_uci() {
-	local mode="$1" sdir wif wip yes w6
+	local mode="$1" sdir wif wip yes w6 s
 	mkdir -p "$ETC" "$RUN"
 	chmod 700 "$ETC" "$RUN"
 	# 沒有設定檔、或在後台清空了 → 用預設值（跟 OpenWrt 版同一份）
@@ -437,6 +453,12 @@ sync_uci() {
 	uci_set doh open_wan "${yes:-0}"
 	uci_set doh wan_port "$(port_or "$(nv kuroshio_doh_wan_port)" 443)"
 	uci_set access mode "$(nv kuroshio_access)"
+	# 加密 DNS 也聽 IPv6：黑潮預設只聽 0.0.0.0，DDNS 發布 IPv6 後裝置用 IPv6 連會被拒。
+	# 路由器有開 IPv6 時聽 0.0.0.0 與 ::（使用者在進階設定自己寫了 list binds 的區段不動）
+	for s in dot doq doh; do
+		awk -v s="$s" '$1 == "config" { x = $3; gsub(/\047|"/, "", x); in_s = (x == s) } in_s && $1 == "list" && $2 == "binds" { f = 1 } END { exit !f }' "$UCI_SRC" 2>/dev/null && continue
+		if [ -n "$(nv ip6_service)" ]; then uci_list "$s" binds 0.0.0.0 ::; else uci_list "$s" binds; fi
+	done
 
 	# 3.3.6 起：路由器的 IPv6 關閉時告訴黑潮不要用 IPv6 連上游（只改 /tmp 裡的執行用副本）；
 	# 開著時照使用者的設定（預設 auto，黑潮自己看路由判斷）
