@@ -255,7 +255,7 @@
 				{ k: '_fwddns', t: 'html', l: '', dep: function () { return !!fwDdnsPanel(); }, html: function () { return '<div id="kr-fwddns">' + fwDdnsPanel() + '</div>'; } },
 				{ k: 'ddns.record', t: 'list', l: '要更新的記錄', v: 'hostname', dep: { 'nv:kuroshio_ddns': '1' }, d: '完整網域名稱，例如 home.example.com。空白 = 用綁定網域。記錄不存在會自動建立。' },
 				{ k: 'ddns.ipv4', t: 'flag', l: '發布 IPv4（A）', def: '1', dep: { 'nv:kuroshio_ddns': '1' } },
-				{ k: 'ddns.ipv6', t: 'flag', l: '發布 IPv6（AAAA）', def: '0', dep: { 'nv:kuroshio_ddns': '1' }, d: '預設關閉：不少線路（例如中華電信）會擋外面連進來的 IPv6，發布了別人反而連不上。確定外面連得進來再打開。' },
+				{ k: 'ddns.ipv6', t: 'flag', l: '發布 IPv6（AAAA）', def: '0', dep: { 'nv:kuroshio_ddns': '1' }, d: '預設關閉。打開後，路由器有公網 IPv6 就發布 AAAA；IPv6 消失超過 3 分鐘會自動刪除黑潮發布過的 AAAA，裝置不會連到失效的位址。路由器的 IPv6 防火牆會跟 IPv4 一樣放行 WireGuard 與對外的加密 DNS。有些線路會擋外面連進來的 IPv6，打開後請用手機行動網路連連看。' },
 				{ k: 'ddns.interval', t: 'text', l: '檢查間隔（分鐘）', v: K.range(1, 1440), ph: '5', dep: { 'nv:kuroshio_ddns': '1' } },
 				{ k: 'ddns.proxied', t: 'flag', l: '經過 Cloudflare 代理（橘色雲朵）', def: '0', pro: 1, dep: function () { return K.nvGet('kuroshio_ddns') == '1' && ddnsProv() == 'cloudflare'; }, d: 'DoT 不能經過代理，給 DoH / DoT 用的記錄請保持關閉。' },
 				{ k: 'ddns.ttl', t: 'text', l: 'TTL（秒）', v: 'uint', ph: '1', pro: 1, dep: function () { return K.nvGet('kuroshio_ddns') == '1' && ddnsProv() != 'duckdns'; }, d: '1 = 自動（deSEC 用網域的最小 TTL，Dynu 用網域上原本的 TTL）。DuckDNS 不能設定。' },
