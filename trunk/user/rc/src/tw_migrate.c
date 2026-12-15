@@ -11,7 +11,7 @@
 
 #include "rc.h"
 
-#define TW_DEFAULTS_VER_NOW	3	/* 跟 defaults.c 的 tw_defaults_ver 一致 */
+#define TW_DEFAULTS_VER_NOW	4	/* 跟 defaults.c 的 tw_defaults_ver 一致 */
 
 struct tw_mig {
 	const char *name;
@@ -47,6 +47,13 @@ static const struct tw_mig tw_mig_v3[] = {
 	{ NULL, NULL, NULL, NULL }
 };
 
+static const struct tw_mig tw_mig_v4[] = {
+	/* 量延遲／偵測連外的目標不綁中華電信：換別家業者時，HiNet DNS 的延遲會包含跨業者的路徑，不代表自己的線路 */
+	{ "twq_reflectors", "1.1.1.1 168.95.1.1 101.101.101.101", "gw 1.1.1.1 8.8.8.8 101.101.101.101", "封包排序量延遲的目標改成業者閘道＋Cloudflare＋Google＋TWNIC" },
+	{ "di_addr0", "168.95.1.1", "1.1.1.1", "連外偵測的第一個目標改成 Cloudflare 1.1.1.1" },
+	{ NULL, NULL, NULL, NULL }
+};
+
 static const struct {
 	int ver;
 	const struct tw_mig *tab;
@@ -54,6 +61,7 @@ static const struct {
 	{ 1, tw_mig_v1 },
 	{ 2, tw_mig_v2 },
 	{ 3, tw_mig_v3 },
+	{ 4, tw_mig_v4 },
 };
 
 /* 這時 syslogd 還沒啟動，先記下來，start_logger() 之後由 tw_migrate_log() 寫進系統記錄 */

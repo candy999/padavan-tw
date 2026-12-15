@@ -57,9 +57,9 @@
    }
   },
   {
-   "id": "hinet",
-   "label": "HiNet DNS",
-   "host": "168.95.1.1",
+   "id": "google",
+   "label": "Google DNS",
+   "host": "8.8.8.8",
    "current_ms": 92,
    "baseline_ms": 7,
    "loss_pct": 4,

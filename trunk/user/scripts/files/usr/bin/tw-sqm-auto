@@ -32,11 +32,11 @@ PLAN_DN=$(( $(num twq_plan_down 0 0 1000) * 1000 ))
 PLAN_UP=$(( $(num twq_plan_up 0 0 1000) * 1000 ))
 REFS=""
 for r in $(nvram get twq_reflectors); do
-	case "$r" in *[!0-9.]*|'') continue ;; esac
+	case "$r" in gw) ;; *[!0-9.]*|'') continue ;; esac
 	REFS="$REFS $r"
 done
 REFS=$(echo $REFS | cut -d' ' -f1-4)
-[ -n "$REFS" ] || REFS="1.1.1.1 168.95.1.1 101.101.101.101"
+[ -n "$REFS" ] || REFS="gw 1.1.1.1 8.8.8.8 101.101.101.101"
 IDLE=$(num twq_idle_interval 5 2 60)
 NS=$(num twq_rtt_samples 5 3 15)
 NB=$(( $(num twq_base_window 600 60 3600) / 60 ))
@@ -118,11 +118,24 @@ read_rate() {
 	[ "$1" = x ] || [ -z "$1" ] && { RATE_DN=0; RATE_UP=0; return 1; }
 	PRX=$1; PTX=$2; PCS=$NOWCS; RATE_DN=$3; RATE_UP=$4
 }
+# 業者閘道（REFS 裡的 gw）：預設路由的 via；PPPoE 這類點對點連線沒有 via，用介面的對端位址（跟 tw-stats 一樣）
+gw_ip() {
+	local r d
+	r=$(ip -4 route show default 2>/dev/null | head -n1)
+	case "$r" in *" via "*) echo "$r" | sed -n 's/.* via \([0-9.]*\).*/\1/p'; return ;; esac
+	d=$(echo "$r" | sed -n 's/.* dev \([^ ]*\).*/\1/p')
+	[ -n "$d" ] && ip -4 addr show dev "$d" 2>/dev/null | sed -n 's/.* peer \([0-9.]*\).*/\1/p' | head -n1
+}
 RI=0
 ping_round() {	# ping_round all|one → RTT（0.1 ms），全部沒回應時空白
 	if [ $1 = one ]; then
 		set -- $REFS; n=$#; RI=$(( (RI % n) + 1 )); eval t=\${$RI}
 	else t=$REFS; fi
+	tt=""
+	for h in $t; do [ "$h" = gw ] && h=$(gw_ip); [ -n "$h" ] && tt="$tt $h"; done
+	# 只輪到 gw 卻找不到閘道（例如剛斷線）：改 ping 其他目標，不當成沒回應
+	[ -n "$tt" ] || for h in $REFS; do [ "$h" = gw ] || tt="$tt $h"; done
+	t=$tt
 	RTT=$( (for h in $t; do ping -c1 -W1 -q $h 2>/dev/null & done; wait) |
 		awk '/round-trip/ { split($0, a, " = "); split(a[2], b, "/"); x = b[1] * 10; if (m == "" || x < m) m = x }
 			END { if (m != "") printf "%d\n", m + 0.5 }')

@@ -1009,7 +1009,7 @@ struct nvram_pair router_defaults[] = {
 	{ "di_lost_delay", "1" },
 	{ "di_lost_action", "0" },
 	{ "di_recon_pause", "0" },
-	{ "di_addr0", "168.95.1.1" },
+	{ "di_addr0", "1.1.1.1" },
 	{ "di_addr1", "208.67.222.222" },
 	{ "di_addr2", "101.101.101.101" },
 	{ "di_addr3", "8.8.8.8" },
@@ -1022,7 +1022,7 @@ struct nvram_pair router_defaults[] = {
 	{ "di_port4", "53" },
 	{ "di_port5", "53" },
 	{ "tw_wan_watch", "1" },			/* padavan-tw：連外中斷自動重新連線 WAN（tw_stats.c） */
-	{ "tw_defaults_ver", "3" },			/* padavan-tw：出廠預設值的版本（新機器直接是最新；舊機器升級時由 tw_migrate.c 換掉舊預設值） */
+	{ "tw_defaults_ver", "4" },			/* padavan-tw：出廠預設值的版本（新機器直接是最新；舊機器升級時由 tw_migrate.c 換掉舊預設值） */
 	{ "tw_pause_until", "" },			/* padavan-tw：暫停上網的定時恢復「MAC=到期 Unix 秒」（tw_pause.c） */
 	{ "tw_wan_watch_sec", "30" },			/* padavan-tw：連外中斷幾秒後重新連線（30～600） */
 
@@ -1124,7 +1124,7 @@ struct nvram_pair router_defaults[] = {
 	{ "twq_cap_method", "B" },
 	{ "twq_plan_down", "0" },
 	{ "twq_plan_up", "0" },
-	{ "twq_reflectors", "1.1.1.1 168.95.1.1 101.101.101.101" },	/* Cloudflare、HiNet、TWNIC（跟 tw-stats 同一組） */
+	{ "twq_reflectors", "gw 1.1.1.1 8.8.8.8 101.101.101.101" },	/* 業者閘道（自動找）、Cloudflare、Google、TWNIC；不綁特定業者 */
 	{ "twq_idle_interval", "5" },
 	{ "twq_rtt_samples", "5" },
 	{ "twq_base_window", "600" },

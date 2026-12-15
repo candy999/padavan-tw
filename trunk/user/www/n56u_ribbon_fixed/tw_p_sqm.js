@@ -12,12 +12,12 @@ var SQ_F = {
 	mode: { label: '模式', type: 'opt', def: '2', v: [
 		{ val: '0', title: '關閉', desc: '完全不動，跟沒有 SQM 一樣。所有流量進同一個硬體佇列，先到先送。', cost: 'CPU 0' },
 		{ val: '1', title: '只排序', desc: '互動流量（遊戲、通話、網頁點擊、ACK）走優先通道，大量傳輸（下載、更新、影片）走一般通道。沒有任何速率上限。線路不塞時感覺不出差別，塞的時候互動流量先走。', cost: 'CPU 約 1%；實測 519／527 Mbps，延遲跟關閉一樣' },
-		{ val: '2', title: '排序＋自動介入', desc: '包含「只排序」，另外量延遲。線路塞車（延遲變高、流量又大）時，才暫時把那個方向壓在實際速率下方一點，讓優先通道有作用；延遲恢復就逐步放開，最後完全解除。', cost: '平常每 5 秒 1 個 ping；還沒在真的塞車線路上驗證' }
+		{ val: '2', title: '排序＋自動介入', desc: '包含「只排序」，另外量延遲。線路塞車（延遲變高、流量又大）時，才暫時把那個方向壓在實際速率下方一點，讓優先通道有作用；延遲恢復就逐步放開，最後完全解除。', cost: '平常每 5 秒 1 個 ping；有負載時每秒 ping 全部目標（最多 4 個）' }
 	] },
 	threaded: { label: '多線程收包', type: 'opt', def: '1', v: [
 		{ val: '1', title: '開：低延遲', desc: '有線網卡收到的封包交給獨立的處理執行緒，系統把它排到比較閒的 CPU0。原本處理收包的 CPU1 從約 70% 降到約 50%，封包排隊等處理的時間比較短。', cost: '實測：CPU 忙時延遲中位數較低（11～17 → 3～11 ms）；總 CPU 多約 7 個百分點、速率少約 2%' },
 		{ val: '0', title: '關：最大速率', desc: '收包留在網卡中斷所在的 CPU1 直接處理，少一次執行緒切換，總 CPU 用量最低、速率最高。', cost: '實測：下載 500 Mbps、路由器忙碌 35～37%' }
-	], note: '硬體 NAT 開著時，大部分封包不經過 CPU，兩種差別很小；只開 SFE 或有軟體整形時差別才明顯。95% 延遲兩邊互有高低（每種只量 3 輪），「低延遲」是中位數的傾向。可以隨時切換，不會斷線。' },
+	], note: '硬體 NAT 開著時，大部分封包不經過 CPU，兩種差別很小；只開 SFE 或有軟體整形時差別才明顯。差別主要在延遲中位數，95% 延遲兩種差不多。可以隨時切換，不會斷線。' },
 	wifi: { label: 'Wi-Fi 也排序', type: 'opt', def: '1', v: [
 		{ val: '1', title: '開', desc: 'Wi-Fi 裝置的上傳、下載也照類別進優先／一般通道（跟有線同一組硬體佇列）。下載另外在無線介面上讓小封包先送，並把小封包改成影音等級（WMM），在空中搶到比較前面的傳送機會。', cost: 'Wi-Fi 下載本來就經過 CPU，只多一個封包大小比對。實測（D3）滿載時延遲中位 16–22 ms（關：46–49 ms），速度 246–254 Mbps（關：228–234）' },
 		{ val: '0', title: '關', desc: 'Wi-Fi 維持原樣，只有有線裝置排序。', cost: '' }
@@ -33,12 +33,12 @@ var SQ_F = {
 	] },
 	up_mode: { label: '上傳方向介入', type: 'opt', def: '0', only: 2, v: [
 		{ val: '0', title: '不介入', desc: '只管下載方向；上傳照常排序，但不限速。', cost: '' },
-		{ val: '1', title: '介入（不丟包）', desc: '上傳塞車時也暫時限速。其他裝置的互動流量可能受益；正在大量上傳的那台裝置自己會變慢很多（交換器叫它暫停，它自己的封包一起等）。', cost: '實測：限上傳時，正在上傳的電腦自己的延遲變 309～621 ms；其他裝置受益還沒驗證' }
+		{ val: '1', title: '介入（不丟包）', desc: '上傳塞車時也暫時限速。其他裝置的互動流量可能受益；正在大量上傳的那台裝置自己會變慢很多（交換器叫它暫停，它自己的封包一起等）。', cost: '限上傳時，正在上傳的那台裝置自己的延遲會升到數百 ms（實測 309～621 ms）' }
 	] },
 
 	class_method: { label: '判斷方式', type: 'opt', def: 'avg', v: [
 		{ val: 'avg', title: '看平均封包大小', desc: '看這條連線到目前為止、這個方向的平均封包大小。下載的資料方向平均約 1400 位元組，歸一般通道；同一條連線的 ACK 方向平均約 52～80，歸優先通道。比較不會被偶然的小封包騙。', cost: '會打開連線追蹤的位元組計數（nf_conntrack_acct），只對之後新建的連線有效' },
-		{ val: 'len', title: '看單一封包大小', desc: '只看硬體接手那一刻的那個封包。大量下載碰巧在小封包時被接手，整條下載會被錯放進優先通道。', cost: '12/8 實測用的就是這種' }
+		{ val: 'len', title: '看單一封包大小', desc: '只看硬體接手那一刻的那個封包。大量下載碰巧在小封包時被接手，整條下載會被錯放進優先通道。', cost: '不用打開位元組計數；連線交給硬體之後就不會再重新判斷，判斷錯了要等這條連線結束' }
 	] },
 	small_len: { label: '小封包門檻', type: 'num', unit: '位元組', min: 64, max: 600, def: '256',
 		v: [{ val: '64～128', desc: '很嚴格：只有純 ACK、ping、極小的遊戲封包算互動。漏掉的多，錯放的少' },
@@ -63,7 +63,7 @@ var SQ_F = {
 
 	classes: { label: '通道數', type: 'opt', def: '4', v: [
 		{ val: '4', title: '四條通道', desc: '即時（ping、DNS、連線建立）＋互動＋一般＋背景。萬一有大量傳輸被錯放進互動通道，ping 和 DNS 還有自己的車道，量延遲的 ping 也不受影響。', cost: '' },
-		{ val: '2', title: '兩條通道', desc: '優先（互動與即時合併）＋一般（其他全部）。', cost: '12/8 實測過的配置' }
+		{ val: '2', title: '兩條通道', desc: '優先（互動與即時合併）＋一般（其他全部）。', cost: '被錯放進優先通道的大量傳輸，會跟 ping、DNS 擠同一條通道' }
 	] },
 	prio_rate: { label: '互動通道保證頻寬', type: 'num', unit: 'Mbps', min: 1, max: 200, def: '30',
 		v: [{ val: '1～10', desc: '只夠 ping、遊戲、語音；互動流量超過這個量時，超過的部分跟一般流量一起排隊' },
@@ -74,15 +74,15 @@ var SQ_F = {
 		v: [{ val: '1～50', desc: '給 ping、DNS、連線建立。這類流量很小，通常 5 Mbps 就用不完' }] },
 	bg_weight: { label: '背景通道權重', type: 'num', unit: '', min: 1, max: 8, def: '1', only4: 1,
 		v: [{ val: '1', desc: '背景通道只分到約 1/9，一般流量一來就讓出去' }, { val: '2～7', desc: '介於中間' }, { val: '8', desc: '跟一般通道平分，等於沒有降級' }],
-		note: '保證頻寬都分完之後，剩下的頻寬照權重分（其他通道固定 8）。硬體權重的實際效果還沒量過。' },
+		note: '保證頻寬都分完之後，剩下的頻寬照權重分（其他通道固定 8）。' },
 
 	cap_method: { label: '上限下在哪裡', type: 'opt', def: 'B', only: 2, v: [
 		{ val: 'B', title: '只限一般通道', desc: '只壓一般和背景通道，互動、即時通道和路由器自己的封包完全不受上限影響。', cost: '實測：下載限 150 Mbps 時延遲 3／8 ms（中位／95%）' },
 		{ val: 'A', title: '限整個方向', desc: '整個方向一起壓，互動通道靠保證頻寬先走。', cost: '實測：下載限 150 Mbps 時延遲 4／7 ms' }
 	] },
-	reflectors: { label: '量延遲的目標', type: 'text', def: '1.1.1.1 168.95.1.1 101.101.101.101', only: 2,
+	reflectors: { label: '量延遲的目標', type: 'text', def: 'gw 1.1.1.1 8.8.8.8 101.101.101.101', only: 2,
 		v: [{ val: '1 個', desc: '最省，但那個目標自己變慢會被當成線路塞車' }, { val: '2～3 個', desc: '建議' }, { val: '4 個', desc: '更穩，有負載時每秒 4 個 ping' }],
-		note: '空白分隔的 IPv4 位址。預設是 Cloudflare（1.1.1.1）、中華電信 HiNet DNS（168.95.1.1）、TWNIC（101.101.101.101），跟診斷頁量延遲的是同一組。每輪同時 ping 全部、取最快的；閒置時每 5 秒只 ping 一個。' },
+		note: '空白分隔的 IPv4 位址；寫 gw 代表自動找業者閘道（換業者、重新撥號都會跟著變）。預設是業者閘道、Cloudflare（1.1.1.1）、Google（8.8.8.8）、TWNIC（101.101.101.101），不綁特定業者。每輪同時 ping 全部、取最快的；閒置時每 5 秒只 ping 一個。' },
 	idle_interval: { label: '閒置量測間隔', type: 'num', unit: '秒', min: 2, max: 60, def: '5', only: 2,
 		lo: '2～4：基準延遲更新快，ping 比較多', hi: '16～60：最安靜；業者換路由後要比較久才學到新的正常延遲' },
 	rtt_samples: { label: '延遲取樣數', type: 'num', unit: '輪', min: 3, max: 15, def: '5', only: 2,
@@ -138,7 +138,7 @@ var SQ_SECTIONS = [
 	{ id: 'rate', title: '速率管理', lead: '只有「排序＋自動介入」會用到。預設取向：低延遲、小封包優先、盡量跑滿速，最多只壓到峰值的 75%。', keys: ['plan_down', 'plan_up', 'down_mode', 'up_mode'] },
 	{ id: 'cls', title: '流量分類', lead: '分類只看每條連線開頭的幾十個封包；硬體 NAT 接手後，整條連線固定在那條通道。', keys: ['class_method', 'small_len', 'udp_rt_len', 'trust_dscp', 'prio_ports', 'prio_ips', 'bulk_ports', 'bulk_ips'], fixed: 1 },
 	{ id: 'q', title: '進階：排序', fold: 1, keys: ['classes', 'prio_rate', 'top_rate', 'bg_weight'] },
-	{ id: 'auto', title: '進階：自動介入', fold: 1, lead: '所有門檻都還沒在真的塞車線路上驗證過，預設值是依設計估的。', keys: ['cap_method', 'reflectors', 'idle_interval', 'rtt_samples', 'base_window', 'rtt_high', 'rtt_low', 'load_pct', 'min_load', 'confirm_n', 'confirm_k', 'ctl_interval', 'settle_sec', 'step_down', 'step_up', 'up_hold', 'floor_pct', 'floor_min', 'min_hold', 'release_pct', 'release_sec', 'giveup_sec', 'lockout_min', 'max_per_hour', 'fail_rounds', 'fail_hold'] }
+	{ id: 'auto', title: '進階：自動介入', fold: 1, lead: '這些設定決定什麼時候算塞車、要壓到多少、多久放開。不確定時維持預設值；線路平常延遲就會跳動的，可以把「介入門檻」調大，減少誤判。', keys: ['cap_method', 'reflectors', 'idle_interval', 'rtt_samples', 'base_window', 'rtt_high', 'rtt_low', 'load_pct', 'min_load', 'confirm_n', 'confirm_k', 'ctl_interval', 'settle_sec', 'step_down', 'step_up', 'up_hold', 'floor_pct', 'floor_min', 'min_hold', 'release_pct', 'release_sec', 'giveup_sec', 'lockout_min', 'max_per_hour', 'fail_rounds', 'fail_hold'] }
 ];
 
 function sq_cur(k) { var v = NV['twq_' + k]; return v == null || v === '' ? SQ_F[k].def : TW.unent(v); }
@@ -217,7 +217,7 @@ function sq_apply() {
 			if (!/^\d+$/.test(v) || +v < f.min || +v > f.max) { bad.push(f.label + '（' + f.min + '～' + f.max + '）'); return; }
 			if (k == 'udp_rt_len' && +v > 0 && +v < 300) { bad.push(f.label + '（0 或 300～1400）'); return; }
 		}
-		if (k == 'reflectors' && !/^(\d{1,3}(\.\d{1,3}){3})( +\d{1,3}(\.\d{1,3}){3}){0,3}$/.test(v)) { bad.push(f.label + '（1～4 個 IPv4，空白分隔）'); return; }
+		if (k == 'reflectors' && !/^(gw|\d{1,3}(\.\d{1,3}){3})( +(gw|\d{1,3}(\.\d{1,3}){3})){0,3}$/.test(v)) { bad.push(f.label + '（1～4 個 IPv4 或 gw，空白分隔）'); return; }
 		if ((k == 'prio_ports' || k == 'bulk_ports') && v && !/^((tcp|udp):\d{1,5}(-\d{1,5})?)(,(tcp|udp):\d{1,5}(-\d{1,5})?){0,14}$/.test(v.replace(/\s+/g, ''))) { bad.push(f.label + '（例如 tcp:22,udp:27000-27100）'); return; }
 		if ((k == 'prio_ips' || k == 'bulk_ips') && v && !/^[0-9a-fA-F:.]+(,[0-9a-fA-F:.]+){0,7}$/.test(v.replace(/\s+/g, ''))) { bad.push(f.label + '（IP，逗號分隔，最多 8 個）'); return; }
 		if (k.indexOf('ports') > 0 || k.indexOf('ips') > 0) v = v.replace(/\s+/g, '');

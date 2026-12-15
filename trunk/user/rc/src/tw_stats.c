@@ -6,7 +6,7 @@
  *
  * 每 10 秒同時對 4 個目標送一個 ICMP echo，最多等 1 秒：
  *   gw     業者閘道：預設路由的閘道；PPPoE 等點對點連線用介面的對端位址
- *   hinet  HiNet DNS 168.95.1.1
+ *   google Google DNS 8.8.8.8
  *   twnic  TWNIC 101.101.101.101
  *   cf     Cloudflare 1.1.1.1
  *
@@ -19,9 +19,9 @@
  * 格式見 docs/HANDOFF-UI.md 第 6 節（latency）與 tools/ui-preview/mock/latency.json
  *
  * 連外中斷自動重新連線（nvram tw_wan_watch，預設開；tw_wan_watch_sec 預設 30 秒，30～600）：
- *   中華電信機房維護時常見「拿著 IP 卻連不出去」，或剛維護完撥號拿到不能上網的 IP、撥號沒拿到 IP，重撥才會好。
- *   - 判斷：HiNet DNS、TWNIC、Cloudflare 三個都沒回 ping 持續設定的秒數（用上面同一份 ping，不另外送）
- *   - 有 IPv4 時，動手前再用 TCP 連 1.1.1.1:443、168.95.1.1:53、8.8.8.8:53 確認，任何一個連得上就不重撥（只是 ping 被擋），
+ *   業者機房維護時常見「拿著 IP 卻連不出去」，或剛維護完撥號拿到不能上網的 IP、撥號沒拿到 IP，重撥才會好。
+ *   - 判斷：Google DNS、TWNIC、Cloudflare 三個都沒回 ping 持續設定的秒數（用上面同一份 ping，不另外送）
+ *   - 有 IPv4 時，動手前再用 TCP 連 1.1.1.1:443、101.101.101.101:53、8.8.8.8:53 確認，任何一個連得上就不重撥（只是 ping 被擋），
  *     之後每 60 秒再確認一次
  *   - 沒有 IPv4（撥號沒拿到位址）至少等 90 秒，先讓 pppd、udhcpc 自己重試；WAN 網路線沒接、固定 IP、AP 模式都不動作
  *   - 動作：rc 的 auto_wan_reconnect（跟後台「重新連線」同一條路），寫系統記錄
@@ -80,7 +80,7 @@ struct target {
 
 static struct target g_t[NTARGETS] = {
 	{ "gw",    "業者閘道",  "" },
-	{ "hinet", "HiNet DNS", "168.95.1.1" },
+	{ "google", "Google DNS", "8.8.8.8" },
 	{ "twnic", "TWNIC",     "101.101.101.101" },
 	{ "cf",    "Cloudflare", "1.1.1.1" },
 };
@@ -370,7 +370,7 @@ slot_baseline(const struct target *t, long now)
 static int
 ww_tcp_any(void)
 {
-	static const struct { const char *ip; int port; } tt[] = { { "1.1.1.1", 443 }, { "168.95.1.1", 53 }, { "8.8.8.8", 53 } };
+	static const struct { const char *ip; int port; } tt[] = { { "1.1.1.1", 443 }, { "101.101.101.101", 53 }, { "8.8.8.8", 53 } };
 	int fd[3], i, ok = 0;
 	long long deadline = mono_ms() + 3000;
 
@@ -428,7 +428,7 @@ ww_tcp_any(void)
 	return ok;
 }
 
-/* 每一輪 ping 之後呼叫：ext_ok＝HiNet DNS、TWNIC、Cloudflare 至少一個有回 */
+/* 每一輪 ping 之後呼叫：ext_ok＝Google DNS、TWNIC、Cloudflare 至少一個有回 */
 static void
 ww_check(int ext_ok)
 {
@@ -493,7 +493,7 @@ ww_check(int ext_ok)
 	g_ww.ev[0].has_ip = g_ww.has_ip;
 	if (g_ww.nev < WW_MAX_EV)
 		g_ww.nev++;
-	logmessage("連外偵測", "%s，已 %d 秒（HiNet DNS、TWNIC、Cloudflare 都沒有回應），重新連線 WAN（開機以來第 %d 次；%d 分鐘內不會再重撥）",
+	logmessage("連外偵測", "%s，已 %d 秒（Google DNS、TWNIC、Cloudflare 都沒有回應），重新連線 WAN（開機以來第 %d 次；%d 分鐘內不會再重撥）",
 		   g_ww.has_ip ? "拿著 IP 但連不出去" : "WAN 沒有拿到 IP", g_ww.ev[0].secs, g_ww.total, gap / 60);
 	g_ww.next_ok = now + gap;
 	g_ww.bad_since = 0;

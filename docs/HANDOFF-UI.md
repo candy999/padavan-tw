@@ -259,7 +259,7 @@ scp -r trunk/user/www/n56u_ribbon_fixed/state.js admin@192.168.2.1:/www/
 
 #### 診斷
 - 一鍵檢查：逐段跑，每段顯示「正常／注意／問題」＋證據＋建議（含代價）
-- 延遲與丟包歷史（多個目標：業者閘道、HiNet DNS、TWNIC、Cloudflare）
+- 延遲與丟包歷史（多個目標：業者閘道（自動找）、Google DNS、TWNIC、Cloudflare；不綁特定業者）
 - 事件時間軸：WAN 重連、換頻道、裝置斷線、QoS 介入、DNS 故障轉移
 - 匯出診斷報告（文字檔，自動隱藏密碼與 Token，可以貼給別人看）
 - 資料：`health`、`latency`、`events`、`diag`

@@ -51,7 +51,7 @@
    "label": "網際網路",
    "state": "ok",
    "summary": "延遲 8 ms（平常 7 ms）",
-   "evidence": "HiNet DNS 7 ms、Cloudflare 9 ms",
+   "evidence": "Google DNS 7 ms、Cloudflare 9 ms",
    "actions": []
   },
   {

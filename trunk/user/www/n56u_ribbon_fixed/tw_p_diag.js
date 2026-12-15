@@ -28,7 +28,7 @@ function dg_ww_card() {
 	var b = '<label class="tw-switch"><input type="checkbox" id="dg-ww"' + (on ? ' checked' : '') + '><span class="tw-track"></span>連不出去時自動重新連線（重新撥號）</label>' +
 		'<div class="tw-field"><label for="dg-ww-sec">連不出去多久之後重新連線</label><select id="dg-ww-sec" style="width:auto">' +
 		DG_WW_SECS.sort(function (a, b) { return a - b; }).map(function (s) { return '<option value="' + s + '"' + (s == sec ? ' selected' : '') + '>' + (s < 60 ? s + ' 秒' : s / 60 + ' 分鐘') + '</option>'; }).join('') + '</select></div>' +
-		'<p class="tw-small tw-muted">業者機房維護時，可能拿著 IP 卻連不出去，或撥號拿到不能上網的 IP，重新撥號通常就會好。路由器每 10 秒確認 HiNet DNS、TWNIC、Cloudflare 連不連得到，三個都連不上超過設定的時間，再用網站連線確認一次，確定真的斷了才重新連線。重新連線後還是不通，會隔 2、5、10、30 分鐘再試，不會一直撥號。沒有拿到 IP 時至少等 90 秒，網路線沒接、固定 IP 不會動作。</p>' +
+		'<p class="tw-small tw-muted">業者機房維護時，可能拿著 IP 卻連不出去，或撥號拿到不能上網的 IP，重新撥號通常就會好。路由器每 10 秒確認 Google DNS、TWNIC、Cloudflare 連不連得到，三個都連不上超過設定的時間，再用網站連線確認一次，確定真的斷了才重新連線。重新連線後還是不通，會隔 2、5、10、30 分鐘再試，不會一直撥號。沒有拿到 IP 時至少等 90 秒，網路線沒接、固定 IP 不會動作。</p>' +
 		'<div class="tw-actions">' + U.button('套用', { small: true, onclick: 'dg_ww_apply()' }) + '</div>' +
 		'<div id="dg-ww-state" class="tw-small tw-muted" style="margin-top:12px">讀取狀態…</div>';
 	return U.card({ title: '斷線自動重新連線', body: b });
@@ -185,7 +185,7 @@ function dg_download() {
 /* ---------- 延遲與掉包 ---------- */
 function dg_lat_pick(id) { DG.target = id; dg_lat(); }
 function dg_lat() {
-	var U = TW, r = DG.lat, g = U.guard(r, { unavailable: r && r.reason == 'disabled' ? '延遲監測已關閉（打開後路由器每 10 秒量一次業者閘道、HiNet DNS、TWNIC、Cloudflare）' : '這個韌體沒有延遲監測' });
+	var U = TW, r = DG.lat, g = U.guard(r, { unavailable: r && r.reason == 'disabled' ? '延遲監測已關閉（打開後路由器每 10 秒量一次業者閘道、Google DNS、TWNIC、Cloudflare）' : '這個韌體沒有延遲監測' });
 	if (g) { U.set('dg-lat', g); return; }
 	var ts = r.targets || [];
 	U.set('dg-lat-pick', '<div class="tw-seg" role="group" aria-label="目標"><button type="button" aria-pressed="' + (DG.target == 'all') + '" onclick="dg_lat_pick(\'all\')">全部</button>' +
