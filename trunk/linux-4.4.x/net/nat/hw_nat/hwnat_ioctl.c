@@ -654,6 +654,7 @@ int ppe_tbl_clear(void)
 	reg_modify_bits(PPE_FOE_CFG, ONLY_FWD_CPU, 4, 2);
 	foe_tbl_size = FOE_4TB_SIZ * sizeof(struct foe_entry);
 	memset(ppe_foe_base, 0, foe_tbl_size);
+	foe_mark_bad_entries();	/* padavan-tw：hw_nat -y 清表後補回壞格的 static 標記（見 foe_fdb.c） */
 	ppe_set_cache_ebl();	/*clear HWNAT cache */
 	reg_modify_bits(PPE_FOE_CFG, FWD_CPU_BUILD_ENTRY, 4, 2);
 

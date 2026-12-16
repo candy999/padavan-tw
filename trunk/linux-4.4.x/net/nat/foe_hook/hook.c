@@ -10,6 +10,9 @@
 #include <linux/types.h>
 #include <linux/skbuff.h>
 #include <net/ra_nat.h>
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+#include <linux/dma-map-ops.h>	/* padavan-tw：arch_setup_dma_ops 5.10 起宣告在這裡 */
+#endif
 
 struct net_device	*dst_port[MAX_IF_NUM];
 EXPORT_SYMBOL(dst_port);

@@ -52,11 +52,19 @@
 #ifndef _RA_NAT_WANTED
 #define _RA_NAT_WANTED
 
+#include <linux/version.h>
 #include <linux/ip.h>
 #include <linux/ipv6.h>
+#include <linux/if_vlan.h>
 
+/* padavan-tw：5.0 起沒有 VLAN_TAG_PRESENT，改用官方的存取函式 */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,0,0)
+#define hwnat_vlan_tx_tag_present(__skb)     skb_vlan_tag_present(__skb)
+#define hwnat_vlan_tag_get(__skb)         skb_vlan_tag_get(__skb)
+#else
 #define hwnat_vlan_tx_tag_present(__skb)     ((__skb)->vlan_tci & VLAN_TAG_PRESENT)
 #define hwnat_vlan_tag_get(__skb)         ((__skb)->vlan_tci & ~VLAN_TAG_PRESENT)
+#endif
 
 #if defined(CONFIG_RA_NAT_HW)
 extern void hwnat_magic_tag_set_zero(struct sk_buff *skb);
