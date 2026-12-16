@@ -303,8 +303,10 @@ tw_mod_check(void)
 	if (cur < 0 || cur > TWMOD_PORTS)
 		return;		/* 原始頁面設了兩個以上的孔：不動 */
 
-	/* 1. 還沒有 MOD 孔：聽區網的 DHCP，認出新的機上盒並記住 */
-	if (cur == 0) {
+	/* 1. 聽區網的 DHCP，認出新的機上盒並記住。已經有 MOD 孔也要聽：舊版韌體或手動留下的 MOD 孔
+	 *    可能不是機上盒現在接的孔（12/16 CR6608 從舊版 padavan 刷過來，MOD 孔是空著的 LAN3、機上盒在 LAN1），
+	 *    只在沒有 MOD 孔時聽，就永遠認不出來。接在 MOD 孔上的機上盒直接通到 WAN，它的 DHCP 不會進 br0 */
+	{
 		if (twmod_fd < 0)
 			twmod_fd = twmod_open();
 		while (twmod_fd >= 0 && (n = recv(twmod_fd, buf, sizeof(buf), 0)) > 0) {
@@ -319,8 +321,6 @@ tw_mod_check(void)
 				twmod_tick = 2;		/* 下一次就查 MAC 表 */
 			}
 		}
-	} else if (twmod_fd >= 0) {
-		twmod_close();
 	}
 
 #if defined (TWMOD_ARL)
