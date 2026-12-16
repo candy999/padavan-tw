@@ -125,9 +125,13 @@
 		#address-cells = <1>;
 		#size-cells = <1>;
 
+		/* CR6608 的 bootloader 是 PB-Boot（PandoraBox），開不了機時只能靠它的網頁救援（按住 Reset 上電、
+		 * http://192.168.1.1 上傳 trx）。padavan 沒有程式寫這個分割，5.10 設成唯讀，保證救援一定在（4.4 沒有設；
+		 * 跟 4.4 不同的分割屬性只有這裡和 ALL 的唯讀，名稱、位置、大小不變）。Factory 要維持可寫：rc 會修正 MAC、寫國碼 */
 		partition@0 {
 			label = "Bootloader";
 			reg = <0x00000 0x80000>; /* 512K */
+			read-only;
 		};
 
 		partition@80000 {
@@ -170,6 +174,8 @@
 		partition@all {
 			label = "ALL";
 			reg = <0x0 0x7f80000>;
+			/* 整顆也蓋到 Bootloader；padavan 沒有程式寫 ALL（只會讀），一起設唯讀 */
+			read-only;
 		};
 	};
 };
