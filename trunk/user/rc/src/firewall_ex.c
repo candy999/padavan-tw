@@ -2226,6 +2226,25 @@ ipt_nat_rules(char *man_if, char *man_ip,
 				}
 			}
 #endif
+#if defined (APP_WIREGUARD)
+			/* padavan-tw：路由器自己的 WireGuard 伺服器不能被 DMZ 搶走 */
+			if (nvram_get_int("wgs_enable") == 1)
+				fprintf(fp, "-A %s -p %s --dport %d -j RETURN\n", dtype, "udp", nvram_safe_get_int("wgs_port", 51820, 1, 65535));
+#endif
+#if defined (APP_KUROSHIO)
+			/* padavan-tw：黑潮 DNS 對外的 DoT／DoQ／DoH 也一樣（外面的 DoH 埠在上面已經 REDIRECT 給路由器） */
+			if (nvram_get_int("kuroshio_enable") == 1 && nvram_get_int("kuroshio_wan") == 1) {
+				int k_doh = nvram_safe_get_int("kuroshio_doh_port", 8443, 1, 65535);
+				if (nvram_get_int("kuroshio_dot") == 1)
+					fprintf(fp, "-A %s -p %s --dport %d -j RETURN\n", dtype, "tcp", 853);
+				if (nvram_get_int("kuroshio_doq") == 1)
+					fprintf(fp, "-A %s -p %s --dport %d -j RETURN\n", dtype, "udp", 853);
+				if (nvram_get_int("kuroshio_doh") == 1) {
+					fprintf(fp, "-A %s -p %s --dport %d -j RETURN\n", dtype, "tcp", k_doh);
+					fprintf(fp, "-A %s -p %s --dport %d -j RETURN\n", dtype, "udp", k_doh);
+				}
+			}
+#endif
 			/* DNAT all other packets to DMZ host (except ICMP - use Port Forwarding to redirect ICMP) */
 			fprintf(fp, "-A %s ! -p icmp -j DNAT --to %s\n", dtype, dmz_ip);
 		}
