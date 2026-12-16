@@ -155,6 +155,11 @@ jobs:
             ls -l trunk/images/ 2>/dev/null
             echo
             if [ "${{ matrix.board }}" = CR660x ]; then echo "firmware 分割：$((0x1800000))"; else echo "firmware 分割：$((0x17b0000))"; fi
+            # bootloader 要把核心解壓到記憶體，有的 U-Boot 限制解壓後大小（CONFIG_SYS_BOOTM_LEN，常見 8／16 MiB）。
+            # lzma 標頭第 5～12 位元組是解壓後大小。CR660x 4.4 是 13306288（開得了機），5.10 第一版 16588656，離 16 MiB 只差 188 KB
+            for f in trunk/images/*.trx; do
+              [ -f "$f" ] && echo "核心 lzma 解壓後：$(od -An -tu8 -j69 -N8 "$f" | tr -d ' ') 位元組（16 MiB＝16777216）"
+            done
             echo
             echo "## 核心"
             ls -l $L/vmlinux 2>/dev/null && mipsel-linux-musl-size $L/vmlinux
