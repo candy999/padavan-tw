@@ -9,6 +9,13 @@ config DTB_TW_NEWIFI3
 	depends on SOC_MT7621
 	select BUILTIN_DTB
 
+# sched_clock 改用 CP0 count（同 4.4），不用要經 MMIO 讀的 GIC 計數器。見 tools/kernel-510/mt7621-sched-clock.py。
+# 預設關；2026-12-17 起在 CR660x 上試驗（firmware-510 手動執行的 r4k_sched_clock 輸入）
+config MT7621_R4K_SCHED_CLOCK
+	bool "MT7621 sched_clock from CP0 count like 4.4 (padavan-tw)"
+	depends on SOC_MT7621 && CSRC_R4K && SYNC_R4K && !CPU_FREQ
+	default n
+
 # CR660x 內建 dts（4.4 是 RALINK_BUILTIN_DTB_NAME="cr660x"）
 config DTB_TW_CR660X
 	bool "Built-in Xiaomi CR660x devicetree (padavan-tw)"

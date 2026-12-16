@@ -37,6 +37,10 @@ on:
         description: "發布到 GitHub Releases"
         type: boolean
         default: false
+      r4k_sched_clock:
+        description: "試驗：sched_clock 改用 CP0 count（同 4.4）。產物名稱加 -r4k，不發布"
+        type: boolean
+        default: false
 
 concurrency:
   group: fw510-${{ github.ref }}
@@ -92,6 +96,13 @@ jobs:
           C=trunk/configs/boards/${{ matrix.board }}/kernel-5.10.x.config
           sed -i '/^CONFIG_MT7621_L2_WT=/d;/^# CONFIG_MT7621_L2_WT is not set/d' $C
           echo '# CONFIG_MT7621_L2_WT is not set' >> $C
+          # 試驗：sched_clock 改用 CP0 count（tools/kernel-510/mt7621-sched-clock.py）；沒勾就明確關掉
+          sed -i '/^CONFIG_MT7621_R4K_SCHED_CLOCK=/d;/^# CONFIG_MT7621_R4K_SCHED_CLOCK is not set/d' $C
+          if [ "${{ github.event.inputs.r4k_sched_clock }}" = true ]; then
+            echo 'CONFIG_MT7621_R4K_SCHED_CLOCK=y' >> $C
+          else
+            echo '# CONFIG_MT7621_R4K_SCHED_CLOCK is not set' >> $C
+          fi
 
       - name: 編韌體
         run: |
@@ -109,6 +120,12 @@ jobs:
           fi
           # ER35 write-through 一律關（開的版本在 D3 上會當機）
           ! grep -q '^CONFIG_MT7621_L2_WT=y' trunk/linux-5.10.x/.config || { echo "❌ ER35 write-through 被打開了" | tee -a out/fw510/make.log; exit 1; }
+          # 試驗選項：勾了就一定要進核心設定，沒勾就一定不能有（正式版不能帶到）
+          if [ "${{ github.event.inputs.r4k_sched_clock }}" = true ]; then
+            grep -q '^CONFIG_MT7621_R4K_SCHED_CLOCK=y' trunk/linux-5.10.x/.config || { echo "❌ r4k_sched_clock 沒有進核心設定" | tee -a out/fw510/make.log; exit 1; }
+          else
+            ! grep -q '^CONFIG_MT7621_R4K_SCHED_CLOCK=y' trunk/linux-5.10.x/.config || { echo "❌ 正式版帶到了 r4k_sched_clock" | tee -a out/fw510/make.log; exit 1; }
+          fi
           # make 會把韌體設定再套一次到核心設定，這些少一個就是開不了機或少功能，最後再對一次
           miss=""
           # 機型專屬：Newifi3 是 SPI flash＋MT7603E／MT7612E 模組；CR660x 是 NAND＋UBI（RWFS）＋MT7915 編進核心
@@ -149,6 +166,7 @@ jobs:
           O=out/fw510; L=trunk/linux-5.10.x; mkdir -p $O
           # 檔名跟 4.4 版一致：padavan-tw-<機型>[-oc1000]-<日期>-<提交>.trx
           SUFFIX=""; [ "${{ matrix.variant }}" = oc1000 ] && SUFFIX=-oc1000
+          [ "${{ github.event.inputs.r4k_sched_clock }}" = true ] && SUFFIX="${SUFFIX}-r4k"
           D=$(TZ='Asia/Taipei' date +%Y%m%d); N="${{ matrix.board }}-K510${SUFFIX}"
           mkdir -p out/release
           i=1
@@ -208,7 +226,7 @@ jobs:
   # CR660x 編不過也不擋 Newifi3 發布：不用 needs 的成功結果，改由下面「兩個版本都要在」檢查 Newifi3 的檔案
   release:
     needs: build
-    if: ${{ !cancelled() && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release == 'true') }}
+    if: ${{ !cancelled() && github.event.inputs.r4k_sched_clock != 'true' && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release == 'true') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

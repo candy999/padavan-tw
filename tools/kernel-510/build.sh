@@ -148,6 +148,7 @@ python3 "$T/uimage-ksz.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hook
 python3 "$T/mt7621-oc.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
 python3 "$T/mt7621-er35.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
 python3 "$T/wext-olddrv.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
+python3 "$T/mt7621-sched-clock.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
 # 讀寫鎖換成 6.1 版：5.10 缺上游的交棒／漏喚醒修正，12/16 長測鎖沒人拿、等的程序卻永遠醒不來
 cp "$T/files/kernel/locking/rwsem.c" kernel/locking/rwsem.c
 git add -A && git -c user.name=k -c user.email=k@k commit -qm padavan && git tag padavan
