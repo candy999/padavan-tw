@@ -1,0 +1,42 @@
+# 上機測試用的小工具（只在手動執行時編，不進韌體、不發布）
+# kbench：比較 4.4／5.10 核心各條路徑的成本（取時間、vDSO、系統呼叫、本機 UDP、epoll），見 tools/bench/kbench.c
+name: Bench tools
+
+on:
+  workflow_dispatch:
+
+env:
+  TOOLCHAIN_URL: https://github.com/TurBoTse/padavan/releases/download/toolchain/mipsel-linux-musl.tar.xz
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: tools/bench
+      - name: 工具鏈
+        run: |
+          mkdir -p "$RUNNER_TEMP/tc" && curl -fsSL --retry 3 "$TOOLCHAIN_URL" | tar xJ -C "$RUNNER_TEMP/tc"
+          g=$(find "$RUNNER_TEMP/tc" -name 'mipsel-linux-musl-gcc' | head -1)
+          dirname "$g" >> "$GITHUB_PATH"
+      - name: 編 kbench
+        run: |
+          mkdir -p out
+          mipsel-linux-musl-gcc -O2 -static -Wall -o out/kbench tools/bench/kbench.c
+          mipsel-linux-musl-strip out/kbench
+          file out/kbench
+          ls -l out/kbench
+          (cd out && sha256sum kbench > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          # 工具鏈的 musl 版本（決定 struct timespec 的秒數寬度與 libc 是否先試 clock_gettime64）
+          echo '#include <time.h>
+          int s = sizeof(time_t);' | mipsel-linux-musl-gcc -x c -E -dM - | grep -E '__MUSL|_REDIR_TIME64' || true
+          mipsel-linux-musl-gcc -print-file-name=libc.a
+          strings "$(mipsel-linux-musl-gcc -print-file-name=libc.a)" | grep -m3 -i 'musl' || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kbench
+          path: out/
+          retention-days: 14
