@@ -21,7 +21,10 @@
 #define NVRAM_VERSION		1
 #define NVRAM_HEADER_SIZE	20
 
-#if defined (CONFIG_MTD_NAND_RALINK) || defined (CONFIG_MTD_NAND_MTK)
+/* padavan-tw：5.10 的 MT7621 NAND 驅動是 OpenWrt 的 mt7621_nand（CONFIG_MTD_NAND_MT7621），4.4 是 MTK 的 CONFIG_MTD_NAND_MTK。
+ * 沒列進來時 5.10 的 CR660x 會落到下面 SPI 的版面（64K、從 0x1000 開始），讀不到 4.4 存的 nvram（Signature FAILED），
+ * 寫回去的 4.4 也讀不懂（2026-12-17 CR6608 實測）。兩個核心要一樣：128K、從 0 開始 */
+#if defined (CONFIG_MTD_NAND_RALINK) || defined (CONFIG_MTD_NAND_MTK) || defined (CONFIG_MTD_NAND_MT7621)
 #if defined (CONFIG_MTD_NAND_USE_UBI_PART)
 #define NVRAM_MTD_SIZE		0x1F000		/* mtdblock1, UBI LEB 124K */
 #else

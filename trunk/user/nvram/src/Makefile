@@ -26,6 +26,10 @@ endif
 ifdef CONFIG_MTD_NAND_MTK
 CFLAGS	+= -DCONFIG_MTD_NAND_MTK
 endif
+# padavan-tw：5.10 的 MT7621 NAND 驅動（OpenWrt mt7621_nand），bcmnvram.h 依它選 NAND 的 nvram 版面（見該檔）
+ifdef CONFIG_MTD_NAND_MT7621
+CFLAGS	+= -DCONFIG_MTD_NAND_MT7621
+endif
 ifdef CONFIG_MTD_NAND_USE_UBI_PART
 CFLAGS	+= -DCONFIG_MTD_NAND_USE_UBI_PART
 endif

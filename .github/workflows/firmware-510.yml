@@ -121,6 +121,19 @@ jobs:
             grep -qxF "CONFIG_$s" trunk/linux-5.10.x/.config || miss="$miss $s"
           done
           [ -z "$miss" ] || { echo "❌ 核心最終設定少了：$miss" | tee -a out/fw510/make.log; exit 1; }
+          # nvram 版面要跟 4.4 一樣（12/17 CR6608 實測：5.10 落到 SPI 的 64K／0x1000 版面，讀不到 4.4 的設定、寫回去 4.4 也讀不懂）。
+          # 用核心最終設定展開 bcmnvram.h：NAND 機型 128K、從 0 開始；SPI 機型 64K、從 0x1000 開始
+          case "${{ matrix.board }}" in CR660x) want_nv="0x20000 0" ;; *) want_nv="0x10000 0x01000" ;; esac
+          # bcmnvram.h 會引入 <linux/types.h>，只要巨集，先放一個空的擋在前面
+          mkdir -p "$RUNNER_TEMP/nvchk/linux" && : > "$RUNNER_TEMP/nvchk/linux/types.h"
+          got_nv=$(printf '#include <nvram/bcmnvram.h>\nNVRAM_MTD_SIZE NVRAM_MTD_OFFSET\n' | \
+            gcc -E -P -I "$RUNNER_TEMP/nvchk" -include trunk/linux-5.10.x/include/generated/autoconf.h -I trunk/linux-5.10.x/include - | tail -1 | xargs)
+          [ "$got_nv" = "$want_nv" ] || { echo "❌ nvram 版面是「$got_nv」，應該是「$want_nv」" | tee -a out/fw510/make.log; exit 1; }
+          # NAND 機型的 rc 要有開機掛 RWFS 的程式（user/cflags.mk 的 USE_NAND_FLASH；12/17 前 5.10 沒認 CONFIG_MTD_NAND_MT7621，整段沒編進去）
+          if [ "${{ matrix.board }}" = CR660x ]; then
+            rcbin=$(find trunk/romfs -path '*/sbin/rc' -type f | head -1)
+            grep -aq 'ubiattach -p /dev/mtd%d' "$rcbin" || { echo "❌ rc 沒有 RWFS 掛載（USE_NAND_FLASH 沒開）" | tee -a out/fw510/make.log; exit 1; }
+          fi
           # 韌體不能超過 firmware 分割（Newifi3 0x17b0000、CR660x 0x1800000）；uImage 載入位址要是 0x80001000，Breed／U-Boot 才會照 4.4 的方式開
           for f in trunk/images/*.trx; do
             sz=$(stat -c %s "$f")
