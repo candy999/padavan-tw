@@ -22,6 +22,9 @@ ifeq ($(LINUXDIR),linux-5.10.x)
 LOAD_ADDR       = $(shell $(CROSS_COMPILE)nm $(ROOTDIR)/$(LINUXDIR)/vmlinux 2>/dev/null | awk '$$3=="_text"{print substr($$1,length($$1)-7)}')
 # 檔名與標頭的核心版本（標頭名稱欄前 2 個位元組；升級檢查只看 ProductID，不看這裡）
 FIRMWARE_KERNEL_VER = 5.10
+# NAND 機型（CR660x）：核心補到 128 KB（一個抹除區塊），rootfs 才會從區塊邊界開始，跟 4.4 的 trx 版面一樣。
+# 4.4 看的是 MTK 驅動的 CONFIG_MTD_NAND_MTK，5.10 的 NAND 驅動是 OpenWrt 的 CONFIG_MTD_NAND_MT7621。SPI 機型照舊 16
+PART_ALIGN      = $(if $(filter y,$(CONFIG_MTD_NAND_MT7621)),131072,16)
 endif
 
 # === Entry address command ===

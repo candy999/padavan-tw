@@ -1,0 +1,39 @@
+# padavan-tw：小米 CR660x（CR6606／CR6608／CR6609）在 5.10 的機型設定，疊在 mt7621.fragment 之後（最優先）
+# 其餘 Wi-Fi 功能開關（DBDC、TXBF、MU-MIMO、11k/v/r、WPA3…）沿用 4.4 的 configs/boards/CR660x/kernel-4.4.x.config 與
+# configs/tw/kernel-CR660x.config，這裡只寫 5.10 需要明確指定、或跟 OpenWrt mt7621 設定衝突的項目
+# 內建 dts
+CONFIG_DTB_TW_CR660X=y
+# 原廠 Wi-Fi：MT7915 雙頻同時（DBDC，一顆晶片出 2.4G＋5G），跟 4.4 一樣編進核心（4.4 是 =y，rc 不載入模組）
+CONFIG_FIRST_IF_MT7915=y
+CONFIG_SECOND_IF_NONE=y
+CONFIG_THIRD_IF_NONE=y
+CONFIG_MT_WIFI=y
+CONFIG_CHIP_MT7915=y
+CONFIG_MT7915_AP=y
+CONFIG_MT_AP_SUPPORT=y
+CONFIG_DBDC_MODE=y
+# Wi-Fi 封包交給硬體 NAT（4.4 同設定；表大小 4K 見 configs/tw/kernel-CR660x.config）
+CONFIG_RA_HW_NAT_WIFI=y
+CONFIG_WLAN_HOOK=y
+CONFIG_FAST_NAT_SUPPORT=y
+# 128 MB SLC NAND：OpenWrt 5.10 的 mt7621_nand.c（4.4 是 mtk_nand_mt7621.c，頁面格式相同，見 tools/kernel-510/dts/cr660x.dts）
+CONFIG_MTD_RAW_NAND=y
+CONFIG_MTD_NAND_MT7621=y
+# OpenWrt 的 MTK 壞塊管理層只給 dts 寫了 mediatek,bmt-v2／mediatek,bbt 的機型用；4.4 沒有這層，開了也不會作用，關掉免得誤用
+# CONFIG_MTD_NAND_MTK_BMT is not set
+# RWFS 是 4.4 格式化好的 UBI＋UBIFS（/media/mtd_rwfs，黑潮 DNS 學習資料在裡面），設定照 4.4
+CONFIG_MTD_UBI=y
+CONFIG_MTD_UBI_WL_THRESHOLD=4096
+CONFIG_MTD_UBI_BEB_LIMIT=20
+# CONFIG_MTD_UBI_FASTMAP is not set
+# CONFIG_MTD_UBI_BLOCK is not set
+CONFIG_UBIFS_FS=y
+CONFIG_UBIFS_FS_ADVANCED_COMPR=y
+CONFIG_UBIFS_FS_LZO=y
+CONFIG_UBIFS_FS_ZLIB=y
+# 4.4 讀不懂 zstd：刷回 4.4 時 RWFS 要還能掛，5.10 不能用 zstd 寫入
+# CONFIG_UBIFS_FS_ZSTD is not set
+# 沒有 SPI flash、沒有 USB（4.4 也都關），OpenWrt mt7621 設定開著的關掉
+# CONFIG_SPI is not set
+# CONFIG_MTD_SPI_NOR is not set
+# CONFIG_USB_SUPPORT is not set

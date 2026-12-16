@@ -1,0 +1,92 @@
+
+# padavan-tw：原廠 Wi-Fi 驅動 MT7915（mt7915、mt7915_ap），從 4.4 的 drivers/net/wireless/mediatek/Kconfig 搬來，
+# 只留 CR660x 這類 MT7915 DBDC 板子會用到的選項。Newifi3（MT7603E＋MT7612E）用 wireless-mediatek.Kconfig，兩份不會同時接上
+menuconfig WL_MEDIATEK
+	bool "Mediatek Wireless LAN support (padavan)"
+
+if WL_MEDIATEK
+
+menuconfig WIFI_DRIVER
+	bool "WiFi Driver Support"
+
+if WIFI_DRIVER
+
+choice
+	prompt "Choose First WiFi Interface"
+
+	config FIRST_IF_NONE
+	bool "None"
+
+	config FIRST_IF_MT7915
+	bool "MT7915"
+	select WIFI_MT_MAC
+	select MT_MAC
+endchoice
+
+choice
+	prompt "Choose Second WiFi Interface"
+
+	config SECOND_IF_NONE
+	bool "None"
+endchoice
+
+choice
+	prompt "Choose Third WiFi Interface"
+
+	config THIRD_IF_NONE
+	bool "None"
+endchoice
+
+# 註：WIFI_MT_MAC、MT_STA_SUPPORT 在 4.4 的 Kconfig 裡都沒有定義（select 不存在的符號只會被忽略），照 4.4 不定義：
+# 定義了 WIFI_MT_MAC 會打開 mt7915/embedded/Kconfig 裡 if WIFI_MT_MAC 那段，CHIP_* 多出第二份定義，跟 4.4 不同
+config RT_FIRST_CARD
+	int
+	depends on !FIRST_IF_NONE
+	default 7915 if FIRST_IF_MT7915
+
+config RT_FIRST_IF_RF_OFFSET
+	hex
+	depends on !FIRST_IF_NONE
+	default 0x0
+
+if FIRST_IF_MT7915
+menu "MT7615/MT7915 common configs"
+
+choice
+	prompt "PA LNA Type of 1st Card"
+	depends on ! FIRST_IF_NONE
+
+	config FIRST_IF_EPAELNA
+	bool "ePAeLNA"
+	config FIRST_IF_IPAILNA
+	bool "iPAiLNA"
+	config FIRST_IF_IPAELNA
+	bool "iPAeLNA"
+endchoice
+
+choice
+	prompt "Main Mode"
+	default WIFI_MODE_AP
+
+	config WIFI_MODE_AP
+	tristate "AP"
+	select MT_AP_SUPPORT
+
+	config WIFI_MODE_STA
+	tristate "STA"
+	select MT_STA_SUPPORT
+
+	config WIFI_MODE_BOTH
+	tristate "APSTA"
+	select MT_AP_SUPPORT
+	select MT_STA_SUPPORT
+endchoice
+endmenu
+
+menu "MediaTek MT7915 PCIe Wireless driver"
+source "drivers/net/wireless/mediatek/mt7915/embedded/Kconfig"
+endmenu
+endif
+
+endif # WIFI_DRIVER
+endif # WL_MEDIATEK

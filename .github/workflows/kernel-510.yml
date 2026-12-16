@@ -12,6 +12,12 @@ on:
       - "trunk/linux-4.4.x/**"
       - ".github/workflows/kernel-510.yml"
   workflow_dispatch:
+    inputs:
+      board:
+        description: "機型（NEWIFI3、CR660x）"
+        type: choice
+        options: [NEWIFI3, CR660x]
+        default: NEWIFI3
 
 env:
   TOOLCHAIN_URL: https://github.com/TurBoTse/padavan/releases/download/toolchain/mipsel-linux-musl.tar.xz
@@ -31,9 +37,10 @@ jobs:
           g=$(find "$RUNNER_TEMP/tc" -name 'mipsel-linux-musl-gcc' | head -1)
           dirname "$g" >> "$GITHUB_PATH"
       - name: 建 5.10 核心樹並編譯
-        run: bash tools/kernel-510/build.sh
+        # 推送觸發時沒有輸入，照舊編 Newifi3
+        run: BOARD=${{ github.event.inputs.board || 'NEWIFI3' }} bash tools/kernel-510/build.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: k510
+          name: k510-${{ github.event.inputs.board || 'NEWIFI3' }}
           path: out/k510/
