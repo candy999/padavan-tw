@@ -1107,3 +1107,10 @@ div.main_itoggle label.disabled span { background: var(--surface-2) !important; 
 #sel_netif { width: auto !important; min-width: 240px; max-width: 100%; }
 /* 時:分 這類 2 位數小欄位：上游寫死 width: 20px，加上新樣式的內距後幾乎看不到數字（D3 實機，Wi-Fi 排程） */
 .tw-main input[type="text"]:is([maxlength="1"], [maxlength="2"]) { width: 52px !important; min-width: 52px; text-align: center; padding-left: 4px !important; padding-right: 4px !important; }
+
+/* 遠端與分享：外面連進來的連線依序比對（路由器自己 → 轉送規則 → DMZ） */
+.tw-tier { display: flex; gap: 10px; align-items: flex-start; margin: 22px 0 10px; }
+.tw-tier:first-child { margin-top: 4px; }
+.tw-tier-n { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--surface-2); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; }
+.tw-tier-t { font-weight: 600; }
+.tw-tier-sub { display: block; color: var(--muted); font-size: 13px; font-weight: 400; margin-top: 2px; }

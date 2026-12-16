@@ -83,10 +83,8 @@ var TW = (function () {
 	/* nvram 清單裡的 MAC 多半沒有冒號（例如 dhcp_staticmac_x 只有 14 字元），比對前先統一 */
 	function macKey(mac) { return String(mac || '').toUpperCase().replace(/[^0-9A-F]/g, ''); }
 	function macColon(mac) { var k = macKey(mac); return k.length == 12 ? k.match(/../g).join(':') : String(mac || ''); }
-	function maskMac(mac) {
-		var p = String(mac || '').split(':');
-		return p.length == 6 ? p[0] + ':' + p[1] + ':' + p[2] + ':··:··:' + p[5] : mac;
-	}
+	/* 原本遮掉中間兩段；家用後台是自己看的，設定固定 IP、跟業者對設備時要完整的（12/16 使用者要求），一律完整顯示 */
+	function maskMac(mac) { return macColon(mac); }
 	function isPrivateIp(ip) {
 		var a = String(ip || '').split('.').map(function (x) { return parseInt(x, 10); });
 		if (a.length != 4 || isNaN(a[0])) return false;
@@ -468,44 +466,60 @@ var TW = (function () {
 	function apply(o) {
 		var go = function () {
 			var fields = { current_page: o.page || currentPage(), next_page: '', sid_list: o.sid || '', group_id: '', action_mode: ' Apply ', action_script: o.script || '' };
-			Object.keys(o.fields || {}).forEach(function (k) { fields[k] = o.fields[k]; });
+			var f = typeof o.fields == 'function' ? o.fields() : (o.fields || {});	/* 函式：確認對話框按下後才取值 */
+			Object.keys(f).forEach(function (k) { fields[k] = f[k]; });
 			hiddenForm(fields).submit();
 			if (typeof showLoading === 'function') showLoading();
 			return true;
 		};
 		if (o.noConfirm) return Promise.resolve(go());
-		return dialog({ title: o.title || '套用設定？', body: o.body, impacts: o.impacts, ok: o.ok, danger: o.danger, confirmText: o.confirmText })
+		return dialog({ title: o.title || '套用設定？', body: o.body, impacts: o.impacts, ok: o.ok, danger: o.danger, confirmText: o.confirmText, onOk: o.onOk })
 			.then(function (yes) { return yes ? go() : false; });
 	}
 	/*
 	 * 清單類設定（ManualDHCPList、MFList、VSList…）：先 " Add "（或 " Del "）再 " Restart "，與舊頁面相同
 	 * 新增：o.fields 是 <變數>_x_0 欄位；刪除：o.fields 是 { <群組>_s: 索引 }
-	 * o.extra：兩次送出都帶的欄位（例如同時打開功能的開關）
+	 * o.extra：每次送出都帶的欄位（例如同時打開功能的開關）
+	 * 修改（listEdit）：o.del 是 { <群組>_s: 索引 }，先 " Del " 舊的、再 " Add " 新的、最後 " Restart "（後端沒有「修改」）
 	 */
 	function listDel(o) { o.mode = ' Del '; return listAdd(o); }
+	function listEdit(o) { o.pre = o.del; return listAdd(o); }
 	function listAdd(o) {
 		var run = function () {
 			var base = { current_page: o.page || currentPage(), next_page: '', sid_list: o.sid, group_id: o.group, action_script: '' };
-			var add = {}; Object.keys(base).forEach(function (k) { add[k] = base[k]; });
-			add.action_mode = o.mode || ' Add ';
 			var fields = typeof o.fields == 'function' ? o.fields() : (o.fields || {});	/* 函式：確認對話框按下後才取值 */
-			Object.keys(fields).forEach(function (k) { add[k] = fields[k]; });
-			Object.keys(o.extra || {}).forEach(function (k) { add[k] = o.extra[k]; });
+			var steps = (o.pre ? [{ mode: ' Del ', f: o.pre }] : []).concat([{ mode: o.mode || ' Add ', f: fields }, { mode: ' Restart ', f: {} }]);
+			var send = function (st) {
+				var x = {}; Object.keys(base).forEach(function (k) { x[k] = base[k]; });
+				x.action_mode = st.mode;
+				Object.keys(st.f).forEach(function (k) { x[k] = st.f[k]; });
+				Object.keys(o.extra || {}).forEach(function (k) { x[k] = o.extra[k]; });
+				hiddenForm(x).submit();
+			};
 			if (typeof showLoading === 'function') showLoading();
 			return new Promise(function (res) {
-				/* start_apply.htm 會呼叫 parent.done_validating(action, group_id) */
-				var prev = window.done_validating;
-				var timer = setTimeout(function () { window.done_validating = prev; toast('路由器沒有回應，請重新整理後再試', 'bad'); if (typeof hideLoading === 'function') hideLoading(); res(false); }, 15000);
+				/* start_apply.htm 會呼叫 parent.done_validating(action, group_id)；等到才送下一步 */
+				var prev = window.done_validating, i = 0, timer = 0;
+				var arm = function () {
+					clearTimeout(timer);
+					timer = setTimeout(function () { window.done_validating = prev; toast('路由器沒有回應，請重新整理後再試', 'bad'); if (typeof hideLoading === 'function') hideLoading(); res(false); }, 15000);
+				};
 				window.done_validating = function () {
+					/*
+					 * start_apply.htm 回應頁載入完會跑 initial()：沒有變更時把整頁導回 current_page。
+					 * 中間步驟（Del→Add）的回應頁如果先載入完，會在 Restart 送出前把頁面導走（12/16 CR6608 實測：
+					 * 修改轉送規則後 nvram 改了、防火牆沒重新載入）。中間步驟的回應頁一律不准導頁；最後由 Restart 的回應頁處理
+					 */
+					try { var fw = window.frames.hidden_frame; if (fw) fw.initial = function () {}; } catch (e) {}
+					i++;
+					if (i < steps.length - 1) { arm(); send(steps[i]); return; }
 					clearTimeout(timer);
 					window.done_validating = prev;
-					var r = {}; Object.keys(base).forEach(function (k) { r[k] = base[k]; });
-					r.action_mode = ' Restart ';
-					Object.keys(o.extra || {}).forEach(function (k) { r[k] = o.extra[k]; });
-					hiddenForm(r).submit();
+					send(steps[i]);
 					res(true);
 				};
-				hiddenForm(add).submit();
+				arm();
+				send(steps[0]);
 			});
 		};
 		if (o.noConfirm) return run();
@@ -992,7 +1006,7 @@ var TW = (function () {
 		pageHead: pageHead, card: card, conclusion: conclusion, metric: metric, spark: spark, chart: chart, timeline: timeline,
 		table: table, stateBox: stateBox, guard: guard, button: button, copyField: copyField, copy: copy, reveal: reveal,
 		qrSvg: qrSvg, wifiQrText: wifiQrText, dialog: dialog, closeDialog: closeDialog, toast: toast,
-		apply: apply, listAdd: listAdd, listDel: listDel, hiddenForm: hiddenForm, poll: poll, macKey: macKey, macColon: macColon,
+		apply: apply, listAdd: listAdd, listDel: listDel, listEdit: listEdit, hiddenForm: hiddenForm, poll: poll, macKey: macKey, macColon: macColon,
 		api: api, base: base, rstats: rstats, adapters: adapters, reportText: reportText, latestRelease: latestRelease,
 		guessType: guessType, scenario: scenario, mount: mount, set: set, start: start,
 		wanReconnect: wanReconnect, rebootRouter: rebootRouter

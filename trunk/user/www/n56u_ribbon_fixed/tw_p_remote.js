@@ -14,14 +14,18 @@ function page_init() {
 	var h = U.pageHead({ title: '遠端與分享', sub: '外出連回家（VPN）、讓外面連到家裡的裝置（連接埠轉送）' });
 	h += '<div id="rm-cgnat"></div>';
 	h += U.card({ id: 'vpn', title: '外出連回家（WireGuard）', bodyId: 'rm-vpn', body: U.stateBox('loading'), extra: '<a href="Advanced_wireguard.asp">完整設定</a>' });
-	h += U.card({ id: 'portfwd', title: '讓外面連到家裡的裝置', bodyId: 'rm-pf', body: U.stateBox('loading'), extra: '<a href="Advanced_VirtualServer_Content.asp">完整清單</a>' });
+	h += U.card({ id: 'portfwd', title: '外面連進來的連線', lead: '路由器由上往下比對，第一個符合的就決定這個連線去哪裡。',
+		body: rm_tier(1, '路由器自己用的', '這些連接埠由路由器自己處理，不能再轉給別台') + '<div id="rm-own"></div>' +
+			rm_tier(2, '轉送給家裡的裝置', '指定的連接埠轉給指定的裝置（UPnP 自動開的也在這一層）') + '<div id="rm-pf">' + U.stateBox('loading') + '</div>' +
+			'<div id="dmz">' + rm_tier(3, '其他所有連線', '上面都沒有符合的連線') + '<div id="rm-dmz">' + U.stateBox('loading') + '</div></div>',
+		extra: '<a href="Advanced_VirtualServer_Content.asp">轉送完整清單</a> · <a href="Advanced_Exposed_Content.asp">DMZ</a>' });
 	h += '<div class="tw-grid-2">' + U.card({ id: 'upnp', title: 'UPnP（自動開連接埠）', body: rm_upnp() }) +
 		U.card({ id: 'domain', title: '網域與憑證', bodyId: 'rm-domain', body: U.stateBox('loading') }) + '</div>';
 	U.mount(h);
 	if (location.hash) { var t = U.$(location.hash.slice(1)); if (t) setTimeout(function () { t.scrollIntoView(); }, 50); }
 	Promise.all([U.api('cgnat'), U.api('devices')]).then(function (a) {
 		RM.cgnat = a[0]; RM.devices = (a[1].devices || []).filter(function (d) { return d.ip && d.conn != 'guest'; });
-		rm_cgnat_note(); rm_pf_render();
+		rm_cgnat_note(); rm_own_render(); rm_pf_render(); rm_dmz_render();
 	});
 	U.api('dns').then(rm_domain);
 	U.poll(function () { return U.api('vpn').then(rm_vpn); }, 10000);
@@ -131,48 +135,123 @@ function rm_vpn_show() {
 		fields: { wgs_name_x_0: RM.wgName, wgs_pub_x_0: k.pub, wgs_psk_x_0: k.psk, wgs_ip_x_0: host }, extra: { wgs_num_x_0: WGPEERS.length } });
 }
 
-/* ---------- 連接埠轉送（依用途） ---------- */
+/* ---------- 路由器自己對外的連接埠（防火牆順序：路由器 → 轉送 → UPnP → DMZ） ---------- */
+function rm_tier(n, t, sub) {
+	return '<div class="tw-tier"><span class="tw-tier-n">' + n + '</span><span><span class="tw-tier-t">' + TW.esc(t) + '</span><span class="tw-tier-sub">' + TW.esc(sub) + '</span></span></div>';
+}
+function rm_own_ports() {
+	var o = [], hp = +(NV.http_proto || 0);
+	function add(name, proto, port, href) { port = parseInt(port, 10); if (port > 0) o.push({ name: name, proto: proto, port: port, href: href }); }
+	if (NV.wgs_on == '1') add('WireGuard（外出連回家）', 'UDP', NV.wgs_port || 51820, '#vpn');
+	if (NV.kuro_on == '1' && NV.kuro_wan == '1') {
+		if (NV.kuro_doh == '1') {
+			add('黑潮 DNS 加密 DNS（DoH）', 'BOTH', NV.kuro_doh_wan || 443, 'tw_kuroshio.asp');
+			if ((NV.kuro_doh_port || 8443) != (NV.kuro_doh_wan || 443)) add('黑潮 DNS DoH（路由器上的埠）', 'BOTH', NV.kuro_doh_port || 8443, 'tw_kuroshio.asp');
+		}
+		if (NV.kuro_dot == '1') add('黑潮 DNS 加密 DNS（DoT）', 'TCP', 853, 'tw_kuroshio.asp');
+		if (NV.kuro_doq == '1') add('黑潮 DNS 加密 DNS（DoQ）', 'UDP', 853, 'tw_kuroshio.asp');
+	}
+	if ((hp == 0 || hp == 2) && NV.http_wopen == '1') add('從外面管理路由器（HTTP）', 'TCP', NV.http_wport, 'Advanced_Services_Content.asp');
+	if ((hp == 1 || hp == 2) && NV.https_wopen == '1') add('從外面管理路由器（HTTPS）', 'TCP', NV.https_wport, 'Advanced_Services_Content.asp');
+	if (NV.sshd_on && NV.sshd_on != '0' && NV.sshd_wopen == '1') add('從外面 SSH 登入路由器', 'TCP', NV.sshd_wport, 'Advanced_Services_Content.asp');
+	return o;
+}
+function rm_proto_text(p) { return p == 'BOTH' ? 'TCP＋UDP' : p; }
+function rm_own_render() {
+	var U = TW, own = rm_own_ports();
+	U.set('rm-own', own.length ? U.table({ cols: [{ key: 'n', label: '服務', cls: 'tw-cell-main' }, { key: 'p', label: '連接埠' }],
+		rows: own.map(function (x) { return { n: '<a href="' + x.href + '">' + U.esc(x.name) + '</a>', p: '<span class="tw-num">' + x.port + '</span> ' + rm_proto_text(x.proto) }; }) }) :
+		'<p class="tw-small tw-muted">目前沒有。開了 WireGuard、黑潮 DNS 對外服務或遠端管理，會列在這裡。</p>');
+}
+/* 外面的連接埠（8080、3478:3480、80,443）跟路由器自己的撞到：回傳撞到的服務 */
+function rm_ranges(port) { return String(port).split(',').map(function (x) { var a = x.split(':'), p = +a[0], q = +(a[1] || a[0]); return [Math.min(p, q), Math.max(p, q)]; }); }
+function rm_overlap(p1, proto1, p2, proto2) {
+	if (!(proto1 == 'BOTH' || proto2 == 'BOTH' || proto1 == proto2)) return false;
+	var a = rm_ranges(p1), b = rm_ranges(p2);
+	return a.some(function (x) { return b.some(function (y) { return x[0] <= y[1] && y[0] <= x[1]; }); });
+}
+function rm_own_clash(port, proto) { return rm_own_ports().filter(function (o) { return rm_overlap(port, proto, o.port, o.proto); })[0]; }
+
+/* ---------- 連接埠轉送（依用途）；VSList：外面的埠、裝置 IP、裝置的埠、協定、協定號碼、來源 IP、名稱 ---------- */
+function rm_dev_label(ip) {
+	var d = RM.devices.filter(function (x) { return x.ip == ip; })[0];
+	return d ? (d.name || d.hostname || '') : '';
+}
 function rm_pf_render() {
 	var U = TW, h = '';
-	if (NV.vts_on != '1' && VSLIST.length) h += '<div class="tw-note tw-s-warn">連接埠轉送目前<b>關閉</b>，下面的規則不會生效。<a href="Advanced_VirtualServer_Content.asp">開啟</a></div>';
-	var byIp = {};
-	RM.devices.forEach(function (d) { byIp[d.ip] = d; });
-	h += U.table({ cols: [{ key: 'd', label: '用途', cls: 'tw-cell-main' }, { key: 't', label: '轉到' }, { key: 'p', label: '連接埠' }, { key: 's', label: '狀態' }],
-		rows: VSLIST.map(function (v) {
-			var dev = byIp[v[1]];
-			return { d: '<b>' + U.esc(v[6] || '（未命名）') + '</b>', t: (dev ? U.esc(dev.name || dev.hostname || '') + ' ' : '') + '<span class="tw-num tw-muted">' + U.esc(v[1]) + '</span>',
-				p: '<span class="tw-num">' + U.esc(v[0]) + (v[2] ? ' → ' + U.esc(v[2]) : '') + '</span> ' + U.esc(v[3] == 'BOTH' ? 'TCP＋UDP' : v[3]),
-				s: dev ? U.chip('ok', '裝置在線') : U.chip('warn', '裝置不在線') };
+	if (NV.vts_on != '1' && VSLIST.length) h += '<div class="tw-note tw-s-warn">連接埠轉送目前<b>關閉</b>，下面的規則不會生效。 ' + U.button('開啟', { small: true, onclick: 'rm_pf_onoff(1)' }) + '</div>';
+	h += U.table({ cols: [{ key: 'd', label: '用途', cls: 'tw-cell-main' }, { key: 't', label: '轉到' }, { key: 'p', label: '連接埠' }, { key: 's', label: '狀態' }, { key: 'a', label: '動作', cls: 'tw-right' }],
+		rows: VSLIST.map(function (v, i) {
+			var n = rm_dev_label(v[1]), on = RM.devices.some(function (x) { return x.ip == v[1] && x.online; });
+			return { d: '<b>' + U.esc(v[6] || '（未命名）') + '</b>', t: (n ? U.esc(n) + ' ' : '') + '<span class="tw-num tw-muted">' + U.esc(v[1]) + '</span>',
+				p: '<span class="tw-num">' + U.esc(v[0]) + (v[2] && v[2] != v[0] ? ' → ' + U.esc(v[2]) : '') + '</span> ' + U.esc(v[3] == 'BOTH' ? 'TCP＋UDP' : v[3]),
+				s: on ? U.chip('ok', '裝置在線') : U.chip('warn', '裝置不在線'),
+				a: '<div class="tw-row-actions">' + U.button('修改', { small: true, onclick: 'rm_pf_add(' + i + ')' }) + U.button('刪除', { small: true, onclick: 'rm_pf_del(' + i + ')' }) + '</div>' };
 		}), empty: '還沒有規則。' });
-	h += '<div class="tw-actions">' + U.button('新增：我要讓外面連到…', { primary: true, icon: 'plus', onclick: 'rm_pf_add()' }) + '<span class="tw-cost">刪除或修改請到完整清單</span></div>';
+	h += '<div class="tw-actions">' + U.button('新增：我要讓外面連到…', { primary: true, icon: 'plus', onclick: 'rm_pf_add()' }) +
+		(NV.vts_on == '1' && VSLIST.length ? U.button('全部暫停', { onclick: 'rm_pf_onoff(0)', title: '規則保留，之後可以再開啟' }) : '') + '</div>';
 	h += '<div class="tw-small tw-muted">「狀態」只看裝置是否在線；外面是否真的連得到，要從外面測試（例如用手機行動網路）。</div>';
 	U.set('rm-pf', h);
 }
-function rm_pf_add() {
-	var U = TW;
-	if (!RM.devices.length) { U.toast('找不到可以轉送的裝置', 'bad'); return; }
-	var body = '<div class="tw-field"><label for="rm-pf-dev">要連到哪台裝置</label><select id="rm-pf-dev">' + RM.devices.map(function (d) {
-		return '<option value="' + U.esc(d.ip) + '">' + U.esc((d.name || d.hostname || d.mac) + '（' + d.ip + '）') + '</option>';
-	}).join('') + '</select><div class="tw-help">這台裝置最好先 <a href="tw_devices.asp">固定 IP</a>，不然 IP 變了轉送就失效。</div></div>';
-	body += '<div class="tw-field"><span class="tw-field-label">用途</span><div class="tw-options">' + RM_PURPOSE.map(function (p) {
+function rm_pf_onoff(on) {
+	TW.apply({ sid: 'IPConnection;', fields: { vts_enable_x: on ? '1' : '0' }, title: on ? '開啟連接埠轉送？' : '暫停全部連接埠轉送？',
+		body: on ? '' : '<p>規則會保留，外面暫時連不進來。之後按「開啟」就恢復。</p>', impacts: ['防火牆重新載入約 2 秒'] });
+}
+function rm_pf_del(i) {
+	var U = TW, v = VSLIST[i];
+	U.listDel({ sid: 'IPConnection;', group: 'VSList', title: '刪除這條轉送規則？', ok: '刪除', danger: true,
+		body: '<p><b>' + U.esc(v[6] || v[0]) + '</b>（連接埠 ' + U.esc(v[0]) + ' → ' + U.esc(v[1]) + '）刪除後，外面就連不到這台裝置的這些連接埠。</p>',
+		impacts: ['防火牆重新載入約 2 秒'], fields: { VSList_s: i }, extra: { vts_num_x_0: VSLIST.length } });
+}
+/* 新增（i 沒給）或修改第 i 條 */
+function rm_pf_add(i) {
+	var U = TW, v = i == null ? null : VSLIST[i], devs = RM.devices.slice();
+	if (v && !devs.some(function (d) { return d.ip == v[1]; })) devs.unshift({ ip: v[1], name: '目前的設定（裝置不在線）' });
+	if (!devs.length) { U.toast('找不到可以轉送的裝置', 'bad'); return; }
+	var body = '<div class="tw-field"><label for="rm-pf-dev">要連到哪台裝置</label><select id="rm-pf-dev">' + devs.map(function (d) {
+		return '<option value="' + U.esc(d.ip) + '">' + U.esc((d.name || d.hostname || d.mac) + '（' + d.ip + '）') + (d.online === false ? '　離線' : (d.static_ip === false ? '　未固定 IP' : '')) + '</option>';
+	}).join('') + '</select><div class="tw-help" id="rm-pf-devhelp"></div></div>';
+	if (!v) body += '<div class="tw-field"><span class="tw-field-label">用途</span><div class="tw-options">' + RM_PURPOSE.map(function (p) {
 		return '<button type="button" class="tw-option" id="rm-pp-' + p.id + '" aria-pressed="false" onclick="rm_pf_purpose(\'' + p.id + '\')"><span class="tw-option-title">' + U.esc(p.title) + '</span><span class="tw-option-desc">' + U.esc(p.desc) + '</span></button>';
 	}).join('') + '</div></div>';
 	body += '<div class="tw-fields"><div class="tw-field"><label for="rm-pf-port">外面的連接埠</label><input type="text" id="rm-pf-port" maxlength="12" placeholder="例如 8080 或 3478:3480"></div>' +
+		'<div class="tw-field"><label for="rm-pf-lport">裝置上的連接埠（選填）</label><input type="text" id="rm-pf-lport" maxlength="5" placeholder="跟外面一樣"></div>' +
 		'<div class="tw-field"><label for="rm-pf-proto">協定</label><select id="rm-pf-proto"><option value="TCP">TCP</option><option value="UDP">UDP</option><option value="BOTH">TCP＋UDP</option></select></div>' +
 		'<div class="tw-field"><label for="rm-pf-name">名稱</label><input type="text" id="rm-pf-name" maxlength="20"></div></div><div id="rm-pf-err" class="tw-small" style="color:var(--bad)"></div>';
-	var f = { vts_num_x_0: VSLIST.length };
-	U.listAdd({ sid: 'IPConnection;', group: 'VSList', title: '讓外面連到家裡的裝置', body: body, ok: '新增並套用',
+	var extra = NV.vts_on != '1' ? { vts_num_x_0: VSLIST.length, vts_enable_x: '1' } : { vts_num_x_0: VSLIST.length };
+	var o = { sid: 'IPConnection;', group: 'VSList', title: v ? '修改轉送規則' : '讓外面連到家裡的裝置', body: body, ok: v ? '儲存修改' : '新增並套用',
 		impacts: ['防火牆重新載入約 2 秒', '外面的人可以連到這台裝置的這些連接埠：請確認裝置有設密碼'].concat(NV.vts_on != '1' ? ['同時開啟連接埠轉送功能'] : []),
-		extra: NV.vts_on != '1' ? { vts_num_x_0: VSLIST.length, vts_enable_x: '1' } : f,
+		extra: extra,
 		onOk: function () {
-			var port = U.$('rm-pf-port').value.trim(), err = U.$('rm-pf-err');
+			var port = U.$('rm-pf-port').value.trim(), lport = U.$('rm-pf-lport').value.trim(), err = U.$('rm-pf-err'), name = U.$('rm-pf-name').value.trim();
 			if (!/^\d{1,5}(:\d{1,5})?(,\d{1,5}(:\d{1,5})?)*$/.test(port)) { err.textContent = '連接埠格式：8080、3478:3480 或 80,443'; return false; }
 			if (port.split(/[:,]/).some(function (x) { return +x < 1 || +x > 65535; })) { err.textContent = '連接埠要在 1～65535'; return false; }
-			RM.pf = { vts_port_x_0: port, vts_ipaddr_x_0: U.$('rm-pf-dev').value, vts_lport_x_0: '', vts_proto_x_0: U.$('rm-pf-proto').value, vts_protono_x_0: '', vts_srcip_x_0: '', vts_desc_x_0: U.$('rm-pf-name').value.trim() || 'padavan-tw' };
+			if (lport && (!/^\d{1,5}$/.test(lport) || +lport < 1 || +lport > 65535)) { err.textContent = '裝置上的連接埠要是 1～65535 的單一數字'; return false; }
+			if (lport && !/^\d+$/.test(port)) { err.textContent = '外面是範圍或多個連接埠時，裝置上的連接埠要留空'; return false; }
+			if (/[<>"'\\,;]/.test(name)) { err.textContent = '名稱不能有 < > " \' \\ , ; 這些符號'; return false; }
+			var dev = U.$('rm-pf-dev').value, proto = U.$('rm-pf-proto').value;
+			var own = rm_own_clash(port, proto);
+			if (own) { err.textContent = '連接埠 ' + own.port + ' 是路由器自己的「' + own.name + '」在用，請換一個外面的連接埠'; return false; }
+			for (var k = 0; k < VSLIST.length; k++) {
+				if (k === i || !rm_overlap(port, proto, VSLIST[k][0], VSLIST[k][3] || 'TCP')) continue;
+				err.textContent = '連接埠跟「' + (VSLIST[k][6] || VSLIST[k][1]) + '」的 ' + VSLIST[k][0] + ' 重疊了，同一個連接埠只能轉給一台'; return false;
+			}
+			RM.pf = { vts_port_x_0: port, vts_ipaddr_x_0: dev, vts_lport_x_0: lport, vts_proto_x_0: proto, vts_protono_x_0: '', vts_srcip_x_0: v ? v[5] : '', vts_desc_x_0: name || 'padavan-tw' };
 			return true;
 		},
-		fields: function () { return RM.pf; } });
-	rm_pf_purpose('ps');
+		fields: function () { return RM.pf; } };
+	if (v) { o.del = { VSList_s: i }; U.listEdit(o); } else U.listAdd(o);
+	TW.$('rm-pf-dev').onchange = rm_pf_devhelp;
+	if (v) {
+		TW.$('rm-pf-dev').value = v[1]; TW.$('rm-pf-port').value = v[0]; TW.$('rm-pf-lport').value = v[2] && v[2] != v[0] ? v[2] : '';
+		TW.$('rm-pf-proto').value = v[3] || 'TCP'; TW.$('rm-pf-name').value = v[6] || '';
+		rm_pf_devhelp();
+	} else rm_pf_purpose('ps');
+}
+function rm_pf_devhelp() {
+	var ip = TW.$('rm-pf-dev').value, d = RM.devices.filter(function (x) { return x.ip == ip; })[0], el = TW.$('rm-pf-devhelp');
+	if (!el) return;
+	el.innerHTML = d && d.static_ip === false ? '這台裝置還沒 <a href="tw_devices.asp#static">固定 IP</a>：位址變了轉送就失效，建議先固定。' : '';
 }
 function rm_pf_purpose(id) {
 	var p = RM_PURPOSE.filter(function (x) { return x.id == id; })[0];
@@ -181,6 +260,38 @@ function rm_pf_purpose(id) {
 	if (p.id == 'custom') TW.$('rm-pf-port').focus();
 	var name = { ps: /ps[45]|playstation/i, xbox: /xbox/i, switch: /switch|nintendo/i, nas: /nas|synology|diskstation|qnap/i, cam: /cam|nvr|ipc/i }[id];
 	if (name) RM.devices.some(function (d) { if (name.test((d.name || '') + ' ' + (d.hostname || '')) || (d.type == { ps: 'game', xbox: 'game', switch: 'game', nas: 'nas', cam: 'camera' }[id])) { TW.$('rm-pf-dev').value = d.ip; return true; } return false; });
+}
+
+/* ---------- DMZ（dmz_ip：空白＝關閉；沒有轉送規則的連線全部轉給這台） ---------- */
+function rm_dmz_render() {
+	var U = TW, ip = NV.dmz_ip, h;
+	if (!ip) {
+		h = U.conclusion({ state: 'ok', title: '擋掉（建議）', sub: '外面的人連不進來；家裡的裝置照常上網，不受影響' }) +
+			'<p class="tw-small">也可以改成「全部轉給一台裝置」（DMZ）。適合：這台路由器後面還接了<b>另一台路由器</b>，或遊戲主機要開放式 NAT 但查不到要開哪些連接埠。' +
+			'第 1、2 層照樣優先，WireGuard、黑潮 DNS 和上面的轉送規則都不受影響。</p>' +
+			'<div class="tw-actions">' + U.button('改成全部轉給一台裝置（DMZ）', { onclick: 'rm_dmz_set()' }) + '</div>';
+	} else {
+		var d = RM.devices.filter(function (x) { return x.ip == ip; })[0], n = d ? (d.name || d.hostname || '') : '';
+		var sub = !d || !d.online ? '這台裝置現在不在線，外面連進來會連不到' : (d.static_ip === false ? '這台裝置還沒固定 IP，位址變了會轉給別台：請先到裝置頁固定' : '這台裝置在線');
+		h = U.conclusion({ state: d && d.online && d.static_ip !== false ? 'warn' : 'bad', title: '全部轉給 ' + (n ? n + '（' + ip + '）' : ip) + '（DMZ）', sub: U.esc(sub) }) +
+			'<p class="tw-small">這台裝置等於直接放在網際網路上：請確認它有設密碼、系統有更新。第 1、2 層照樣優先。</p>' +
+			'<div class="tw-actions">' + U.button('換一台', { onclick: 'rm_dmz_set()' }) + U.button('改回擋掉', { onclick: 'rm_dmz_off()' }) + '</div>';
+	}
+	U.set('rm-dmz', h);
+}
+function rm_dmz_set() {
+	var U = TW, devs = RM.devices.slice();
+	if (NV.dmz_ip && !devs.some(function (d) { return d.ip == NV.dmz_ip; })) devs.unshift({ ip: NV.dmz_ip, name: '目前的設定（裝置不在線）' });
+	if (!devs.length) { U.toast('找不到在線的裝置', 'bad'); return; }
+	var body = '<div class="tw-field"><label for="rm-dmz-dev">全部轉給哪台裝置</label><select id="rm-dmz-dev">' + devs.map(function (d) {
+		return '<option value="' + U.esc(d.ip) + '"' + (d.ip == NV.dmz_ip ? ' selected' : '') + '>' + U.esc((d.name || d.hostname || d.mac) + '（' + d.ip + '）') + (d.online === false ? '　離線' : (d.static_ip === false ? '　未固定 IP' : '')) + '</option>';
+	}).join('') + '</select><div class="tw-help">這台裝置最好先 <a href="tw_devices.asp#static">固定 IP</a>，不然位址變了 DMZ 會轉給別台。</div></div>';
+	U.apply({ sid: 'IPConnection;', title: '其他所有連線都轉給一台裝置？', body: body, ok: '套用', danger: true,
+		impacts: ['防火牆重新載入約 2 秒', '外面所有沒有符合第 1、2 層的連線，都會轉到這台裝置'], confirmText: '我知道這台裝置會直接暴露在網際網路上',
+		onOk: function () { RM.dmz = U.$('rm-dmz-dev').value; return true; }, fields: function () { return { dmz_ip: RM.dmz }; } });
+}
+function rm_dmz_off() {
+	TW.apply({ sid: 'IPConnection;', fields: { dmz_ip: '' }, title: '改回擋掉？', body: '<p>沒有轉送規則的連線改回擋掉；第 1、2 層不受影響。</p>', impacts: ['防火牆重新載入約 2 秒'] });
 }
 
 /* ---------- UPnP、網域 ---------- */
