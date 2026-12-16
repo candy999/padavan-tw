@@ -9,6 +9,7 @@
  *   4. 最便宜的系統呼叫 getppid（系統呼叫進出本身的成本）
  *   5. 本機 UDP 一來一回 sendto＋recvfrom（網路堆疊每個封包的成本，DNS 就是走這條）
  *   6. epoll_wait（逾時 0）
+ *   7. 純使用者空間：整數運算、1 MB 記憶體複製、16 MB／64 KB 隨機指標追逐（看使用者程式在兩版跑得一不一樣快）
  * 用法：kbench [倍數]，預設 1；每項印出每次幾奈秒。只讀、不寫任何檔案，跑完就結束。
  * 由 .github/workflows/bench-tools.yml 用 mipsel-linux-musl 靜態編譯。
  */
@@ -172,6 +173,65 @@ int main(int argc, char **argv)
 		}
 	} else {
 		printf("本機 UDP 測不了（socket／bind 失敗）\n");
+	}
+
+	/*
+	 * 純使用者空間（2026-12-17 加）：5.10 上黑潮每筆查詢 88% 是使用者時間，要看同一支程式在兩個核心上
+	 * 跑得一不一樣快。核心不同會影響的是記憶體與快取：頁面的快取屬性、TLB 處理、快取一致性。
+	 */
+	{
+		/* 1. 只用暫存器的整數運算（xorshift），不碰記憶體：兩版應該一樣，不一樣就是 CPU 時脈或排程 */
+		uint32_t x = 2463534242u;
+		long m = 20000000 * k;
+		t = now_ns();
+		for (i = 0; i < m; i++) { x ^= x << 13; x ^= x >> 17; x ^= x << 5; }
+		sink += x;
+		report("整數運算（xorshift，只用暫存器）", now_ns() - t, m);
+
+		/* 2. 1 MB 複製（超過 256 KB 的 L2），量 DRAM 頻寬 */
+		size_t sz = 1 << 20;
+		char *src = malloc(sz), *dst = malloc(sz);
+		if (src && dst) {
+			memset(src, 1, sz); memset(dst, 0, sz);	/* 先碰過每一頁，排除缺頁 */
+			long r = 64 * k;
+			t = now_ns();
+			for (i = 0; i < r; i++) { memcpy(dst, src, sz); src[i & (sz - 1)] ^= dst[(i * 7) & (sz - 1)]; }
+			uint64_t d = now_ns() - t;
+			printf("%-36s %8.1f MB/s（%ld 次 1 MB）\n", "記憶體複製 memcpy 1 MB", (double)r * sz / 1048576.0 / (d / 1e9), r);
+		}
+		free(src); free(dst);
+
+		/* 3. 16 MB 隨機指標追逐：每一步都是快取與 TLB 未命中，量記憶體延遲（含 TLB 重填） */
+		size_t cnt = (16 << 20) / sizeof(uint32_t);
+		uint32_t *chain = malloc(cnt * sizeof(uint32_t));
+		if (chain) {
+			for (size_t j = 0; j < cnt; j++) chain[j] = (uint32_t)j;
+			uint32_t s = 88172645u;	/* Sattolo 洗牌：形成一個走完全部元素的單一循環 */
+			for (size_t j = cnt - 1; j > 0; j--) {
+				s ^= s << 13; s ^= s >> 17; s ^= s << 5;
+				size_t r2 = s % j, tmp = chain[j]; chain[j] = chain[r2]; chain[r2] = (uint32_t)tmp;
+			}
+			long steps = 2000000 * k;
+			uint32_t p = 0;
+			t = now_ns();
+			for (i = 0; i < steps; i++) p = chain[p];
+			sink += p;
+			report("16 MB 隨機指標追逐（快取＋TLB 未命中）", now_ns() - t, steps);
+
+			/* 4. 同樣的追逐只在 64 KB 內（L1 32 KB／L2 256 KB 之間）：量 L2 命中延遲 */
+			size_t small = (64 << 10) / sizeof(uint32_t);
+			for (size_t j = 0; j < small; j++) chain[j] = (uint32_t)j;
+			for (size_t j = small - 1; j > 0; j--) {
+				s ^= s << 13; s ^= s >> 17; s ^= s << 5;
+				size_t r2 = s % j, tmp = chain[j]; chain[j] = chain[r2]; chain[r2] = (uint32_t)tmp;
+			}
+			p = 0;
+			t = now_ns();
+			for (i = 0; i < steps; i++) p = chain[p];
+			sink += p;
+			report("64 KB 隨機指標追逐（L2 命中）", now_ns() - t, steps);
+		}
+		free(chain);
 	}
 	return sink == 42 ? 1 : 0;
 }
