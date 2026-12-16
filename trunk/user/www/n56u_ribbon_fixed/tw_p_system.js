@@ -35,6 +35,12 @@ function sy_fw_show(r) {
 		// 版本字串是「核心版本-編號_提交」，沒有發布日期：用發布檔名裡的提交編號（-<7 碼>.trx）判斷是不是同一版
 		var cur = U.unent(NV.firmver), tag = r.tag_name || '', m = /_([0-9a-f]{7})$/.exec(cur), sha = m && m[1];
 		var same = !!tag && (cur.indexOf(tag.replace(/^v/, '')) >= 0 || !!sha && (r.assets || []).some(function (a) { return String(a.name || '').indexOf('-' + sha + '.trx') >= 0; }));
+		// 測試版（GitHub Actions 編的）比最新正式版還新時不叫人「更新」回舊版（12/16 CR6608 刷 cc83912 後顯示「有新版本」）
+		if (!same && (r.ahead == 'ahead' || r.ahead == 'identical')) {
+			U.set('sy-fw', U.conclusion({ state: 'ok', title: r.ahead == 'identical' ? '已經是最新版本' : '目前是測試版，比最新正式版還新',
+				sub: U.esc('最新正式版：' + tag + (r.published_at ? ' · ' + r.published_at.slice(0, 10) : '')) }));
+			return;
+		}
 		h = U.conclusion({ state: same ? 'ok' : 'warn', title: same ? '已經是最新版本' : '有新版本：' + tag, sub: U.esc((r.name || '') + (r.published_at ? ' · ' + r.published_at.slice(0, 10) : '')) });
 		if (!same && r.body) h += '<details><summary class="tw-small">更新說明</summary><pre style="white-space:pre-wrap;background:var(--surface-2);color:var(--text);border:0;border-radius:8px;padding:12px;font-size:12.5px;max-height:240px;overflow:auto">' + U.esc(r.body) + '</pre></details>';
 		if (!same) h += '<div class="tw-actions">' + U.button('下載新版本', { small: true, href: r.html_url }) + U.button('先備份設定', { small: true, href: 'Settings_' + U.unent(NV.productid) + '.CFG' }) + '</div>';
@@ -44,7 +50,13 @@ function sy_fw_show(r) {
 function sy_fw_check() {
 	var b = TW.$('sy-fw-btn'); b.disabled = true;
 	sy_fw_show({ loading: true });
-	TW.latestRelease(SY.repo).then(function (r) { b.disabled = false; sy_fw_show(r); }, function (e) { b.disabled = false; sy_fw_show({ error: e.message || '連線失敗' }); });
+	TW.latestRelease(SY.repo).then(function (r) {
+		// 目前的提交跟最新正式版比（GitHub compare：ahead／identical／behind／diverged）；查不到就照舊只比檔名
+		var m = /_([0-9a-f]{7})$/.exec(TW.unent(NV.firmver)), tag = r && r.tag_name;
+		if (!m || !tag) return r;
+		return fetch('https://api.github.com/repos/' + SY.repo + '/compare/' + encodeURIComponent(tag) + '...' + m[1], { cache: 'no-store', credentials: 'omit' })
+			.then(function (x) { return x.ok ? x.json() : null; }).then(function (c) { if (c && c.status) r.ahead = c.status; return r; }, function () { return r; });
+	}).then(function (r) { b.disabled = false; sy_fw_show(r); }, function (e) { b.disabled = false; sy_fw_show({ error: e.message || '連線失敗' }); });
 }
 
 /* ---------- 備份與還原 ---------- */
