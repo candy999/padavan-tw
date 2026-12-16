@@ -52,6 +52,9 @@ function in_status(r) {
 		'<br>撥號上網不受影響；受影響的是：從家裡連不到數據機的管理頁；數據機那一側的群播（IGMP 代理）也不會啟動（中華電信 MOD 不受影響，它不經過這裡）。' +
 		'<br><b>要解決（擇一）：</b><br>1. <a href="Advanced_LAN_Content.asp">把區網改成別的網段</a>（例如 192.168.2.1，改完裝置要重新連線）<br>2. 用不到數據機時，在<a href="Advanced_WAN_Content.asp">原始 WAN 設定</a>把「PPPoE 與 MAN 存取」設為「否」</div>';
 	if (r.ip6) h += '<div class="tw-small tw-muted">IPv6：' + U.esc(r.ip6) + '</div>';
+	/* WAN 的 MAC：業者設定固定 IP、綁定設備時會問（12/16 使用者遇到找不到） */
+	if (NV.wan_mac) h += U.copyField(NV.wan_mac.toUpperCase(), 'WAN MAC 位址') + '<div class="tw-help">業者設定固定 IP 或綁定設備時要的就是這個' +
+		(NV.wan_mac_x ? '（目前用的是自訂 MAC，在<a href="Advanced_WAN_Content.asp">原始 WAN 設定</a>改）' : '') + '。</div>';
 	U.set('in-status', h);
 	var s = U.$('in-sub'); if (s) s.textContent = r.connected ? (r.proto_label || '') + ' 已連線 ' + U.fmtDur(r.uptime_s) : '沒有連線';
 }
