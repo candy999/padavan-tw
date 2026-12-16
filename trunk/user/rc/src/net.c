@@ -612,6 +612,26 @@ hw_vlan_tx_map(int idx, int vid)
 #endif
 }
 
+#if defined (USE_HW_NAT)
+/*
+ * padavan-tw：開機時先把 hw_nat 載入再卸載一次，讓硬體 NAT 表格（4K 條目，512 KB 連續、order 7）
+ * 在記憶體還沒碎掉時配置好。MT7621 開了 ER35，一致性 DMA 一律從 16 MB 的 DMA 區拿；表格配置後
+ * 卸載也不釋放（ra_nat.c foe_free_tbl 是 #if 0），之後再載入會從 PPE_FOE_BASE 認回原本的表格。
+ * 硬體 NAT 開機時是關的（例如從舊版 padavan 升級、使用者原本就關）、之後在後台打開時，DMA 區早就碎了，
+ * 模組載入失敗（「modprobe: page allocation failure: order:7」），硬體 NAT 默默維持關閉
+ * （2026-12-16 CR6608 實測：DMA 區最大只剩 256 KB；drop_caches 也湊不出來）。
+ * 要在無線驅動載入前做（無線驅動的 DMA 環也從 DMA 區拿）。開機時本來就會開硬體 NAT 的，這裡只是提早配置
+ */
+void
+hwnat_prealloc_at_boot(void)
+{
+	if (is_module_loaded("hw_nat"))
+		return;
+	if (module_smart_load("hw_nat", NULL) && is_module_loaded("hw_nat"))
+		module_smart_unload("hw_nat", 0);
+}
+#endif
+
 void
 reload_nat_modules(void)
 {

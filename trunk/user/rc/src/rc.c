@@ -747,6 +747,9 @@ init_router(void)
 
 	gen_ralink_config_2g(0);
 	gen_ralink_config_5g(0);
+#if defined (USE_HW_NAT)
+	hwnat_prealloc_at_boot();	/* padavan-tw：無線驅動之前先配置硬體 NAT 表格（net.c） */
+#endif
 	load_wireless_modules();
 #if defined (USE_MMC_SUPPORT)
 	load_mmc_modules();
