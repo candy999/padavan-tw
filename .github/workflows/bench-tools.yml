@@ -3,6 +3,13 @@
 name: Bench tools
 
 on:
+  # workflow_dispatch 只認 main 上已有的 workflow；在 cr660x-510 分支改 tools/bench 時推送就會編（合回 main 後不會觸發）
+  push:
+    branches:
+      - cr660x-510
+    paths:
+      - "tools/bench/**"
+      - ".github/workflows/bench-tools.yml"
   workflow_dispatch:
 
 env:
