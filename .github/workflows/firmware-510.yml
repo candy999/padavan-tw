@@ -76,6 +76,8 @@ jobs:
           if [ "$(cat out/k510/hooks-apply.rc)" != 0 ]; then cat out/k510/hooks-apply.log; echo "❌ 硬體 NAT 掛勾套用失敗"; exit 1; fi
           # padavan 韌體靠 ih_ksz 切 kernel／rootfs，沒改到就開不了機（12/6 前的 5.10 韌體都漏了這個）
           grep -q 'ih_ksz' trunk/linux-5.10.x/drivers/mtd/mtdsplit/mtdsplit_uimage.c || { echo "❌ mtdsplit_uimage.c 沒有改用 ih_ksz"; exit 1; }
+          # 讀寫鎖要是 6.1 版（12/16 長測：5.10 原版 rwsem 漏喚醒，程序卡在 D 狀態）
+          grep -q 'Linux v6.1.150 的 kernel/locking/rwsem.c' trunk/linux-5.10.x/kernel/locking/rwsem.c || { echo "❌ rwsem.c 不是 6.1 版"; exit 1; }
           # 補丁有一個沒套上、或 fragment 的設定被依賴關係蓋掉，都不往下編（以前只寫在紀錄裡，要人去看）
           if grep '^FAIL' out/k510/patches.txt; then echo "❌ 有補丁套用失敗"; exit 1; fi
           if [ -s out/k510/config-check.txt ]; then cat out/k510/config-check.txt; echo "❌ newifi3.fragment 有設定沒生效"; exit 1; fi
