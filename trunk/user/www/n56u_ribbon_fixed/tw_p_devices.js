@@ -51,12 +51,15 @@ function dv_conn_text(d) {
 function dv_list_init() {
 	var U = TW;
 	var h = U.pageHead({ title: '裝置', sub: '<span id="dv-sub">讀取中…</span>',
-		actions: U.button('網路地圖', { href: 'Main_NetMap.asp', icon: 'link' }) + U.button('固定 IP 清單', { href: 'Advanced_DHCP_Content.asp' }) });
+		actions: U.button('網路地圖', { href: 'Main_NetMap.asp', icon: 'link' }) + U.button('固定 IP', { onclick: "TW.$('static').scrollIntoView()" }) });
 	h += '<section class="tw-card"><div class="tw-toolbar"><div class="tw-seg" role="group" aria-label="篩選">' +
 		DV_FILTERS.map(function (f) { return '<button type="button" data-f="' + f[0] + '" aria-pressed="' + (DV.filter == f[0]) + '" onclick="dv_set_filter(\'' + f[0] + '\')">' + f[1] + '</button>'; }).join('') +
 		'</div><input type="search" class="tw-search" placeholder="搜尋名稱、IP、MAC" aria-label="搜尋裝置" oninput="DV.q=this.value;dv_render()"></div>' +
 		'<div id="dv-list">' + U.stateBox('loading') + '</div><div id="dv-note"></div></section>';
+	h += U.card({ id: 'static', title: '固定 IP', lead: '這些裝置每次連上都拿到同一個位址（連接埠轉送、NAS、印表機、監視器需要）',
+		bodyId: 'dv-static', body: U.stateBox('loading'), extra: '<a href="Advanced_DHCP_Content.asp">完整設定</a>' });
 	U.mount(h);
+	if (location.hash == '#static') setTimeout(function () { var t = U.$('static'); if (t) t.scrollIntoView(); }, 50);
 	U.poll(function () {
 		return U.api('devices').then(function (r) { DV.src = r; DV.list = r.devices || null; dv_render(); });
 	}, 10000);
@@ -99,6 +102,7 @@ function dv_render() {
 		var t = DV_TYPE[d.type] || DV_TYPE.other, sg = U.signal(d.signal_dbm);
 		var signal = d.signal_dbm != null ? '<span class="tw-inline">' + U.chip(sg.state, sg.label) + '<span class="tw-num tw-muted">' + d.signal_dbm + ' dBm</span></span>' : (d.conn == 'wired' && d.online ? U.chip('ok', '有線') : '<span class="tw-muted">--</span>');
 		var acts = U.button('詳情', { small: true, href: 'tw_devices.asp?mac=' + encodeURIComponent(d.mac) });
+		if (d.online && d.ip && !d.static_ip) acts += U.button('固定 IP', { small: true, onclick: "dv_fix('" + d.mac + "')", title: '讓這台裝置一直用 ' + d.ip });
 		acts += d.paused ? U.button('恢復上網', { small: true, onclick: "dv_resume('" + d.mac + "')" }) : U.button('暫停', { small: true, onclick: "dv_pause('" + d.mac + "')" });
 		return {
 			_attr: '',
@@ -117,6 +121,53 @@ function dv_render() {
 		empty: DV.q ? '找不到符合的裝置' : '這個分類沒有裝置' }));
 	U.set('dv-note', r.partial ? '<div class="tw-partial">' + U.icon('info', 14) + '<span>' + (r.wifi_detail ? '' : '暫時讀不到 Wi-Fi 頻段與上線時間。') +
 		'路由器分不出「有線」和「剛離開 Wi-Fi」，所以 Wi-Fi 上找不到的裝置都標成「有線，或剛離開 Wi-Fi」。斷線紀錄在每台裝置的詳情頁。</span></div>' : '');
+	dv_static_render();
+}
+
+/* ---------- 固定 IP 清單（ManualDHCPList：MAC 不含冒號、IP、名稱） ---------- */
+function dv_static_render() {
+	var U = TW, h = '', byMac = {};
+	(DV.list || []).forEach(function (d) { byMac[U.macKey(d.mac)] = d; });
+	if (NV.dhcp_static != '1' && MDHCP.length) h += '<div class="tw-note tw-s-warn">固定 IP 清單目前<b>關閉</b>，下面的設定不會生效。 ' + U.button('開啟', { small: true, onclick: 'dv_static_on()' }) + '</div>';
+	h += U.table({ cols: [{ key: 'dev', label: '裝置', cls: 'tw-cell-main' }, { key: 'ip', label: '固定 IP' }, { key: 'st', label: '目前' }, { key: 'act', label: '動作', cls: 'tw-right' }],
+		rows: MDHCP.map(function (e, i) {
+			var d = byMac[U.macKey(e[0])], st;
+			if (!d || !d.online) st = U.chip('unknown', '離線');
+			else if (d.ip == e[1]) st = U.chip('ok', '使用中');
+			else st = '<span class="tw-inline">' + U.chip('warn', '目前是 ' + (d.ip || '--')) + '<span class="tw-small tw-muted">重新連線後換成固定位址</span></span>';
+			return {
+				dev: '<div class="tw-dev-text"><span class="tw-dev-name">' + U.esc(e[2] || (d && dv_name(d)) || '（未命名）') + '</span><span class="tw-dev-sub">' + U.esc(U.maskMac(U.macColon(e[0]))) + '</span></div>',
+				ip: '<span class="tw-num">' + U.esc(e[1]) + '</span>', st: st,
+				act: '<div class="tw-row-actions">' + U.button('修改', { small: true, onclick: 'dv_static_edit(' + i + ')' }) + U.button('取消固定', { small: true, onclick: 'dv_static_del(' + i + ')' }) + '</div>'
+			};
+		}), empty: '還沒有固定 IP 的裝置。在上面的清單按「固定 IP」，或用下面的按鈕挑一台。' });
+	h += '<div class="tw-actions">' + U.button('挑一台在線裝置固定 IP', { primary: true, icon: 'plus', onclick: 'dv_static_pick()' }) +
+		'<span class="tw-cost">最多 64 台；DHCP 服務重新啟動幾秒鐘，已連線的裝置不受影響</span></div>';
+	U.set('dv-static', h);
+}
+function dv_static_on() {
+	TW.apply({ sid: 'LANHostConfig;', fields: { dhcp_static_x: '1' }, title: '開啟固定 IP 清單？', impacts: ['DHCP 服務重新啟動（幾秒鐘，已連線的裝置不受影響）'] });
+}
+function dv_static_pick() {
+	var U = TW, list = (DV.list || []).filter(function (d) { return d.online && d.ip && !dv_static_of(d.mac); });
+	if (!list.length) { U.toast('在線的裝置都已經固定 IP 了', 'ok'); return; }
+	U.dialog({ title: '要固定哪台裝置？', ok: '下一步', body: '<div class="tw-field"><label for="dv-pick">在線裝置</label><select id="dv-pick">' + list.map(function (d) {
+		return '<option value="' + U.esc(d.mac) + '">' + U.esc(dv_name(d) + '（' + d.ip + '）') + '</option>';
+	}).join('') + '</select><div class="tw-help">下一步可以改名稱和位址；預設沿用它現在的位址，不用重新連線。</div></div>',
+		onOk: function () { DV.pick = U.$('dv-pick').value; return true; } }).then(function (y) { if (y) dv_fix(DV.pick); });
+}
+function dv_fix(mac) { var d = dv_find(mac); dv_static_dialog(d, dv_static_of(d.mac)); }
+function dv_static_edit(i) {
+	var e = MDHCP[i], d = dv_find(TW.macColon(e[0]));
+	if (!d.mac) d = { mac: TW.macColon(e[0]) };
+	dv_static_dialog(d, { index: i, ip: e[1], name: e[2] });
+}
+function dv_static_del(i) {
+	var U = TW, e = MDHCP[i];
+	U.listDel({ sid: 'LANHostConfig;', group: 'ManualDHCPList', title: '取消固定 IP？', ok: '取消固定', danger: true,
+		body: '<p><b>' + U.esc(e[2] || e[1]) + '</b> 之後改由路由器自動分配位址。現在的位址不會馬上變，但下次重新連線可能換成別的。</p>' +
+			'<p class="tw-small tw-muted">有連接埠轉送、DMZ 指到 ' + U.esc(e[1]) + ' 的話，位址變了就會失效。</p>',
+		impacts: ['DHCP 服務重新啟動（幾秒鐘，已連線的裝置不受影響）'], fields: { ManualDHCPList_s: i }, extra: { dhcp_staticnum_x_0: MDHCP.length } });
 }
 
 /* ---------- 詳情 ---------- */
@@ -142,7 +193,9 @@ function dv_detail_render(d, r) {
 	if (d.ip) sub.push(d.ip + (d.static_ip ? '（固定）' : '（DHCP）'));
 	sub.push(U.maskMac(d.mac));
 	if (d.online && d.since_s != null) sub.push('這次已連線 ' + U.fmtDur(d.since_s));
-	var acts = U.button(d.static_ip ? '修改名稱／IP' : '取名並固定 IP', { icon: 'edit', onclick: 'dv_rename()' }) +
+	var st = dv_static_of(d.mac);
+	var acts = U.button(st ? '修改名稱／IP' : '取名並固定 IP', { icon: 'edit', onclick: 'dv_rename()' }) +
+		(st ? U.button('取消固定 IP', { onclick: 'dv_static_del(' + st.index + ')' }) : '') +
 		(d.paused ? U.button('恢復上網', { icon: 'play', onclick: "dv_resume('" + d.mac + "')" }) : U.button('暫停上網', { icon: 'pause', onclick: "dv_pause('" + d.mac + "')" })) +
 		U.button('喚醒（WOL）', { icon: 'power', onclick: 'dv_wake()', title: '對有線電腦送出網路喚醒封包' });
 	var h = U.pageHead({ title: dv_name(d), chip: chip, crumbs: [{ label: '裝置', href: 'tw_devices.asp' }, { label: dv_name(d) }],
@@ -214,33 +267,35 @@ function dv_ip_ok(ip) {
 	}
 	return ip != NV.lan_ip && a[3] != '0' && a[3] != '255';
 }
-function dv_rename() {
-	var U = TW, d = DV.dev, st = dv_static_of(d.mac);
-	if (st) {
-		U.dialog({ title: '修改名稱或固定 IP', body: '<p>這台裝置已經有固定 IP（' + U.esc(st.ip) + '）。修改要先刪除舊的設定再新增，請到「進階設定 › 區域網路 › DHCP 伺服器」的固定 IP 清單操作。</p>',
-			ok: '前往固定 IP 清單', cancel: '取消' }).then(function (y) { if (y) location.href = 'Advanced_DHCP_Content.asp'; });
-		return;
-	}
-	if (MDHCP.length >= 64) { U.toast('固定 IP 清單已滿（64 筆）', 'bad'); return; }
-	var body = '<div class="tw-field"><label for="dv-n">名稱</label><input type="text" id="dv-n" maxlength="24" value="' + U.esc(d.name || d.hostname || '') + '" placeholder="例如：客廳電視"></div>' +
-		'<div class="tw-field"><label for="dv-ip">固定 IP 位址</label><input type="text" id="dv-ip" maxlength="15" value="' + U.esc(d.ip || '') + '">' +
-		'<div class="tw-help">要在 ' + U.esc(NV.lan_ip) + ' 同一個網段。之後這台裝置每次都拿到這個位址（連接埠轉送、NAS 需要）。</div></div>' +
-		'<div id="dv-err" class="tw-small" style="color:var(--bad)"></div>';
+function dv_rename() { dv_fix(DV.dev.mac); }
+/* 新增或修改固定 IP：st 是現有的設定（修改）或 null（新增） */
+function dv_static_dialog(d, st) {
+	var U = TW;
+	if (!st && MDHCP.length >= 64) { U.toast('固定 IP 清單已滿（64 筆）', 'bad'); return; }
+	var name = st ? st.name : (d.name || d.hostname || ''), ip = st ? st.ip : (d.ip || '');
+	var body = '<div class="tw-field"><label for="dv-n">名稱</label><input type="text" id="dv-n" maxlength="24" value="' + U.esc(name) + '" placeholder="例如：客廳電視"></div>' +
+		'<div class="tw-field"><label for="dv-ip">固定 IP 位址</label><input type="text" id="dv-ip" maxlength="15" value="' + U.esc(ip) + '">' +
+		'<div class="tw-help">要在 ' + U.esc(NV.lan_ip) + ' 同一個網段。' + (d.online && d.ip ? '這台裝置現在是 ' + U.esc(d.ip) + '，沿用就不用重新連線。' : '') + '</div></div>' +
+		'<div class="tw-small tw-muted">' + U.esc(U.maskMac(d.mac)) + '</div><div id="dv-err" class="tw-small" style="color:var(--bad)"></div>';
 	var extra = { dhcp_staticnum_x_0: MDHCP.length };
 	if (NV.dhcp_static != '1') extra.dhcp_static_x = '1';
-	U.listAdd({ sid: 'LANHostConfig;', group: 'ManualDHCPList', title: '取名並固定 IP', body: body, ok: '套用',
-		impacts: ['DHCP 服務重新啟動（幾秒鐘，已連線的裝置不受影響）', '這台裝置下次重新連線時才會換到新位址'].concat(NV.dhcp_static != '1' ? ['同時開啟「固定 IP 清單」功能'] : []),
+	var o = { sid: 'LANHostConfig;', group: 'ManualDHCPList', title: st ? '修改固定 IP' : '固定這台裝置的 IP', body: body, ok: st ? '儲存修改' : '固定 IP',
+		impacts: ['DHCP 服務重新啟動（幾秒鐘，已連線的裝置不受影響）', '位址跟現在不同時，裝置要重新連線（關掉 Wi-Fi 再打開，或重插網路線）才會換過去']
+			.concat(NV.dhcp_static != '1' ? ['同時開啟「固定 IP 清單」功能'] : []),
 		fields: function () { return DV.pending; }, extra: extra,
-		onOk: function (box) {
-			var n = U.$('dv-n').value.trim(), ip = U.$('dv-ip').value.trim(), err = U.$('dv-err');
-			if (!n) { err.textContent = '請輸入名稱'; return false; }
+		onOk: function () {
+			var n = U.$('dv-n').value.trim(), v = U.$('dv-ip').value.trim(), err = U.$('dv-err'), i;
+			if (!n) n = d.hostname || ('裝置-' + U.macKey(d.mac).slice(-4));
 			if (/[<>"'\\,;]/.test(n)) { err.textContent = '名稱不能有 < > " \' \\ , ; 這些符號'; return false; }
-			if (!dv_ip_ok(ip)) { err.textContent = 'IP 位址要在 ' + NV.lan_ip + '/' + NV.lan_mask + ' 網段內，而且不能是路由器自己'; return false; }
-			for (var i = 0; i < MDHCP.length; i++) if (MDHCP[i][1] == ip) { err.textContent = '這個位址已經給 ' + MDHCP[i][2] + ' 用了'; return false; }
-			DV.pending = { dhcp_staticmac_x_0: U.macKey(d.mac), dhcp_staticip_x_0: ip, dhcp_staticname_x_0: n };
+			if (!dv_ip_ok(v)) { err.textContent = 'IP 位址要在 ' + NV.lan_ip + '/' + NV.lan_mask + ' 網段內，而且不能是路由器自己'; return false; }
+			for (i = 0; i < MDHCP.length; i++) if (MDHCP[i][1] == v && (!st || i != st.index)) { err.textContent = '這個位址已經固定給 ' + (MDHCP[i][2] || '別的裝置') + ' 了'; return false; }
+			var other = (DV.list || []).filter(function (x) { return x.online && x.ip == v && U.macKey(x.mac) != U.macKey(d.mac); })[0];
+			if (other) { err.textContent = dv_name(other) + ' 現在正在用 ' + v + '，請換一個位址'; return false; }
+			DV.pending = { dhcp_staticmac_x_0: U.macKey(d.mac), dhcp_staticip_x_0: v, dhcp_staticname_x_0: n };
 			return true;
 		}
-	});
+	};
+	if (st) { o.del = { ManualDHCPList_s: st.index }; U.listEdit(o); } else U.listAdd(o);
 }
 function dv_pause(mac) {
 	var U = TW, d = dv_find(mac);

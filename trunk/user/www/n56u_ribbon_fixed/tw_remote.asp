@@ -39,6 +39,21 @@ var NV = {
 	lan_mask: "<% nvram_get_x("", "lan_netmask"); %>",
 	vts_on: "<% nvram_get_x("", "vts_enable_x"); %>",
 	vts_num: "<% nvram_get_x("", "vts_num_x"); %>",
+	dmz_ip: "<% nvram_get_x("", "dmz_ip"); %>",
+	kuro_wan: "<% nvram_get_x("", "kuroshio_wan"); %>",
+	kuro_dot: "<% nvram_get_x("", "kuroshio_dot"); %>",
+	kuro_doq: "<% nvram_get_x("", "kuroshio_doq"); %>",
+	kuro_doh: "<% nvram_get_x("", "kuroshio_doh"); %>",
+	kuro_doh_port: "<% nvram_get_x("", "kuroshio_doh_port"); %>",
+	kuro_doh_wan: "<% nvram_get_x("", "kuroshio_doh_wan_port"); %>",
+	http_proto: "<% nvram_get_x("", "http_proto"); %>",
+	http_wopen: "<% nvram_get_x("", "misc_http_x"); %>",
+	http_wport: "<% nvram_get_x("", "misc_httpport_x"); %>",
+	https_wopen: "<% nvram_get_x("", "https_wopen"); %>",
+	https_wport: "<% nvram_get_x("", "https_wport"); %>",
+	sshd_on: "<% nvram_get_x("", "sshd_enable"); %>",
+	sshd_wopen: "<% nvram_get_x("", "sshd_wopen"); %>",
+	sshd_wport: "<% nvram_get_x("", "sshd_wport"); %>",
 	upnp: "<% nvram_get_x("", "upnp_enable_x"); %>"
 };
 var WGPEERS = [<% get_nvram_list("WIREGUARD", "WGSPeerList", "wgs_psk_x"); %>];

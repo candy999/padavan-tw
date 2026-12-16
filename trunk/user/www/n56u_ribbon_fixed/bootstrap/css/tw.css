@@ -1131,3 +1131,10 @@ div.main_itoggle label.disabled span { background: var(--surface-2) !important; 
 .sq-fold { margin-bottom: 16px; background: var(--surface); }
 .sq-bar { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg); z-index: 2; }
 @media (max-width: 600px) { .sq-vals b { display: block; min-width: 0; margin: 0; } }
+
+/* 遠端與分享：外面連進來的連線依序比對（路由器自己 → 轉送規則 → DMZ） */
+.tw-tier { display: flex; gap: 10px; align-items: flex-start; margin: 22px 0 10px; }
+.tw-tier:first-child { margin-top: 4px; }
+.tw-tier-n { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--surface-2); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; }
+.tw-tier-t { font-weight: 600; }
+.tw-tier-sub { display: block; color: var(--muted); font-size: 13px; font-weight: 400; margin-top: 2px; }
