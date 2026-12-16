@@ -59,6 +59,8 @@ var NV = {
 	mod_auto: "<% nvram_get_x("", "tw_mod_auto"); %>",
 	mod_auto_last: "<% nvram_get_x("", "tw_mod_auto_last"); %>",
 	mod_mac: "<% nvram_get_x("", "tw_mod_mac"); %>",
+	wan_mac: "<% nvram_get_x("", "wan_hwaddr"); %>",
+	wan_mac_x: "<% nvram_get_x("", "wan_hwaddr_x"); %>",
 	lan_ip: "<% nvram_get_x("", "lan_ipaddr"); %>"
 };
 </script>
