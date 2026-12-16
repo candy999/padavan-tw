@@ -2,6 +2,7 @@
 #define LOG_TIME_H
 #ifdef LINUX
 #include <linux/time.h>
+#include <linux/version.h>
 #endif
 enum {
 	LOG_TIME_MISC = 0,
@@ -16,7 +17,12 @@ enum {
 
 struct time_log {
 #ifdef	LINUX
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+	/* padavan-tw：5.6 起核心內部沒有 struct timeval（do_gettimeofday 5.0 就拿掉了），改存 timespec64 */
+	struct timespec64 t;
+#else
 	struct timeval t;
+#endif
 #endif
 	ULONG time;
 	RTMP_STRING *name;

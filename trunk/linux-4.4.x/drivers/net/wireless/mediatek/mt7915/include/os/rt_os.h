@@ -34,7 +34,11 @@
 #define _RT_OS_H_
 
 /* SIOCDEVPRIVATE and SIOCIWFIRSTPRIV always exist in sockios.h and wireless.h until latest kernel v5.6*/
-#if (KERNEL_VERSION(5, 6, 0) > LINUX_VERSION_CODE)
+/* padavan-tw：5.10 照舊用 SIOCIWFIRSTPRIV＋n 的編號。httpd、rc、iwpriv 的私有指令編號寫死在
+ * user/shared/src/include/ralink_priv.h（SIOCIWFIRSTPRIV＋0x02、＋0x0D…），換成下面 5.6 以上那組（從 SIOCDEVPRIVATE 起算的列舉）
+ * Wi-Fi 掃描、用戶端列表、iwpriv 設定全部會對不上。5.10 的 wext 舊式驅動轉交由 tools/kernel-510/wext-olddrv.py 補回；
+ * 到 5.15 核心拿掉 ndo_do_ioctl 的 SIOCDEVPRIVATE 轉交，才需要改用這組新編號 */
+#if (KERNEL_VERSION(5, 15, 0) > LINUX_VERSION_CODE)
 
 #ifdef LINUX
 #if WIRELESS_EXT <= 11

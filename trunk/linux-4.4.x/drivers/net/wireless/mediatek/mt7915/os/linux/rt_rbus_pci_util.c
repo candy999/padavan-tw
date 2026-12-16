@@ -33,7 +33,8 @@ void RtmpAllocDescBuf(
 {
 	dma_addr_t DmaAddr = (dma_addr_t)(*phy_addr);
 	struct device *pdev = (struct device *)pDev;
-#if (KERNEL_VERSION(3, 18, 0) <= LINUX_VERSION_CODE)
+/* padavan-tw：5.0 拿掉 dma_zalloc_coherent，dma_alloc_coherent 從 5.0 起一律回傳清零的記憶體（走下面 #else） */
+#if (KERNEL_VERSION(3, 18, 0) <= LINUX_VERSION_CODE) && (KERNEL_VERSION(5, 0, 0) > LINUX_VERSION_CODE)
 	*VirtualAddress = (PVOID)dma_zalloc_coherent(pdev, sizeof(char) * Length, &DmaAddr, GFP_KERNEL);
 #else
 	*VirtualAddress = (PVOID)dma_alloc_coherent(pdev, sizeof(char) * Length, &DmaAddr, GFP_KERNEL);

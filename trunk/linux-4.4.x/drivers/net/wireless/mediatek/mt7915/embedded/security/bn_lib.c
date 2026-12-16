@@ -6399,7 +6399,11 @@ static int bnrand(int pseudorand, BIGNUM *rnd, int bits, int top, int bottom)
 {
 	unsigned char *buf = NULL;
 	int ret = 0, bit, bytes, mask;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+	ULONG tim;	/* padavan-tw：5.6 起核心沒有 time_t；這裡只拿來放 NdisGetSystemUpTime 的 ULONG（MIPS32 上兩者都是 32 位元） */
+#else
 	time_t tim;
+#endif
 	UINT32 i;
 
 	if (bits == 0) {

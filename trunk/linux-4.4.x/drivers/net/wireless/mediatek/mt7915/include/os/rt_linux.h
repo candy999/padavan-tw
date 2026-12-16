@@ -22,6 +22,7 @@
 #include <linux/init.h>
 #include <linux/string.h>
 #include <linux/timer.h>
+#include <linux/tw_kcompat.h>	/* padavan-tw：跨核心版本相容（tw_access_ok…），4.4 展開後不變 */
 #include <linux/errno.h>
 #include <linux/slab.h>
 #include <linux/interrupt.h>

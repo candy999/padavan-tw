@@ -20,7 +20,11 @@ VOID log_time_begin(
 
 #ifdef LINUX
 	else if (unit == LOG_TIME_UNIT_US)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+		ktime_get_real_ts64(&tl->t);	/* padavan-tw：見 log_time.h */
+#else
 		do_gettimeofday(&tl->t);
+#endif
 
 #endif
 }
@@ -33,13 +37,22 @@ VOID log_time_end(
 {
 	ULONG temp;
 #ifdef LINUX
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+	struct timespec64 t;	/* padavan-tw：見 log_time.h */
+#else
 	struct timeval t;
+#endif
 #endif
 
 	if (tl->unit == LOG_TIME_UNIT_US) {
 #ifdef LINUX
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+		ktime_get_real_ts64(&t);
+		tl->time = (t.tv_sec - tl->t.tv_sec) * 1000000 + (t.tv_nsec - tl->t.tv_nsec) / 1000;
+#else
 		do_gettimeofday(&t);
 		tl->time = (t.tv_sec - tl->t.tv_sec) * 1000000 + t.tv_usec - tl->t.tv_usec;
+#endif
 #endif
 	} else if (tl->unit == LOG_TIME_UNIT_MS) {
 		NdisGetSystemUpTime(&temp);
