@@ -938,11 +938,19 @@ var TW = (function () {
 		});
 	}
 	/* 瀏覽器向 GitHub 查最新 Release（使用者選擇：路由器不用連外） */
+	/*
+	 * legacy/4.4：GitHub 的「最新版」是 main 的 5.10 版（v2026.12.16 這種），4.4 機型（CR6608 等）刷不了。
+	 * 改成從發布清單找最新的 v4.4- 版本（12/16 發現：4.4 的系統頁會叫人更新成 5.10）
+	 */
 	function latestRelease(repo) {
-		return fetch('https://api.github.com/repos/' + repo + '/releases/latest', { cache: 'no-store', credentials: 'omit' }).then(function (r) {
+		return fetch('https://api.github.com/repos/' + repo + '/releases?per_page=30', { cache: 'no-store', credentials: 'omit' }).then(function (r) {
 			if (r.status == 404) return { none: true };
 			if (!r.ok) throw new Error('HTTP ' + r.status);
 			return r.json();
+		}).then(function (list) {
+			if (list.none) return list;
+			var r = (list || []).filter(function (x) { return !x.draft && !x.prerelease && /^v4\.4-/.test(x.tag_name || ''); })[0];
+			return r || { none: true };
 		});
 	}
 
