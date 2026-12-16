@@ -33,6 +33,14 @@ CONFIG_UBIFS_FS_LZO=y
 CONFIG_UBIFS_FS_ZLIB=y
 # 4.4 讀不懂 zstd：刷回 4.4 時 RWFS 要還能掛，5.10 不能用 zstd 寫入
 # CONFIG_UBIFS_FS_ZSTD is not set
+# 當機紀錄（pstore／ramoops）：cr660x.dts 保留 0x0FE00000 起 1 MB。Newifi3 寫在 configs/tw/kernel-NEWIFI3.config（4.4 也用）；
+# CR660x 的 4.4 沒有保留這段記憶體，所以只在 5.10 開。rc 的 tw_wdt.c 開機時讀 /sys/fs/pstore 判斷上次重開原因；
+# 上機測試時 5.10 當機重開後，也能從 /sys/fs/pstore 看到上一次的核心訊息
+CONFIG_PSTORE=y
+CONFIG_PSTORE_CONSOLE=y
+CONFIG_PSTORE_RAM=y
+# CONFIG_PSTORE_PMSG is not set
+# CONFIG_PSTORE_FTRACE is not set
 # 沒有 SPI flash、沒有 USB（4.4 也都關），OpenWrt mt7621 設定開著的關掉
 # CONFIG_SPI is not set
 # CONFIG_MTD_SPI_NOR is not set

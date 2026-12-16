@@ -4,8 +4,10 @@
  *
  * - SoC 部分用 OpenWrt 22.03 的 mt7621.dtsi（5.10 的時脈、pinctrl、PCIe、NAND 控制器綁定）。
  * - 板子部分照搬 4.4 的 cr660x.dts：燈、按鍵、NAND 分割（名稱、位置、大小、順序都一樣）。
- * - 有線網路用原廠 raeth（跟 newifi3.dts 同一份節點）。4.4 的 cr660x.dts 引入 mt7621-raeth-gmac2.dtsi，
- *   但 4.4 的核心設定沒有開 RAETH_GMAC2，實際上是單一 GMAC 接內建交換器（WAN 走交換器第 4 埠），所以這裡也只開 GMAC1。
+ * - 有線網路用原廠 raeth。跟 Newifi3 不同，CR660x 是雙 GMAC：4.4 的 cr660x.dts 引入 mt7621-raeth-gmac2.dtsi
+ *   （gmac2-support = "rgmii-2"），raeth 依這個屬性打開 GMAC2，WAN 經交換器 P5 走 GMAC2（eth3），LAN 走 GMAC1（eth2）；
+ *   board.mk 沒有 USE_SINGLE_MAC，rc 也照雙 GMAC 設定。Newifi3 是單一 GMAC（USE_SINGLE_MAC、eth2.1／eth2.2），
+ *   newifi3.dts 才把 gmac2 拿掉。RGMII2 腳位由 raeth 自己設回正常模式（ra_switch.c），dts 不用設 pinctrl。
  * - NAND：4.4 的 mtk_nand_mt7621.c 與 OpenWrt 5.10 的 mt7621_nand.c 是同一組作者的驅動，頁面格式相同
  *   （2K 頁、每 512 位元組 spare 16、FDM 8、FDM ECC 8、BCH 4 位元），兩邊都不在 flash 上寫壞塊表，
  *   4.4 寫進去的資料（Config、Storage、RWFS 的 UBI）5.10 讀得懂。比對過程見 docs/CR660X-510.md。
@@ -45,9 +47,12 @@
 
 		mediatek,ethsys = <&ethsys>;
 
+		/* 4.4 mt7621-raeth-gmac2.dtsi 的內容，一行不改 */
 		mac-address = [00 00 00 00 00 00];
 		gmac1-support = "rgmii-1";
 		rgmii-mode-1 = "force-1000";
+		gmac2-support = "rgmii-2";
+		rgmii-mode-2 = "force-1000";
 		gmac2-phy-address = <0>;
 		gmac1_txq_num = <1>;
 		gmac1_txq_txd_num = <1024>;
