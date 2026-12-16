@@ -151,7 +151,9 @@ prepare_rwfs() {
 	if [ "${vols:-0}" -eq 0 ]; then
 		ubimkvol "/dev/ubi$n" -m -N rwfs >/dev/null 2>&1 || return 1
 	elif [ "$name" != rwfs ]; then
-		ubidetach -p "/dev/mtd$n" >/dev/null 2>&1
+		# 不要 ubidetach：CR6608 的 4.4 核心卸下時 __put_mtd_device 觸發 Kernel bug，程序卡死、60 秒後
+		# 看門狗重開，開機又跑到這裡，變成每分鐘重開一次（12/16 從舊版 padavan 刷過來的 CR6608）。
+		# 留著掛上不影響：我們不建立、不掛載裡面的卷，資料原封不動
 		note "RWFS 裡有其他資料（可能是原廠韌體備援），為了安全沒有動，學習資料暫時放記憶體"
 		return 1
 	fi
