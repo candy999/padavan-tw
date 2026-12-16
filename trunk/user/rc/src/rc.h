@@ -283,6 +283,9 @@ void clear_if_route4(char *ifname);
 int  is_ftp_conntrack_loaded(int ftp_port0, int ftp_port1);
 void hw_vlan_tx_map(int idx, int vid);
 void reload_nat_modules(void);
+#if defined (USE_HW_NAT)
+void hwnat_prealloc_at_boot(void);
+#endif
 void restart_firewall(void);
 void set_ipv4_forward(int is_on);
 void set_nf_conntrack(void);
