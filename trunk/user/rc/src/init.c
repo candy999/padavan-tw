@@ -420,6 +420,10 @@ init_sysctl(void)
 
 	fput_int("/proc/sys/net/core/rmem_max", KERNEL_NET_CORE_RMEM);
 	fput_int("/proc/sys/net/core/wmem_max", KERNEL_NET_CORE_WMEM);
+	/* padavan-tw：每顆 CPU 的收包佇列 1000→2000。D3 長測（2026-12-11）頻段切換或重連後，
+	 * 電腦幾十條連線同時回來的瞬間，Wi-Fi 收包（RPS 分到的 CPU）佇列滿了丟 35～96 個封包；
+	 * 平常佇列是空的，加長只在突發時多用記憶體 */
+	fput_int("/proc/sys/net/core/netdev_max_backlog", 2000);
 
 	set_interface_conf_int("ipv4", "all", "rp_filter", 0); // new logic for new kernels
 
