@@ -26,12 +26,19 @@
 
 ## 我該用哪一版？
 
-| 你的路由器 | 用這個 |
-|---|---|
-| **Newifi D3**（新路由 3） | **`main`：Linux 5.10** ← 建議 |
-| 小米 CR6608、其他 50 多個機型 | [`legacy/4.4`](https://github.com/candy999/padavan-tw/tree/legacy/4.4)：Linux 4.4 |
+| 你的路由器 | 分支 | 下載這個檔案 |
+|---|---|---|
+| **Newifi D3**（新路由 3） | **`main`：Linux 5.10** | [最新版](https://github.com/candy999/padavan-tw/releases/latest)的 `padavan-tw-NEWIFI3-K510-*.trx` |
+| **小米 CR6608**（CR6606、CR6609 同一個韌體） | **`main`：Linux 5.10** | [最新版](https://github.com/candy999/padavan-tw/releases/latest)的 `padavan-tw-CR660x-K510-*.trx` |
+| 其他 50 多個 MT7621 機型 | [`legacy/4.4`](https://github.com/candy999/padavan-tw/tree/legacy/4.4)：Linux 4.4 | [Releases](https://github.com/candy999/padavan-tw/releases) 裡標籤是 `v4.4-*` 的版本 |
 
-### 為什麼 Newifi D3 要換 5.10
+- 檔名有 `-oc1000` 的是**超頻版**（CPU 1000 MHz，標準版 880 MHz）：CPU 快約 13%，關掉硬體 NAT、開 SQM 或黑潮 DNS 很忙時比較有餘裕；每顆晶片體質不同，不穩定就換回標準版。**不確定就選沒有 `-oc1000` 的標準版。**
+- CR6608 已在實機上驗證 5.10（開機、快閃記憶體、設定保留、有線、2.4G／5G、硬體 NAT、黑潮 DNS 壓測）；CR6606、CR6609 跟 CR6608 用同一個韌體，但還沒有實機測過。
+- 想留在 4.4：D3、CR6608 在 `legacy/4.4` 也有 4.4 版（只修 bug、更新黑潮 DNS）。
+
+### 為什麼要換 5.10
+
+Newifi D3（同一台機器、同樣 1000 MHz）：
 
 | | 4.4 | **5.10** |
 |---|---|---|
@@ -39,6 +46,8 @@
 | 封包排序（SQM） | 沒有 | **有**（限速時遊戲延遲從 18～39 ms 降到 3 ms） |
 | 核心安全修正 | 2022 年起就沒有 | **可以收到 2031 年**（CIP 長期維護，正在接上） |
 | 有線速度（硬體 NAT） | 474／517 Mbps | 478／502 Mbps（一樣快） |
+
+小米 CR6608：一樣多了 SQM 與之後的安全修正；黑潮 DNS 在大量新網域時的回應延遲 5.10 比較短（中位數 299 → 169 ms）。可用記憶體 5.10 少約 20 MB（原因還在查），黑潮 DNS 的記憶體上限會依開機後實際可用的量自動調低，不會拖垮整台。
 
 完整比較、實測數據與機型分組 → [docs/BRANCHES.md](docs/BRANCHES.md)
 
@@ -106,17 +115,21 @@ Newifi D3（5.10）實測：電腦從另一條中華電信光纖連回家裡的 
 
 ## 三步驟開始
 
-1. 到 [Releases](https://github.com/candy999/padavan-tw/releases/latest) 下載 `.trx`（不確定就選**沒有** `-oc1000` 的標準版）
-2. 已經在跑 Padavan：後台「系統 → 韌體更新」上傳；第一次刷：先刷 Breed，再從 Breed 刷入
+1. 到 [Releases](https://github.com/candy999/padavan-tw/releases/latest) 下載**自己機型**的 `.trx`（看上面的表），用同一頁的 `SHA256SUMS-*.txt` 核對（不確定就選**沒有** `-oc1000` 的標準版）
+2. 刷入：
+   - 已經在跑 Padavan（包括 4.4 版）：後台「系統 → 韌體更新」上傳
+   - Newifi D3 第一次刷：先刷 Breed，再從 Breed 網頁刷入
+   - 小米 CR6608 刷壞了：用 PB-Boot 網頁救援（按住 Reset 再插電，電腦設 192.168.1.2，開 `http://192.168.1.1` 上傳；步驟見 INSTALL）
 3. 開 `http://192.168.2.1`，帳號密碼 `admin` / `admin`，**登入後立刻改密碼**
 
-> ⚠️ 刷機有變磚風險，請先確認有救援方式（Breed、TTL 或編程器）。詳細步驟 → [docs/INSTALL.md](docs/INSTALL.md)
+> ⚠️ 刷機有變磚風險，請先確認有救援方式（Breed、PB-Boot、TTL 或編程器）。詳細步驟 → [docs/INSTALL.md](docs/INSTALL.md)
 
 ## 更多說明
 
 | 想知道 | 看這裡 |
 |---|---|
 | 5.10 和 4.4 差在哪、其他機型何時支援 | [BRANCHES.md](docs/BRANCHES.md) |
+| 小米 CR660x 移到 5.10 的評估與實機紀錄 | [CR660X-510.md](docs/CR660X-510.md) |
 | 每個功能、修了哪些問題、設定建議 | [FEATURES.md](docs/FEATURES.md) |
 | 黑潮 DNS 的設定與保護機制 | [KUROSHIO.md](docs/KUROSHIO.md) |
 | 自己編譯韌體 | [BUILD.md](docs/BUILD.md) |

@@ -65,7 +65,7 @@
 
 | # | 項目 | 狀態 |
 |---|---|---|
-| B1 | GitHub Actions：推送時編 NEWIFI3、CR660x；`v*` 標籤發布 Release；附 SHA256 | ✅ |
+| B1 | GitHub Actions：推送時編 NEWIFI3、CR660x；`v*` 標籤發布 Release；附 SHA256（2026-12-09 起 `main` 用 `firmware-510.yml`，`legacy/4.4` 用 `build.yml`） | ✅ |
 | B2 | 手動編譯任何上游機型（社群支援），機型請求 Issue 範本 | ✅ |
 | B3 | **OC 1000 MHz 版本**：每次同時產出標準版（880 MHz）與 `-oc1000` 版；`make <機型> OC=1000` | ✅ |
 | B4 | 預編工具鏈改放本專案的 Release（目前沿用 TurBoTse 的），避免上游刪檔就無法編譯 | 📋 |
@@ -76,6 +76,7 @@
 | B9 | v2026.11.24：內建黑潮 DNS 3.5.0（/proc/<pid>/exe 雜湊等於黑潮 Release；strip-romfs 跳過黑潮執行檔）、安全修正（dnsmasq 6 個 CVE、OpenSSH 密碼繞過檢查、OpenSSL 3.0.22、OpenVPN 2.5 分支、miniupnpd 25 個上游修正）、httpd 清單輸出跳脫、後台全頁巡查、頁尾中文化 | ✅ 2026-11-24（f8c88e2，D3 刷 Release 檔案） |
 | B10 | 長測期間修正（待 D3 長測結束後刷入驗證）：tw-roamd 同一台裝置同時在兩個頻段的表裡時只認連線時間比較短的那筆（D3 長測 04:01 每日選頻後 5 分鐘記了 289 筆換頻段；Host Tests 工作流程用假訊號表重現，舊版失敗、新版通過）；igmpproxy 上游沒有 IPv4 時不啟動；MAN／WAN 位址跟區網衝突的記錄中文化，網際網路頁顯示提示與解法 | 🔧 aa7d509、ee6b6a9、0558a3d（編譯通過後刷 D3） |
 | B11 | 收尾壓測（2026-11-25，每秒數百筆不重複網域）找到的韌體問題：① 路由器自己的 DNS 不進連線追蹤（raw 表：lo，以及區網送到路由器 IP 的 UDP 53 與回覆；nvram `fw_dns_notrack`，預設 1）——壓測時每筆查詢佔 3 個 conntrack 位置、表先滿開始丟封包；② 黑潮 DNS 放進記憶體 cgroup（nvram `kuroshio_mem_limit` MB，預設實體記憶體 80%、最少 64 MB；-1＝不限；黑潮 7 號單 P3 從 60% 放寬：3.5.1 起黑潮自己會在接近保留量時停止長大，cgroup 只防它拖垮整台）——壓測時黑潮長到 350 MB 把整台拖進記憶體耗盡，DNS、ssh、看門狗卡住 3～8 分鐘；③ 看門狗的健康檢查本身花 5 秒以上就直接改用業者 DNS；看門狗用 nice -10 跑、每圈少開子程序（一次 date 取齊時間、記住黑潮 PID、reloading 用內建 read；7 號單 P2）；④ 黑潮開啟、使用者沒自訂時 dnsmasq `dns-forward-max=512`（原本預設 150 一下就頂滿）。CR6608（128 MB）上限約 100 MB，還沒實測黑潮平常用多少，實測時第一個確認。**2026-11-26 D3 實測（2eb6e43）**：notrack 4 條有生效（b440d0c／f4569d5 因 `nvram_safe_get_int` 沒設定讀到 0 而沒加上，2eb6e43 修好）；cgroup 上限暫設 150 MB 灌洪水，memcg OOM 只砍黑潮、同一秒切業者 DNS、2 秒後接回，dnsmasq／ssh 不受影響；dnsmasq 頂到 150 的訊息從 28 次變 0 次。連線追蹤大部分是黑潮往上游的 UDP 53（洪水中最高 26,326／32,768），所以 ≥256 MB 機型的 `nf_max_conn` 預設改成 65,536（多用約 10 MB；只影響新裝或恢復出廠，已經有設定的機器要在後台改；128 MB 維持 16,384）；黑潮 3.5.1 不讀 cgroup 上限（已回報，3.5.1 第二版改了） | ✅ D3 已刷 2eb6e43 |
+| B12 | 小米 CR660x 移到 5.10（`main`）：裝置樹、NAND 與 nvram 跟 4.4 相容、MT7915 驅動、CR660x 的 sched_clock 改用 CP0 count；`firmware-510.yml` 發布兩個機型（四個 trx 都在才發布、「最新版」固定是 `main`）。分支整理成 `main`＋`legacy/4.4` 兩條。細節 `docs/CR660X-510.md` | ✅ 2026-12-17（CR6608 實機驗證） |
 
 ## C. 後台介面（細節見 UI-PLAN.md）
 
@@ -229,7 +230,7 @@
 |---|---|---|
 | H1 | Newifi D3 實機：開機、PPPoE（MTU 自動偵測）、IPv6、Wi-Fi（台灣頻道、每日重選頻道）、硬體 NAT、WireGuard 伺服器、MOD、繁中介面、後台表單送出／套用／登出／重開機／韌體更新 | 🔧 部分：開機、有線、Wi-Fi 兩頻段、鄰近掃描、重開機、韌體更新（SSH 同一條路）、後台套用、黑潮 DNS、WireGuard 新增裝置、MTU 偵測都通過（VERIFY-d8c9062、VERIFY-764938b、HANDOFF-UI 11、13）；過夜長測兩晚（8 小時、3 小時 24 分）通過；MOD 偵測、直播、換台通過；PPPoE 直連（硬體 NAT 約 403 Mbps／CPU 2%、IPv6 前綴、重撥約 2 秒）2026-11-21 通過（VERIFY-d179165）；v2026.11.22（d5434a2）刷入正常；整晚 Wi-Fi 壓測（2026-11-22～23）結果待整理；7 天長測由使用者決定 |
 | H4 | 三台 D3 多 AP 漫遊：同一 SSID、11k/v，記錄手機換 AP 的時機（漫遊中控的基準資料） | 📋 |
-| H2 | 小米 CR6608 實機：同上，加上 Wi-Fi 6 | 📋 |
+| H2 | 小米 CR6608 實機：同上，加上 Wi-Fi 6 | 🔧 2026-12-17 5.10 主要項目通過（開機、NAND、nvram／RWFS 相容、PPPoE、有線、2.4G／5G、硬體 NAT、黑潮長測與壓測）；還沒做的列在 `docs/CR660X-510.md` 第 9 節 |
 | H3 | OC 1000 版本：同上，加上 F4 | 📋 |
 
 ## 長遠計畫

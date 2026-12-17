@@ -21,6 +21,7 @@
 | `docs/RELEASE-NOTES-v2026.11.20.md` | 第一個正式版的發布說明（v2026.11.22～v2026.11.24 的說明只在 GitHub Release：`gh release view <標籤>`） | 發布時 |
 | `docs/VERIFY-*.md` | 每一版的實機驗證單與結果 | 寫新的驗證單時當範本 |
 | `docs/PATCH-REVIEW.md` | 各分支修補的取捨 | 同步上游、評估別人的修補時 |
+| `docs/CR660X-510.md` | 小米 CR660x 移到 5.10：裝置樹、NAND／nvram 相容、PB-Boot 分析、實機紀錄、還沒驗證的部分 | 動 CR660x、NAND、MT7915 前 |
 | `docs/KVR-3.4-REVIEW.md` | 3.4 版「KVR」做法調查（結論：對 D3 無效，4.4 比較完整） | 有人提 3.4 時 |
 | `README.md` | 對外說明 | 發布前更新 |
 
@@ -29,8 +30,8 @@
 ## 1. 專案與環境
 
 ### 1.1 專案
-- 台灣版 Padavan 路由器韌體，正式維護 **Newifi D3（NEWIFI3，MT7621，512 MB，32 MB SPI NOR）** 與 **小米 CR6608（CR660x，MT7621，256 MB，128 MB SPI NAND，MT7915 Wi-Fi 6）**
-- 基底：TurBoTse/padavan（核心 4.4.198，聯發科閉源 Wi-Fi 驅動）
+- 台灣版 Padavan 路由器韌體，正式維護 **Newifi D3（NEWIFI3，MT7621，512 MB，32 MB SPI NOR）** 與 **小米 CR6608（CR660x，MT7621，256 MB，128 MB 並列 NAND，MT7915 Wi-Fi 6）**，兩台都在 `main`（Linux 5.10）
+- 基底：TurBoTse/padavan（聯發科閉源 Wi-Fi 驅動）。`main` 的核心是 kernel.org 5.10.276＋OpenWrt 22.03 的 MT7621 補丁＋padavan 驅動（`tools/kernel-510/build.sh` 組出來）；`legacy/4.4` 是原本的 4.4.198
 - 原則：**穩定優先**；上游檔案盡量不改，台灣版差異集中在 `trunk/configs/tw/`、新增的檔案與註明 `padavan-tw` 的修改
 - **放棄的方向**（維護者已決定，不要再提）：OpenWrt 版、把整個專案換到 3.4 核心、軟體 SQM 當主線、雙 hw_nat 驅動
 - **暫緩**：小米 MI-MINI（MT7620，只有 3.4 核心支援；若做，另外用 3.4 的 padavan-ng 做精簡版，見第 5.9 節）
@@ -42,7 +43,8 @@ cd padavan-tw
 git checkout main
 git pull
 ```
-- 分支（2026-12-09 起）：`main` 是 Linux 5.10（Newifi D3），5.10 的工作直接在 main 上做；`legacy/4.4` 是 4.4 舊分支（所有 4.4 機型，只收 bug 修正與黑潮 DNS 更新）。原本的開發分支 `claude/zealous-feynman-bhwrbf` 與 `probe/port-5.10` 已在合併後刪除
+- 分支：只有兩條。`main` 是 Linux 5.10（Newifi D3、小米 CR660x；CR660x 2026-12-17 從 `cr660x-510` 合併進來），5.10 的工作直接在 main 上做；`legacy/4.4` 是 4.4 舊分支（所有 4.4 機型，含 D3、CR660x 的 4.4 版，只收 bug 修正與黑潮 DNS 更新）。原本的開發分支 `claude/zealous-feynman-bhwrbf`、`probe/port-5.10`、`cr660x-510` 都在合併後刪除
+- 發布標籤：`main` 用 `vYYYY.MM.DD`（`firmware-510.yml`，Releases 的「最新版」）；`legacy/4.4` 用 `v4.4-YYYY.MM.DD`（那邊的 `build.yml`）
 - 推送前一律 `git pull --rebase`
 - Commit 訊息：繁體中文，第一行「範圍: 摘要」（例如 `kuroshio: …`、`www: …`、`D3: …`、`docs: …`），內文寫原因與驗證方式
 
@@ -55,18 +57,19 @@ git pull
 | `hanwckf/rt-n56u`、`vb1980/Padavan-KVR`、`candy999/Padavan`、`candy999/padavan-4.4` | 3.4 與使用者舊的分支（比對用） |
 
 ### 1.4 編譯
-- **建議用 GitHub Actions**（`.github/workflows/build.yml`）：推送到開發分支就會編 NEWIFI3、CR660x 的標準版（880 MHz）與 `-oc1000` 版，約 8～12 分鐘；Artifact 名稱 `padavan-tw-<機型>[-oc1000]-<台北日期>-<commit 7 碼>`，保留 14 天
+- **建議用 GitHub Actions**（`main`：`.github/workflows/firmware-510.yml`）：推送到 `main`（改到韌體相關路徑）就會編 NEWIFI3、CR660x 的標準版（880 MHz）與 `-oc1000` 版，約 25 分鐘；Artifact `fw510-<機型>-<版本>`（含核心設定、大小摘要）與 `release-<機型>-<版本>`（trx＋SHA256SUMS），保留 14 天。trx 檔名 `padavan-tw-<機型>-K510[-oc1000]-<台北日期>-<commit 7 碼>.trx`
   - **同一分支新的推送會取消正在跑的編譯**（concurrency）
   - 只改 `*.md`、`docs/**` 不會觸發編譯
-  - 手動執行（workflow_dispatch）可以選任何上游機型
-  - 推 `v*` 標籤才會建立 Release（附 SHA256 與黑潮 DNS 原始碼包，GPL）
-- 本機編譯（Linux／WSL）：`make NEWIFI3`（會下載 TurBoTse Release 的預編工具鏈 `mipsel-linux-musl`；超頻版 `make NEWIFI3 OC=1000`）。只有要反覆編核心時才值得在本機編
+  - 手動執行（workflow_dispatch）可以選擇是否發布；`r4k_sched_clock` 勾了會把 Newifi3 也改用 CP0 count 排程時鐘（試驗版，檔名加 `-r4k`、不發布；CR660x 本來就開）
+  - 推 `v*` 標籤才會建立 Release：兩個機型 × 兩個版本四個 trx 都要在才發布，附 SHA256 與黑潮 DNS 原始碼包（GPL）
+  - `legacy/4.4` 用那邊自己的 `build.yml`
+- 本機編譯（Linux／WSL）：`BOARD=NEWIFI3 MODE=prepare bash tools/kernel-510/build.sh` 組核心樹，再 `make NEWIFI3-K510`（CR660x 換成 `BOARD=CR660x`、`make CR660x-K510`；超頻版加 `OC=1000`；會下載 TurBoTse Release 的預編工具鏈 `mipsel-linux-musl`）。只有要反覆編核心時才值得在本機編
 - 台灣版設定的套用方式：頂層 `Makefile` 把 `configs/templates/<機型>.config` 複製成 `.config`，再接上 `configs/tw/common.config` 與 `configs/tw/<機型>.config`（後面覆蓋前面）；核心設定由 `trunk/configure` 套用 `configs/tw/kernel-<機型>.config`（機型設定裡沒有的選項會補上）
 
 ### 1.5 實機
 - 測試機：**Newifi D3**，後台目前在 `http://192.168.1.1/`（預設是 192.168.2.1，這台被改過；跟 ONU 的 192.168.1.x 同網段，開機日誌會出現 MAN 位址衝突的記錄，PPPoE 不受影響；0558a3d 起記錄是中文、網際網路頁也會提示。要不要改回 192.168.2.1 等黑潮長測結束由使用者決定），SSH 開啟（帳號 admin），Breed 可以救磚（拔電、按住 Reset 插電、`http://192.168.1.1`）
 - 刷機：這幾版重開機正常，可以用後台「韌體更新」，或 SSH 走同一條路：韌體放 `/tmp/linux.trx`、**先 `cp /bin/mtd_write /tmp/mtd_write`**（rc 的 `flash_firmware` 從 /tmp 執行它，沒有就直接放棄、只停掉服務；2026-11-27 漏過一次），再 `touch /tmp/rc_notification/flash_firmware; kill -USR1 1`，寫入約 70 秒後自己重開（v2026.11.27 在 D3 實測）。刷之前核對 SHA256。2026-11-20 刷 aa56cfc 時寫入成功但沒自己重開起來（偶發，拔電重插後正常），刷完 5 分鐘沒回來就請使用者重插
-- **小米 CR6608 是使用者正在用的主路由器，不能動**；要等 D3 能接手後才刷（第 5.4 節）
+- **小米 CR6608**：2026-12-17 起是 5.10 的測試機（PB-Boot；救援：按住 Reset 插電，電腦設 192.168.1.2，開 `http://192.168.1.1` 上傳 trx）。刷機一次只能有一個流程
 - 使用者的網路：上游路由器發私有 IPv4（10.0.0.x），有部分 IPv6
 - 改到網路、Wi-Fi、管理密碼、LAN IP、刷機之前要先問使用者；輸入密碼的動作由使用者自己做
 
@@ -94,7 +97,7 @@ git pull
 | **QDMA／硬體 QoS** | **已捨棄（6959e79）**：實測 CPU 約 3 倍、沒有改善，介面與 `hw_qos_*` 都已移除，hw_nat 只帶 `wan_vid` 載入。不要再加回來 | `rc/src/net.c` |
 | **QDMA／PDMA** | 核心選項 `CONFIG_RAETH_PDMA_TX` 可以改回 PDMA（預設關）。D3 的有線問題跟 QDMA 無關（實測過），維持 QDMA | `raeth/raeth_config.h` |
 | **黑潮 DNS 整合** | 官方 Linux 通用包＋UCI 文字模式；dnsmasq 照常佔 53 埠、轉給 127.0.0.1:5335；保護程式用 `kuroshio health`（讀只有埠號的 `/tmp/kuroshio/probe.uci`，使用者存壞設定也不會誤判）；改設定走 rc `restart_kuroshio` → `kuroshio.sh reload`（SIGHUP）；後台經 `/kuroshio_api.cgi` 轉接管理 API（白名單同 OpenWrt 的 rpcd.sh，動作只收 POST＋login_safe）；nvram 覆蓋 UCI 的對照表在 HANDOFF-UI 第 13.4 節 | `trunk/user/kuroshio/`、`httpd/src/web_ex.c`（`kuroshio_api_*`） |
-| **黑潮 DNS 的負載保護**（2026-11-25 收尾壓測後） | ① `run_loop` 把黑潮放進記憶體 cgroup `/sys/fs/cgroup/memory/kuroshio`（核心 `CONFIG_MEMCG=y`，開機已掛載），上限 nvram `kuroshio_mem_limit`（MB；空白／0＝實體記憶體 80%、最少 64 MB；-1＝不限）；超過時只停掉黑潮、守護程序 2 秒後重啟。`run_loop &` 是子 shell，`$$` 是父程序，所以用 `read < /proc/self/stat` 取自己的 PID；② 看門狗的 `kuroshio health` 本身花 5 秒以上就直接改用業者 DNS（busybox 沒有 timeout）；③ 防火牆 raw 表：lo，以及區網送到路由器 IP 的 UDP 53 與回覆不進連線追蹤（`fw_dns_notrack`，預設 1，defaults.c 有；**`nvram_safe_get_int` 在 nvram 沒有值時回 0、不用預設值**，所以程式裡另外把空字串當 1；要 `iptable_raw`、`xt_CT` 模組，iptables 的 `CT --notrack` 要先載入 `xt_CT` 才認得）；④ dnsmasq `dns-forward-max=512` 寫在 `/tmp/kuroshio/dnsmasq.conf`，使用者自己的 dnsmasq.conf 有設就不加（重複設定 dnsmasq 起不來）。⑤ 看門狗 `nice -n -10`，每圈只開一個 `date`；⑥ ≥256 MB 機型 `nf_max_conn` 預設 65,536（e4b7422；只影響新裝／恢復出廠，已有值的要在後台改；128 MB 維持 16,384）——黑潮每秒 200 筆新網域時往上游的 UDP 53 就有 1 萬多筆追蹤。**CR6608（128 MB）上限約 100 MB，還沒實測黑潮平常用多少**。D3 實測結果見桌面 `韌體結果-7號單-P1到P4.md`。**已知但不改**：經 dnsmasq 的快取命中每秒約 850 筆就頂到上限（dnsmasq 單執行緒、`cache-size=0` 只轉送，用滿 1 核），黑潮自己每秒 2,000 筆以上；家用用不到。開 dnsmasq 快取會繞過黑潮的短 TTL 與統計，讓區網直接打黑潮要動 53 埠與 DHCP 名稱解析，風險大於好處。**後台表單的 nvram 會蓋掉 UCI**：`kuroshio_doh` → `doh.enabled`／`http3`、`kuroshio_domain` → `tls.domain`，直接改 `/etc/storage/kuroshio/kuroshio.uci` 的這幾項沒有用；另外黑潮自己的 UCI 轉換（`kuroshio-config/src/uci.rs`）會忽略 `config site` 的 `enabled`、`hostname`，公開頁的網域一律用 `tls.domain`（9 號單測公開頁時踩到） | `trunk/user/kuroshio/kuroshio.sh`、`rc/src/firewall_ex.c`（`ipt_raw_rules`） |
+| **黑潮 DNS 的負載保護**（2026-11-25 收尾壓測後） | ① `run_loop` 把黑潮放進記憶體 cgroup `/sys/fs/cgroup/memory/kuroshio`（核心 `CONFIG_MEMCG=y`，開機已掛載），上限 nvram `kuroshio_mem_limit`（MB；空白／0＝實體記憶體 80% 與「啟動時可用記憶體 − 32 MB」取小的（2026-12-17 CR6608 長測整台耗盡後加上），最少 64 MB；-1＝不限）；超過時只停掉黑潮、守護程序 2 秒後重啟。`run_loop &` 是子 shell，`$$` 是父程序，所以用 `read < /proc/self/stat` 取自己的 PID；② 看門狗的 `kuroshio health` 本身花 5 秒以上就直接改用業者 DNS（busybox 沒有 timeout）；③ 防火牆 raw 表：lo，以及區網送到路由器 IP 的 UDP 53 與回覆不進連線追蹤（`fw_dns_notrack`，預設 1，defaults.c 有；**`nvram_safe_get_int` 在 nvram 沒有值時回 0、不用預設值**，所以程式裡另外把空字串當 1；要 `iptable_raw`、`xt_CT` 模組，iptables 的 `CT --notrack` 要先載入 `xt_CT` 才認得）；④ dnsmasq `dns-forward-max=512` 寫在 `/tmp/kuroshio/dnsmasq.conf`，使用者自己的 dnsmasq.conf 有設就不加（重複設定 dnsmasq 起不來）。⑤ 看門狗 `nice -n -10`，每圈只開一個 `date`；⑥ ≥256 MB 機型 `nf_max_conn` 預設 65,536（e4b7422；只影響新裝／恢復出廠，已有值的要在後台改；128 MB 維持 16,384）——黑潮每秒 200 筆新網域時往上游的 UDP 53 就有 1 萬多筆追蹤。**CR6608（128 MB）上限約 100 MB，還沒實測黑潮平常用多少**。D3 實測結果見桌面 `韌體結果-7號單-P1到P4.md`。**已知但不改**：經 dnsmasq 的快取命中每秒約 850 筆就頂到上限（dnsmasq 單執行緒、`cache-size=0` 只轉送，用滿 1 核），黑潮自己每秒 2,000 筆以上；家用用不到。開 dnsmasq 快取會繞過黑潮的短 TTL 與統計，讓區網直接打黑潮要動 53 埠與 DHCP 名稱解析，風險大於好處。**後台表單的 nvram 會蓋掉 UCI**：`kuroshio_doh` → `doh.enabled`／`http3`、`kuroshio_domain` → `tls.domain`，直接改 `/etc/storage/kuroshio/kuroshio.uci` 的這幾項沒有用；另外黑潮自己的 UCI 轉換（`kuroshio-config/src/uci.rs`）會忽略 `config site` 的 `enabled`、`hostname`，公開頁的網域一律用 `tls.domain`（9 號單測公開頁時踩到） | `trunk/user/kuroshio/kuroshio.sh`、`rc/src/firewall_ex.c`（`ipt_raw_rules`） |
 | **黑潮 DNS 積極劫持**（2026-12-05，照 OpenWrt 的 `takeover.sh`） | nvram `kuroshio_takeover`：空＝dnsmasq 上游、`hijack`＝積極劫持（`is_kuroshio_hijack()`，黑潮沒開時不作用）。IPv4：DHCP 發路由器 IP（`dhcp_dns1_x` 等不發）、nat PREROUTING 53 DNAT 到 lan_ip（同 `redirect_all_dns`）。IPv6：br0 加 ULA `<tw_lan_ula 前綴>1/64`（跟 NAT66 共用由 MAC 算的前綴），RA 用 dnsmasq `constructor:br0` 照常發、`option6:23` 發 `[ULA]`，ip6tables nat PREROUTING 53 **DNAT** 到 `[ULA]:53`——核心沒有 `IP6_NF_TARGET_REDIRECT`，只有 `NF_NAT_IPV6=m`、`IP6_NF_NAT=m`，要先 `module_smart_load("ip6table_nat")`。ULA 由 `tw_kuro_ula_check()` 補：watchdog 約每 10 秒呼叫（`tw_nat66_check` 開頭），被拿掉會補回；位址記在暫存 nvram `kuroshio_ula`（這次開機加過的位址，後台也用它顯示）。**關掉積極劫持時位址留到重新開機**（同 OpenWrt 的 ULA 一直都在）：Windows 經 DHCPv6 記住的 IPv6 DNS 就是這個位址，最久一天才更新，拿掉的話這段期間 IPv6 DNS 查不到；`nat66_disable` 在 `kuroshio_ula` 有值時也不拿掉。狀態不能放程序自己的變數：watchdog 與 rc 的防火牆、DHCP 程序都會呼叫（v2026.12.05 用 static 變數，rc 程序加的位址 watchdog 不知道，D3 實測時發現）。dnsmasq 是 `bind-dynamic`＋`interface=br0`，ULA 加上去自動聽。查詢一律經 dnsmasq→黑潮，保護程式照常能改用業者 DNS。黑潮主程式掛掉時 `run_loop` 2 秒後重新啟動，保護程式同時暫時改用業者 DNS（D3 實測：停掉 3 秒後接管回來）。D3 實測（2026-12-05，v2026.12.05）：IPv4／IPv6 的 UDP、TCP 送往 8.8.8.8、1.1.1.1、Google／Cloudflare IPv6 DNS 都轉回路由器、拿到黑潮的 0.0.0.0／`::`；ULA 被刪掉後補回；關掉後規則與 DHCP 選項還原 | `rc/src/services_ex.c`、`firewall_ex.c`（`ip6t_nat_rules`）、`tw_nat66.c`、`www/.../tw_kuro_conf.js`（`hijackPanel`） |
 | **硬體 NAT 殘留標記** | raeth 送出時看 `skb->head`／尾端的 FOE 標記決定要不要送進 PPE；Wi-Fi 卸載的 ping-pong 回來時把 **VLAN ID 當介面編號**（`dst_port[]` 依註冊順序：0＝eth2、1＝ra0、2＝ra1…，D3 的 LAN＝VLAN 1）。新配置的 skb 原本不清這塊 → 本機送出的封包會被轉錯，BPDU 因此讓 2.4G 被 STP 封鎖。d333736 在 `__alloc_skb`／`__netdev_alloc_skb`／`__napi_alloc_skb` 清掉，ping-pong 遇到非 IP 框丟掉並記錄 `HNAT: drop non-IP frame`。改 skb 配置或 hw_nat 前先讀 WIFI-STABILITY「STP 誤判的根因」 | `linux-4.4.x/net/core/skbuff.c`、`net/nat/hw_nat/ra_nat.c` |
 | **Wi-Fi BPDU 擋法** | 第二層保險（根因已在 d333736 修掉），nvram `tw_wifi_bpdu` 0／1／2（預設 2＝收送都擋）。規則在 `tw_wifi_bpdu_rules()`（`restart_guest_lan_isolation` 清空 ebtables 後呼叫）；watchdog `tw_wifi_bpdu_check()` 看 ebtables 計數與 hw_nat 保險計數，增加就跑 `/sbin/tw-bpdu-snap` 寫 `/etc/storage/tw-diag/bpdu-events.log`。韌體的 ebtables 原本沒有 log 擴充，`extensions/ebt_log.c` 是補回的最小版（靜態編譯會改名每行第一個「底線 init」，檔案裡別再出現） | `rc/src/tw_wifibpdu.c`、`scripts/files/sbin/tw-bpdu-snap`、`ebtables-2.0.10-4/extensions/ebt_log.c` |
@@ -179,8 +182,8 @@ git pull
 - D3 連線追蹤表、D5 事件時間軸、D6 頻道忙碌率：**不做**（2026-11-19，只留跟漫遊有關的資料）；D4 每台 Wi-Fi 裝置訊號／速率併入 KVR R1。資料只存記憶體，不寫 Flash
 
 ### 5.4 CR6608（H2）
-- 使用者的主路由器，**D3 接手後才刷**
-- 要確認：有線（雙 GMAC＋QDMA，跟使用者舊版 PDMA 不同）、Wi-Fi 6、黑潮 RWFS 模式（UBIFS）與 256 MB 記憶體、超頻版
+- 2026-12-17 移到 5.10 並在實機驗證（開機、NAND、nvram 與 RWFS 跟 4.4 相容、PPPoE、有線、2.4G／5G、硬體 NAT、黑潮 RWFS 模式、超頻版長測與壓測），紀錄與還沒驗證的部分在 `docs/CR660X-510.md` 第 8、9 節
+- 還沒驗證：有線吞吐量的定論（區網 iperf）、LAN 每一孔與 MOD 孔、11k/v/r、LED、按鍵、刷回 4.4 後設定能完整讀回、5.10 少約 20 MB 可用記憶體的原因
 - CR6608 的設定與使用者舊倉庫的比對已做過（雲端紀錄）：裝置樹、機型、核心設定都相同
 
 ### 5.5 Wi-Fi 與漫遊（ROADMAP I 章）

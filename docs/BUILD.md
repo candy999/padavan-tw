@@ -17,14 +17,14 @@ sudo apt-get install -y bc libssl-dev libelf-dev kmod pkg-config libgcrypt20-dev
 先組出 5.10 核心樹（下載 kernel.org 5.10.276 與 OpenWrt 的 MT7621 補丁，再放入 padavan 的驅動），再編韌體：
 
 ```bash
-MODE=prepare bash tools/kernel-510/build.sh
+BOARD=NEWIFI3 MODE=prepare bash tools/kernel-510/build.sh
 ```
 
 ```bash
 make NEWIFI3-K510
 ```
 
-要超頻版就加 `OC=1000`。第一次會自動下載預編好的 musl 工具鏈。韌體會出現在 `trunk/images/`。4.4 的機型（`make CR660x`、`make K2P` 等）請到 `legacy/4.4` 分支編譯。
+小米 CR660x 換成 `BOARD=CR660x MODE=prepare bash tools/kernel-510/build.sh` 與 `make CR660x-K510`（換機型要重新 prepare）。要超頻版就加 `OC=1000`。第一次會自動下載預編好的 musl 工具鏈。韌體會出現在 `trunk/images/`。其他 4.4 的機型（`make K2P` 等）請到 `legacy/4.4` 分支編譯。
 
 設定檔的組合方式：
 
