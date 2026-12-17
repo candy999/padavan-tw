@@ -2191,6 +2191,15 @@ int forward_config(struct net_device *dev)
 		dev->features &= ~NETIF_F_IP_CSUM;
 	}
 
+	/* padavan-tw：硬體 NAT 已載入（掛勾在）時，收包仍要先經過 PPE（單播／廣播／多播／其他都轉給 PPE＝0x4444，
+	 * 同 hw_nat 的 set_gdma_fwd）。原本 eth2 關掉再打開（ei_open）會把轉送改回直送 CPU，
+	 * 之後硬體 NAT 等於失效，直到 hw_nat 重新載入 */
+	if (READ_ONCE(ra_sw_nat_hook_rx)) {
+		reg_val = (reg_val & ~0x7777) | 0x4444;
+		if (ei_local->features & FE_GE2_SUPPORT)
+			reg_val2 = (reg_val2 & ~0x7777) | 0x4444;
+	}
+
 	sys_reg_write(GDMA1_FWD_CFG, reg_val);
 	sys_reg_write(CDMA_CSG_CFG, reg_csg);
 	if (ei_local->features & FE_GE2_SUPPORT)

@@ -3986,8 +3986,15 @@ defined(CONFIG_MT7610_AP_MESH)
 	} else {
 #if defined(CONFIG_RA_HW_NAT_WIFI_NEW_ARCH)
 		int j = 0;
-		dev_put(dst_port[DP_GMAC1]);
-		dev_put(dst_port[DPORT_GMAC2]);
+		/* padavan-tw：載入時 eth2（和雙 GMAC 的 eth3）各 ra_dev_get_by_name 一次，這裡各放一次。
+		 * 原本固定放兩次：單一 GMAC（D3）沒編 eth3 那段，DPORT_GMAC2 停在 0、跟 DP_GMAC1 同一格，
+		 * eth2 每卸載一次就多放一次（開機的 hwnat_prealloc_at_boot 也會載入再卸載） */
+		if (dst_port[DP_GMAC1])
+			dev_put(dst_port[DP_GMAC1]);
+#ifdef CONFIG_RAETH_GMAC2
+		if (DPORT_GMAC2 != DP_GMAC1 && dst_port[DPORT_GMAC2])
+			dev_put(dst_port[DPORT_GMAC2]);
+#endif
 		for (j = 0; j < MAX_IF_NUM; j++) {
 			if (dst_port[j] != NULL)
 				dst_port[j] = NULL;
