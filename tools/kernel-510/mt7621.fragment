@@ -93,3 +93,7 @@ CONFIG_IP_SET_HASH_IP=m
 CONFIG_IP_SET_HASH_MAC=m
 CONFIG_IP_SET_HASH_NET=m
 CONFIG_NETFILTER_XT_SET=m
+# madvise／fadvise：上游 Padavan 的 4.4 機型設定全部關掉（CONFIG_EXPERT 下的選項），5.10 照抄進來。
+# 關掉時 madvise() 回 ENOSYS（MIPS 的 89），mimalloc 的 decommit／purge 全部失敗，黑潮讓出的記憶體永遠還不回系統
+# （2026-12-18 黑潮 3.6.6 第四輪第二節：MIMALLOC_SHOW_ERRORS 一開機就 3,961 行「cannot decommit OS memory (error: 89)」）。
+CONFIG_ADVISE_SYSCALLS=y
