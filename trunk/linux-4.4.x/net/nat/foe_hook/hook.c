@@ -24,6 +24,9 @@ int (*ra_sw_nat_hook_rx)(struct sk_buff *skb) = NULL;
 EXPORT_SYMBOL(ra_sw_nat_hook_rx);
 int (*ra_sw_nat_hook_tx)(struct sk_buff *skb, int gmac_no) = NULL;
 EXPORT_SYMBOL(ra_sw_nat_hook_tx);
+/* padavan-tw：raeth 的 ei_close 重設整個 FE＋PPE 後，ei_open 用這個叫 hw_nat 把 PPE 設定補回 */
+void (*ra_sw_nat_hook_fe_reinit)(void) = NULL;
+EXPORT_SYMBOL(ra_sw_nat_hook_fe_reinit);
 
 void (*ppe_dev_register_hook)(struct net_device *dev);
 EXPORT_SYMBOL(ppe_dev_register_hook);

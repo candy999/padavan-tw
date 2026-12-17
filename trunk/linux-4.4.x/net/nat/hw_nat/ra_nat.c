@@ -3515,12 +3515,21 @@ void ppe_setfoe_ebl(uint32_t foe_ebl)
 	reg_write(PPE_FLOW_SET, ppe_flow_set);
 }
 
+static void ppe_setfoe_cfg(uint32_t hash_mode);
+
 static int ppe_setfoe_hash_mode(uint32_t hash_mode, struct device *dev)
 {
 	/* Allocate FOE table base */
 	if (!foe_alloc_tbl(FOE_4TB_SIZ, dev))
 		return 0;
 
+	ppe_setfoe_cfg(hash_mode);
+	return 1;
+}
+
+/* padavan-tw：PPE_FOE_CFG／雜湊種子的設定抽出來，FE 重設後（tw_ppe_fe_reinit）要再設一次 */
+static void ppe_setfoe_cfg(uint32_t hash_mode)
+{
 	switch (FOE_4TB_SIZ) {
 	case 1024:
 		reg_modify_bits(PPE_FOE_CFG, FOE_TBL_SIZE_1K, 0, 3);
@@ -3564,8 +3573,6 @@ static int ppe_setfoe_hash_mode(uint32_t hash_mode, struct device *dev)
 
 	/* Set action for FOE search miss */
 	reg_modify_bits(PPE_FOE_CFG, FWD_CPU_BUILD_ENTRY, 4, 2);
-
-	return 1;
 }
 
 static void ppe_setage_out(void)
@@ -4627,6 +4634,31 @@ static int wh2_netevent_handler(struct notifier_block *unused,
 static struct notifier_block Hnat_netevent_nb __read_mostly = {
         .notifier_call = wh2_netevent_handler,
 };
+/* padavan-tw：raeth 的 ei_close 用 fe_reset() 連 PPE 一起重設（eth2 關掉再打開時），PPE 的表格位址、
+ * 雜湊、啟用、綁定速率、GDMA 轉送全部變回預設，hw_nat 卻還載著、掛勾照跑。raeth 的 ei_open 透過
+ * ra_sw_nat_hook_fe_reinit 叫這裡，照 ppe_init_mod 的順序把暫存器設定補回（表格記憶體沿用，內容清空：
+ * 重設前綁定的條目已經不能信）。在 rtnl 鎖內被呼叫 */
+static void tw_ppe_fe_reinit(void)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&tw_bind_lock, flags);	/* 不跟正在綁定的封包搶同一張表 */
+	reg_write(PPE_FOE_BASE, ppe_phy_foe_base);
+	memset(ppe_foe_base, 0, FOE_4TB_SIZ * sizeof(struct foe_entry));
+	foe_mark_bad_entries();
+	spin_unlock_irqrestore(&tw_bind_lock, flags);
+
+	ppe_setfoe_cfg(DFL_FOE_HASH_MODE);
+	ppe_set_fp_BMAP();
+	ppe_set_ip_prot();
+	ppe_set_cache_ebl();
+	ppe_set_sw_vlan_chk(0);
+	foe_ac_update_ebl(1);
+	ppe_eng_start();
+	set_gdma_fwd(1);
+	pr_info("hw_nat：FE 重設後已補回 PPE 設定\n");
+}
+
 /*PPE Enabled: GMAC<->PPE<->CPU*/
 /*PPE Disabled: GMAC<->CPU*/
 static int32_t ppe_init_mod(void)
@@ -4695,6 +4727,7 @@ static int32_t ppe_init_mod(void)
 	}
 #endif
 	set_gdma_fwd(1);
+	ra_sw_nat_hook_fe_reinit = tw_ppe_fe_reinit;	/* padavan-tw：見 tw_ppe_fe_reinit */
 
 #if defined(CONFIG_RALINK_MT7620)
 /*For FastPath disable crc check*/
@@ -4720,6 +4753,11 @@ static int32_t ppe_init_mod(void)
 static void ppe_cleanup_mod(void)
 {
 	NAT_PRINT("Ralink HW NAT Module Disabled\n");
+
+	/* padavan-tw：先拿掉 FE 重設的掛勾；rtnl 鎖住，確定沒有 ei_open 正在呼叫本模組 */
+	rtnl_lock();
+	ra_sw_nat_hook_fe_reinit = NULL;
+	rtnl_unlock();
 
 	/* Set GMAC fowrards packet to CPU */
 #if defined(CONFIG_RALINK_MT7620)

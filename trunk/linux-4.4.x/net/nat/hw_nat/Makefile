@@ -15,10 +15,11 @@ ifeq ($(CONFIG_PPE_MCAST),y)
 hw_nat-objs += mcast_tbl.o
 endif
 
+# padavan-tw：EXTRA_CFLAGS 是舊寫法（新核心的 kbuild 不保證認），改成 ccflags-y，4.4 與 5.10 編出來一樣
 ifeq ($(CONFIG_RAETH_GMAC2),y)
-	EXTRA_CFLAGS += -DCONFIG_PSEUDO_SUPPORT
+	ccflags-y += -DCONFIG_PSEUDO_SUPPORT
 endif
 
 ifeq ($(CONFIG_MTK_EMI_7622),y)
-	EXTRA_CFLAGS += -DCONFIG_ARCH_MT7622
+	ccflags-y += -DCONFIG_ARCH_MT7622
 endif

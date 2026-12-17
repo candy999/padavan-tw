@@ -2191,15 +2191,6 @@ int forward_config(struct net_device *dev)
 		dev->features &= ~NETIF_F_IP_CSUM;
 	}
 
-	/* padavan-tw：硬體 NAT 已載入（掛勾在）時，收包仍要先經過 PPE（單播／廣播／多播／其他都轉給 PPE＝0x4444，
-	 * 同 hw_nat 的 set_gdma_fwd）。原本 eth2 關掉再打開（ei_open）會把轉送改回直送 CPU，
-	 * 之後硬體 NAT 等於失效，直到 hw_nat 重新載入 */
-	if (READ_ONCE(ra_sw_nat_hook_rx)) {
-		reg_val = (reg_val & ~0x7777) | 0x4444;
-		if (ei_local->features & FE_GE2_SUPPORT)
-			reg_val2 = (reg_val2 & ~0x7777) | 0x4444;
-	}
-
 	sys_reg_write(GDMA1_FWD_CFG, reg_val);
 	sys_reg_write(CDMA_CSG_CFG, reg_csg);
 	if (ei_local->features & FE_GE2_SUPPORT)
@@ -2581,6 +2572,17 @@ int ei_open(struct net_device *dev)
 #endif
 	forward_config(dev);
 
+	/* padavan-tw：eth2 關掉時 ei_close 的 fe_reset() 連 PPE 一起重設（表格位址、啟用、雜湊、GDMA 轉送全沒了），
+	 * hw_nat 還載著、掛勾照跑：Wi-Fi 卸載把收到的封包經 eth2 送去已經沒設定的 PPE，全部不見；
+	 * 2026-12-17 CR6608（4.4，hw_nat_mode=1）eth2 down/up 後有線、Wi-Fi 對路由器的單播全斷，只剩 DHCP 廣播會通。
+	 * hw_nat 載入時登記了重新初始化函式，這裡叫它把 PPE 設定與 GDMA 轉送補回。rtnl 鎖住，卸載時清掉不會撞到 */
+	{
+		void (*nat_reinit)(void) = READ_ONCE(ra_sw_nat_hook_fe_reinit);
+
+		if (nat_reinit)
+			nat_reinit();
+	}
+
 	if ((ei_local->chip_name == MT7623_FE) &&
 	    (ei_local->features & FE_HW_LRO)) {
 		ei_local->kreset_task =
@@ -2591,6 +2593,11 @@ int ei_open(struct net_device *dev)
 	}
 
 	netif_start_queue(dev);
+	/* padavan-tw：ei_close 也停了 eth3（GMAC2 虛擬介面）的送出佇列，原本 ei_open 不會叫回來，
+	 * eth3 介面還是 UP、核心不會再呼叫 virtualif_open，WAN 從此送不出去 */
+	if ((ei_local->features & FE_GE2_SUPPORT) && ei_local->pseudo_dev &&
+	    (ei_local->pseudo_dev->flags & IFF_UP))
+		netif_wake_queue(ei_local->pseudo_dev);
 
 	fe_int_enable(dev);
 
