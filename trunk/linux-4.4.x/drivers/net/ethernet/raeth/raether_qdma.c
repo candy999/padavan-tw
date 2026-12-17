@@ -168,10 +168,12 @@ bool qdma_tx_desc_alloc(void)
 	unsigned int txd_idx;
 	int i = 0;
 
-	ei_local->txd_pool =
-	    dma_alloc_coherent(&ei_local->qdma_pdev->dev,
-			       QTXD_LEN * num_tx_desc,
-			       &ei_local->phy_txd_pool, GFP_KERNEL);
+	/* padavan-tw：第一次配置後就留著，eth2 關掉再打開時重用（見 fe_qdma_tx_dma_deinit） */
+	if (!ei_local->txd_pool)
+		ei_local->txd_pool =
+		    dma_alloc_coherent(&ei_local->qdma_pdev->dev,
+				       QTXD_LEN * num_tx_desc,
+				       &ei_local->phy_txd_pool, GFP_KERNEL);
 	pr_err("txd_pool=%p phy_txd_pool=%p\n", ei_local->txd_pool,
 	       (void *)ei_local->phy_txd_pool);
 
@@ -179,6 +181,7 @@ bool qdma_tx_desc_alloc(void)
 		pr_err("adapter->txd_pool allocation failed!\n");
 		return 0;
 	}
+	memset(ei_local->txd_pool, 0, QTXD_LEN * num_tx_desc);
 	pr_err("ei_local->skb_free start address is 0x%p.\n",
 	       ei_local->skb_free);
 	/* set all txd_pool_info to 0. */
@@ -440,25 +443,39 @@ bool fq_qdma_init(struct net_device *dev)
 	dma_addr_t phy_free_page_head;
 	int i;
 
-	free_head = dma_alloc_coherent(&ei_local->qdma_pdev->dev,
-				       NUM_QDMA_PAGE *
-				       QTXD_LEN, &phy_free_head, GFP_KERNEL);
+	/* padavan-tw：FQ 要 1 MB 連續記憶體。原本每次 eth2 打開都重新配置、關掉就放掉，
+	 * 2026-12-17 CR6608（4.4）開機十幾分鐘後第 3 次關開就配不到（DMA 區已經沒有 1 MB 的連續空間），
+	 * eth2 從此打不開、有線與 WAN 全斷。改成第一次配置後一直留著重用 */
+	if (ei_local->free_head && ei_local->free_page_head) {
+		free_head = ei_local->free_head;
+		phy_free_head = ei_local->phy_free_head;
+		free_page_head = ei_local->free_page_head;
+		phy_free_page_head = ei_local->phy_free_page_head;
+	} else {
+		free_head = dma_alloc_coherent(&ei_local->qdma_pdev->dev,
+					       NUM_QDMA_PAGE *
+					       QTXD_LEN, &phy_free_head, GFP_KERNEL);
 
-	if (unlikely(!free_head)) {
-		pr_err("QDMA FQ decriptor not available...\n");
-		return 0;
+		if (unlikely(!free_head)) {
+			pr_err("QDMA FQ decriptor not available...\n");
+			return 0;
+		}
+
+		free_page_head =
+		    dma_alloc_coherent(&ei_local->qdma_pdev->dev,
+				       NUM_QDMA_PAGE * QDMA_PAGE_SIZE,
+				       &phy_free_page_head, GFP_KERNEL);
+
+		if (unlikely(!free_page_head)) {
+			pr_err("QDMA FQ page not available...\n");
+			dma_free_coherent(&ei_local->qdma_pdev->dev,
+					  NUM_QDMA_PAGE * QTXD_LEN,
+					  free_head, phy_free_head);
+			free_head = NULL;
+			return 0;
+		}
 	}
 	memset(free_head, 0x0, QTXD_LEN * NUM_QDMA_PAGE);
-
-	free_page_head =
-	    dma_alloc_coherent(&ei_local->qdma_pdev->dev,
-			       NUM_QDMA_PAGE * QDMA_PAGE_SIZE,
-			       &phy_free_page_head, GFP_KERNEL);
-
-	if (unlikely(!free_page_head)) {
-		pr_err("QDMA FQ page not available...\n");
-		return 0;
-	}
 	for (i = 0; i < NUM_QDMA_PAGE; i++) {
 		free_head[i].txd_info1.SDP =
 		    (phy_free_page_head + (i * QDMA_PAGE_SIZE));
@@ -1187,23 +1204,9 @@ void fe_qdma_tx_dma_deinit(struct net_device *dev)
 	struct END_DEVICE *ei_local = netdev_priv(dev);
 	int i;
 
-	/* free TX Ring（padavan-tw：放掉後指標清成 NULL，重複關閉或開到一半失敗時不會放兩次） */
-	if (ei_local->txd_pool)
-		dma_free_coherent(&ei_local->qdma_pdev->dev,
-				  num_tx_desc * QTXD_LEN,
-				  ei_local->txd_pool, ei_local->phy_txd_pool);
-	ei_local->txd_pool = NULL;
-	if (ei_local->free_head)
-		dma_free_coherent(&ei_local->qdma_pdev->dev,
-				  NUM_QDMA_PAGE * QTXD_LEN,
-				  ei_local->free_head, ei_local->phy_free_head);
-	ei_local->free_head = NULL;
-	if (ei_local->free_page_head)
-		dma_free_coherent(&ei_local->qdma_pdev->dev,
-				  NUM_QDMA_PAGE * QDMA_PAGE_SIZE,
-				  ei_local->free_page_head,
-				  ei_local->phy_free_page_head);
-	ei_local->free_page_head = NULL;
+	/* padavan-tw：TX 描述子（128 KB）與 FQ（約 1 MB）都要大塊連續記憶體，開久了碎片化就配不到，
+	 * 所以關閉時不放掉，留給下次打開重用（qdma_tx_desc_alloc、fq_qdma_init 會清零重建）。
+	 * 硬體 DMA 在這之前已經停了（ei_close 先停 DMA、做完 fe_reset 才呼叫這裡） */
 
 	/* free TX data */
 	for (i = 0; i < num_tx_desc; i++) {
