@@ -18,6 +18,7 @@
 #include "raeth_config.h"
 
 extern int (*ra_sw_nat_hook_rx)(struct sk_buff *skb);
+extern void (*ra_sw_nat_hook_fe_reinit)(void);	/* padavan-tw：見 ra_nat.c tw_ppe_fe_reinit */
 extern int (*ra_sw_nat_hook_tx)(struct sk_buff *skb, int gmac_no);
 #if defined(CONFIG_RA_HW_NAT_WIFI_NEW_ARCH)
 extern void (*ppe_dev_register_hook)(struct net_device *dev);
