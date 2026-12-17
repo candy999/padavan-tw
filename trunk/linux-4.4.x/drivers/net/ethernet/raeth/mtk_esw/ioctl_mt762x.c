@@ -1806,6 +1806,11 @@ static void esw_link_status_changed_state(u32 port_id, int port_link)
 
 int esw_ioctl_init_post(void)
 {
+	/* padavan-tw：這裡會重寫整張 VLAN 表、埠隔離並清 MAC 表，原本沒有拿 esw_access_mutex。
+	 * 開機時沒人同時用交換器所以沒事；eth2 執行中再打開（ei_open）時，rc 的連線偵測、流量統計、MOD 偵測
+	 * 正透過 ioctl 讀交換器，兩邊的暫存器存取會交錯（交換器暫存器要分三次 MDIO 存取，見 mii_mgr.c） */
+	mutex_lock(&esw_access_mutex);
+
 	/* configure bridge isolation mode via forwards mask */
 	esw_mask_bridge_isolate(g_wan_bridge_mode, g_wan_bwan_isolation);
 
@@ -1826,6 +1831,8 @@ int esw_ioctl_init_post(void)
 
 	atomic_set(&g_switch_inited, 1);
 	atomic_set(&g_switch_allow_irq, 1);
+
+	mutex_unlock(&esw_access_mutex);
 
 	return 0;
 }

@@ -779,6 +779,15 @@ module_param(tw_bind_vlan_fixed, ulong, 0444);
 module_param(tw_ka_uc, ulong, 0444);
 module_param(tw_ka_mc, ulong, 0444);
 
+/* padavan-tw：eth2 關閉期間（raeth ei_close → ei_open 之間）PPE 被重設、還沒補回設定，這段時間收送掛勾一律
+ * 直接放行（回傳 1＝照一般路徑走），不碰表格、不把 Wi-Fi 收到的封包轉進 PPE。見 tw_ppe_fe_down／tw_ppe_fe_reinit。
+ * tw_fe_down_cnt／tw_fe_reinit_cnt：退出、補回各做了幾次（/sys/module/hw_nat/parameters/ 可讀，驗證用） */
+static int tw_ppe_down;
+module_param(tw_ppe_down, int, 0444);
+static unsigned long tw_fe_down_cnt, tw_fe_reinit_cnt;
+module_param(tw_fe_down_cnt, ulong, 0444);
+module_param(tw_fe_reinit_cnt, ulong, 0444);
+
 /* padavan-tw：追蹤記錄（預設關）。echo 1 > /sys/module/hw_nat/parameters/tw_trace 打開：
  * 443 埠連線綁定時、以及交回 CPU 卻不是送往 Wi-Fi 時，各印一行（TWHNAT 開頭） */
 static int tw_trace;
@@ -1348,6 +1357,10 @@ int32_t ppe_rx_handler(struct sk_buff *skb)
 	unsigned int addr = 0;
 	unsigned int src_ip = 0;
 #endif
+	/* padavan-tw：PPE 被重設、還沒補回設定：直接交給核心（Wi-Fi 收到的不轉進 PPE，照一般橋接／路由走） */
+	if (unlikely(READ_ONCE(tw_ppe_down)))
+		return 1;
+
 	if (debug_level >= 7)
 		foe_dump_pkt(skb);
 
@@ -3118,6 +3131,10 @@ int32_t ppe_tx_handler(struct sk_buff *skb, int gmac_no)
 #if defined(CONFIG_PPE_MIB)
 	int count = 100000;
 #endif
+	/* padavan-tw：PPE 被重設、還沒補回設定：不綁定、不碰表格，照常送出 */
+	if (unlikely(READ_ONCE(tw_ppe_down)))
+		return 1;
+
 	which_region = tx_decide_which_region(skb);
 	if (which_region == ALL_INFO_ERROR) {
 		if (pr_debug_ratelimited())
@@ -4656,7 +4673,23 @@ static void tw_ppe_fe_reinit(void)
 	foe_ac_update_ebl(1);
 	ppe_eng_start();
 	set_gdma_fwd(1);
+	tw_fe_reinit_cnt++;
+	WRITE_ONCE(tw_ppe_down, 0);	/* 設定都補回了，掛勾恢復運作 */
 	pr_info("hw_nat：FE 重設後已補回 PPE 設定\n");
+}
+
+/* padavan-tw：raeth 的 ei_close 在重設 FE／PPE 之前叫這裡（rtnl 鎖內、可以睡）。
+ * 原本 eth2 關掉時 hw_nat 完全不知情：掛勾照跑、GDMA 還指著 PPE、表格裡的綁定還在，接著 PPE 被重設。
+ * 這裡先讓 hw_nat 退出資料路徑，順序同 ppe_cleanup_mod：掛勾改成直接放行 → GDMA 改回直送 CPU → PPE 關掉
+ * → 等正在掛勾裡跑的封包都跑完。之後到 tw_ppe_fe_reinit 之前，沒有任何封包會經過本模組的處理 */
+static void tw_ppe_fe_down(void)
+{
+	WRITE_ONCE(tw_ppe_down, 1);
+	set_gdma_fwd(0);
+	ppe_setfoe_glocfg_ebl(0);
+	synchronize_net();
+	tw_fe_down_cnt++;
+	pr_info("hw_nat：eth2 關閉，PPE 先停用（重新打開後補回）\n");
 }
 
 /*PPE Enabled: GMAC<->PPE<->CPU*/
@@ -4728,6 +4761,7 @@ static int32_t ppe_init_mod(void)
 #endif
 	set_gdma_fwd(1);
 	ra_sw_nat_hook_fe_reinit = tw_ppe_fe_reinit;	/* padavan-tw：見 tw_ppe_fe_reinit */
+	ra_sw_nat_hook_fe_down = tw_ppe_fe_down;	/* padavan-tw：見 tw_ppe_fe_down */
 
 #if defined(CONFIG_RALINK_MT7620)
 /*For FastPath disable crc check*/
@@ -4757,6 +4791,7 @@ static void ppe_cleanup_mod(void)
 	/* padavan-tw：先拿掉 FE 重設的掛勾；rtnl 鎖住，確定沒有 ei_open 正在呼叫本模組 */
 	rtnl_lock();
 	ra_sw_nat_hook_fe_reinit = NULL;
+	ra_sw_nat_hook_fe_down = NULL;
 	rtnl_unlock();
 
 	/* Set GMAC fowrards packet to CPU */

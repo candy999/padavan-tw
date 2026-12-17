@@ -392,10 +392,12 @@ u32 mii_mgr_write_cl45(u32 port_num, u32 dev_addr, u32 reg_addr,
 static int (*ra_sw_nat_hook_rx)(struct sk_buff *skb);
 static int (*ra_sw_nat_hook_tx)(struct sk_buff *skb, int gmac_no);
 static void (*ra_sw_nat_hook_fe_reinit)(void);
+static void (*ra_sw_nat_hook_fe_down)(void);
 #else
 extern int (*ra_sw_nat_hook_rx)(struct sk_buff *skb);
 extern int (*ra_sw_nat_hook_tx)(struct sk_buff *skb, int gmac_no);
 extern void (*ra_sw_nat_hook_fe_reinit)(void);	/* padavan-tw：FE 重設後叫 hw_nat 補回 PPE 設定（見 ei_open） */
+extern void (*ra_sw_nat_hook_fe_down)(void);	/* padavan-tw：FE 重設前叫 hw_nat 先退出資料路徑（見 ei_close） */
 #endif
 
 /* PDMA functions */

@@ -12,6 +12,12 @@
  */
 #include "mii_mgr.h"
 
+/* padavan-tw：MT7530 交換器的暫存器（phy_addr 31）要分三次 MDIO 存取：先寫頁、再讀寫低 16 位元、高 16 位元。
+ * 原本每一次各自上鎖（mdio_lock），三次之間沒有保護：連線變化中斷（gsw_interrupt）、ei_open 的
+ * esw_ioctl_init_post、rc 的 ioctl 只要有兩個同時存取，頁就會被對方換掉，資料讀寫到別的暫存器
+ * （例如 VLAN 表、埠隔離寫錯位置）。整組三次存取用這把鎖包起來 */
+static DEFINE_SPINLOCK(tw_mii_seq_lock);
+
 void set_an_polling(u32 an_status)
 {
 	if (an_status == 1)
@@ -131,10 +137,12 @@ u32 mii_mgr_read(u32 phy_addr, u32 phy_register, u32 *read_data)
 	u32 low_word;
 	u32 high_word;
 	u32 an_status = 0;
+	unsigned long seq_flags;
 
 	if ((ei_local->architecture &
 	     (GE1_RGMII_FORCE_1000 | GE1_TRGMII_FORCE_2000 |
 	      GE1_TRGMII_FORCE_2600)) && (phy_addr == 31)) {
+		spin_lock_irqsave(&tw_mii_seq_lock, seq_flags);
 		an_status = (*(unsigned long *)(ESW_PHY_POLLING) & (1 << 31));
 		if (an_status)
 			set_an_polling(0);
@@ -149,12 +157,14 @@ u32 mii_mgr_read(u32 phy_addr, u32 phy_register, u32 *read_data)
 								 0xFFFF);
 					if (an_status)
 						set_an_polling(1);
+					spin_unlock_irqrestore(&tw_mii_seq_lock, seq_flags);
 					return 1;
 				}
 			}
 		}
 		if (an_status)
 			set_an_polling(1);
+		spin_unlock_irqrestore(&tw_mii_seq_lock, seq_flags);
 	} else {
 		if (__mii_mgr_read(phy_addr, phy_register, read_data))
 			return 1;
@@ -167,10 +177,12 @@ u32 mii_mgr_write(u32 phy_addr, u32 phy_register, u32 write_data)
 {
 	struct END_DEVICE *ei_local = netdev_priv(dev_raether);
 	u32 an_status = 0;
+	unsigned long seq_flags;
 
 	if ((ei_local->architecture &
 	     (GE1_RGMII_FORCE_1000 | GE1_TRGMII_FORCE_2000 |
 	      GE1_TRGMII_FORCE_2600)) && (phy_addr == 31)) {
+		spin_lock_irqsave(&tw_mii_seq_lock, seq_flags);
 		an_status = (*(unsigned long *)(ESW_PHY_POLLING) & (1 << 31));
 		if (an_status)
 			set_an_polling(0);
@@ -183,12 +195,14 @@ u32 mii_mgr_write(u32 phy_addr, u32 phy_register, u32 write_data)
 				    (phy_addr, (0x1 << 4), write_data >> 16)) {
 					if (an_status)
 						set_an_polling(1);
+					spin_unlock_irqrestore(&tw_mii_seq_lock, seq_flags);
 					return 1;
 				}
 			}
 		}
 		if (an_status)
 			set_an_polling(1);
+		spin_unlock_irqrestore(&tw_mii_seq_lock, seq_flags);
 	} else {
 		if (__mii_mgr_write(phy_addr, phy_register, write_data))
 			return 1;
