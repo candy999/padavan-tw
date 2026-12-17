@@ -50,5 +50,5 @@ CONFIG_PSTORE_RAM=y
 # CONFIG_USB_SUPPORT is not set
 # sched_clock 改用 CP0 count（同 4.4），不用要經 MMIO 讀的 GIC 計數器（tools/kernel-510/mt7621-sched-clock.py）。
 # 2026-12-17 CR6608 實測：系統呼叫、本機 UDP、epoll 的 5.10 落後補回一半；超頻版長測與壓測都用這個設定（docs/CR660X-510.md 第 8 節第 9、10 次）。
-# Newifi3 維持關閉（D3 是正式機，要另外驗證；firmware-510 手動執行的 r4k_sched_clock 輸入可以編 D3 試驗版）
+# Newifi3 2026-12-17 起也開（newifi3.fragment）；firmware-510.yml 的 R4K 兩個機型都寫 y
 CONFIG_MT7621_R4K_SCHED_CLOCK=y

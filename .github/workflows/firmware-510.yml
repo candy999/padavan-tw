@@ -4,7 +4,7 @@
 # 2. 照正式流程 make <機型>-K510（範本 configs/templates/<機型>-K510.config、台灣版差異 configs/tw/<機型>-K510.config）
 # 3. 每個機型編兩版：標準版（880 MHz）與 -oc1000 超頻版（1000 MHz）。ER35 的 L2 write-through 一律關
 #    （12/7 D3 實測開的版本會當機，關的版本 ER35 資料測試全對，見 tools/kernel-510/glue/ralink.Kconfig）
-#    sched_clock：CR660x 用 CP0 count（同 4.4），Newifi3 維持 GIC（見 build 工作的 R4K）
+#    sched_clock：兩個機型都用 CP0 count（同 4.4；Newifi3 2026-12-17 起，見 build 工作的 R4K）
 # - 推送到 main：韌體放在 Actions 的 Artifacts（保留 14 天）
 # - 推送 v* 標籤：編譯並發布到 GitHub Releases（標籤打在 main 這條線的提交上；legacy/4.4 的標籤由那邊的 build.yml 處理）
 # - 手動執行可選擇是否發布（不打標籤時發成 build-日期 的預先發布版）
@@ -38,10 +38,6 @@ on:
         description: "發布到 GitHub Releases"
         type: boolean
         default: false
-      r4k_sched_clock:
-        description: "試驗：Newifi3 的 sched_clock 也改用 CP0 count（CR660x 本來就開）。產物名稱加 -r4k，不發布"
-        type: boolean
-        default: false
 
 concurrency:
   group: fw510-${{ github.ref }}
@@ -62,10 +58,9 @@ jobs:
         variant: [std, oc1000]
     name: Build ${{ matrix.board }} (${{ matrix.variant }})
     env:
-      # sched_clock 改用 CP0 count（tools/kernel-510/mt7621-sched-clock.py）：CR660x 一律開（2026-12-17 實測，cr660x.fragment）；
-      # Newifi3 預設關，只有手動執行勾了 r4k_sched_clock 才開（試驗版，產物名稱加 -r4k、不發布）
-      R4K: ${{ matrix.board == 'CR660x' || github.event.inputs.r4k_sched_clock == 'true' }}
-      R4K_TRIAL: ${{ matrix.board != 'CR660x' && github.event.inputs.r4k_sched_clock == 'true' }}
+      # sched_clock 改用 CP0 count（tools/kernel-510/mt7621-sched-clock.py）：兩個機型一律開。
+      # CR660x 2026-12-17 實測補回系統呼叫落後的一半；Newifi3 同一顆 SoC，使用者 2026-12-17 決定一起改（原本只有試驗版）
+      R4K: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -126,12 +121,8 @@ jobs:
           fi
           # ER35 write-through 一律關（開的版本在 D3 上會當機）
           ! grep -q '^CONFIG_MT7621_L2_WT=y' trunk/linux-5.10.x/.config || { echo "❌ ER35 write-through 被打開了" | tee -a out/fw510/make.log; exit 1; }
-          # r4k sched_clock：該開的（CR660x、Newifi3 試驗版）一定要進核心設定，Newifi3 正式版一定不能有
-          if [ "$R4K" = true ]; then
-            grep -q '^CONFIG_MT7621_R4K_SCHED_CLOCK=y' trunk/linux-5.10.x/.config || { echo "❌ r4k sched_clock 沒有進核心設定" | tee -a out/fw510/make.log; exit 1; }
-          else
-            ! grep -q '^CONFIG_MT7621_R4K_SCHED_CLOCK=y' trunk/linux-5.10.x/.config || { echo "❌ ${{ matrix.board }} 正式版帶到了 r4k sched_clock" | tee -a out/fw510/make.log; exit 1; }
-          fi
+          # r4k sched_clock：一定要進核心設定
+          grep -q '^CONFIG_MT7621_R4K_SCHED_CLOCK=y' trunk/linux-5.10.x/.config || { echo "❌ r4k sched_clock 沒有進核心設定" | tee -a out/fw510/make.log; exit 1; }
           # make 會把韌體設定再套一次到核心設定，這些少一個就是開不了機或少功能，最後再對一次
           miss=""
           # 機型專屬：Newifi3 是 SPI flash＋MT7603E／MT7612E 模組；CR660x 是 NAND＋UBI（RWFS）＋MT7915 編進核心
@@ -172,7 +163,6 @@ jobs:
           O=out/fw510; L=trunk/linux-5.10.x; mkdir -p $O
           # 檔名跟 4.4 版一致：padavan-tw-<機型>[-oc1000]-<日期>-<提交>.trx
           SUFFIX=""; [ "${{ matrix.variant }}" = oc1000 ] && SUFFIX=-oc1000
-          [ "$R4K_TRIAL" = true ] && SUFFIX="${SUFFIX}-r4k"
           D=$(TZ='Asia/Taipei' date +%Y%m%d); N="${{ matrix.board }}-K510${SUFFIX}"
           mkdir -p out/release
           i=1
@@ -233,7 +223,7 @@ jobs:
   # 少任何一個 trx 就整個不發布，免得「最新版」裡缺某個機型的檔案
   release:
     needs: build
-    if: ${{ !cancelled() && github.event.inputs.r4k_sched_clock != 'true' && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release == 'true') }}
+    if: ${{ !cancelled() && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release == 'true') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -257,7 +247,7 @@ jobs:
           f="kuroshio-dns-${ver#v}-source.tar.xz"
           curl -fsSL --retry 3 -o "out/$f" "https://github.com/candy999/kuroshio-dns/releases/download/${ver}/$f"
           echo "$sha  out/$f" | sha256sum -c -
-          # 每個機型兩個版本都要在，少一個就不發布；試驗版（-r4k）不能混進來
+          # 每個機型兩個版本都要在，少一個就不發布；舊的試驗版（-r4k）不能混進來
           for b in NEWIFI3 CR660x; do
             ls out/padavan-tw-$b-K510-[0-9]*.trx out/padavan-tw-$b-K510-oc1000-[0-9]*.trx || { echo "❌ 少了 $b 的韌體"; exit 1; }
           done
