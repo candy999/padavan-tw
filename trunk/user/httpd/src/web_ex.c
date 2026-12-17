@@ -4585,6 +4585,76 @@ do_kuroshio_backup_file(const char *url, FILE *stream)
 }
 #endif
 
+/*
+ * padavan-tw：自動超頻（rc 的 tw-oc，docs/AUTO-OC.md）的操作
+ *
+ *   POST /tw_oc_api.cgi  op=start|cancel   開始校準（會重開機好幾次）／取消
+ *
+ * 狀態用 /tw_api.asp?q=cpuoc 讀（GET）。會改變狀態的只接受 POST，而且要：後台頁面的 fetch（X-TW-Request）、
+ * 區網或 VPN 登入（login_safe）、同一個來源（Origin／Referer 等於 Host）。條件同 kuroshio_api.cgi，
+ * 黑潮沒編進來時也要能用，所以這裡自己有一份來源檢查
+ */
+static int tw_oc_api_is_post = 0;
+
+static void
+tw_oc_api_post(const char *url, FILE *stream, int clen, char *boundary)
+{
+	do_html_apply_post(url, stream, clen, boundary);
+	tw_oc_api_is_post = 1;
+}
+
+static int
+tw_oc_same_origin(void)
+{
+	const char *src = req_origin[0] ? req_origin : req_referer;
+	const char *h;
+	size_t n;
+
+	if (!src[0] || !req_host[0])
+		return 0;
+	h = strstr(src, "://");
+	if (!h)
+		return 0;
+	h += 3;
+	n = strcspn(h, "/?#");
+	return n == strlen(req_host) && strncasecmp(h, req_host, n) == 0;
+}
+
+static void
+tw_oc_api_out(const char *url, FILE *stream)
+{
+	char buf[512];
+	const char *op = get_cgi("op"), *cmd = NULL;
+	int is_post = tw_oc_api_is_post;
+	size_t len;
+	FILE *fp;
+
+	tw_oc_api_is_post = 0;
+	if (!op)
+		op = "";
+	if (!req_tw_header || strcasecmp(req_fetch_site, "cross-site") == 0 || !tw_oc_same_origin())
+		fputs("{\"ok\":0,\"err\":\"origin\"}", stream);
+	else if (!is_post)
+		fputs("{\"ok\":0,\"err\":\"post\"}", stream);
+	else if (!get_login_safe())
+		fputs("{\"ok\":0,\"err\":\"safe\"}", stream);
+	else {
+		if (!strcmp(op, "start"))
+			cmd = "/sbin/tw-oc api-start";
+		else if (!strcmp(op, "cancel"))
+			cmd = "/sbin/tw-oc api-cancel";
+		if (!cmd)
+			fputs("{\"ok\":0,\"err\":\"op\"}", stream);
+		else if ((fp = popen(cmd, "r")) != NULL) {
+			while ((len = fread(buf, 1, sizeof(buf), fp)) > 0)
+				fwrite(buf, 1, len, stream);
+			pclose(fp);
+		} else
+			fputs("{\"ok\":0,\"err\":\"exec\"}", stream);
+	}
+	init_cgi(NULL);
+}
+
 struct mime_handler mime_handlers[] = {
 	/* cached javascript files w/o translations */
 	{ "jquery.js", "text/javascript", NULL, NULL, do_file, 0 }, // 2012.06 Eagle23
@@ -4614,6 +4684,9 @@ struct mime_handler mime_handlers[] = {
 	{ "**.jpg", "image/jpeg", NULL, NULL, do_file, 0 }, // 2012.06 Eagle23
 	{ "**.ico", "image/x-icon", NULL, NULL, do_file, 0 }, // 2013.04 Eagle23
 	{ "**.svg", "image/svg+xml", NULL, NULL, do_file, 0 }, // 2016.04 Volt1
+
+	/* padavan-tw：自動超頻的開始／取消 */
+	{ "tw_oc_api.cgi*", "application/json", no_cache_IE, tw_oc_api_post, tw_oc_api_out, 1 },
 
 #if defined(APP_KUROSHIO)
 	/* padavan-tw：黑潮 DNS 管理 API 轉接與學習資料下載 */
@@ -4936,6 +5009,18 @@ ej_tw_api(int eid, webs_t wp, int argc, char **argv)
 		while ((n = fread(buf, 1, sizeof(buf), fp)) > 0)
 			fwrite(buf, 1, n, wp);
 		fclose(fp);
+		return 0;
+	}
+	/* 系統頁的 CPU 頻率卡片：自動超頻的狀態（rc 的 tw-oc 組 JSON） */
+	if (strcmp(q, "cpuoc") == 0) {
+		fp = popen("/sbin/tw-oc status-json", "r");
+		if (!fp) {
+			websWrite(wp, "{\"ok\":0}");
+			return 0;
+		}
+		while ((n = fread(buf, 1, sizeof(buf), fp)) > 0)
+			fwrite(buf, 1, n, wp);
+		pclose(fp);
 		return 0;
 	}
 	/* WireGuard 伺服器的裝置連線狀態（J4，tw_api_vpn.c） */
