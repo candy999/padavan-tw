@@ -44,7 +44,7 @@
 | `B70` | 預期可用（有小差異） | MT7603E＋MT7612E | 256 MB | NAND＋USB | MT7603E:無、MT7612E:kr | - |
 | `BELL-A040WQ` | 大致可用，要實測 | MT7615E（DBDC） | 256 MB | NAND＋USB | MT7615E:kvr | MT7615E 未實測 |
 | `C-Life-XG1` | 預期可用（有小差異） | MT7915（DBDC） | 256 MB | NAND＋USB | MT7915:kvr | - |
-| `CR660x` | 正式維護（每次編譯、未實機） | MT7915（DBDC） | 256 MB | NAND | MT7915:kvr | - |
+| `CR660x` | 正式維護（4.4 與 5.10 都發布；5.10 已實機長測，2026-12-17） | MT7915（DBDC） | 256 MB | NAND | MT7915:kvr | - |
 | `DIR-878` | 大致可用，要實測 | MT7615E＋MT7615E | 128 MB | SPI 16 MB | MT7615E:kvr | 記憶體 128 MB，黑潮快取受限；MT7615E 未實測 |
 | `DIR-882` | 需要調整才能用 | MT7615E＋MT7615E | 128 MB | SPI 16 MB＋USB | MT7615E:kvr | 韌體超過分割區 48 KB；記憶體 128 MB，黑潮快取受限；MT7615E 未實測 |
 | `EA7500` | 大致可用，要實測 | MT7615E＋MT7615E | 512 MB | NAND＋USB | MT7615E:kvr | MT7615E 未實測 |

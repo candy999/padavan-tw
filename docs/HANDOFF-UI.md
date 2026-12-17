@@ -86,7 +86,7 @@ scp -r trunk/user/www/n56u_ribbon_fixed/state.js admin@192.168.2.1:/www/
 實機上按「套用」會寫入 nvram 並重啟服務。改到網路、Wi-Fi、管理密碼、LAN IP 之前先跟使用者確認，避免把自己（和使用者）斷線。
 
 ### 2.4 編韌體與發布
-- 推送到 `claude/zealous-feynman-bhwrbf` 會觸發 GitHub Actions（`.github/workflows/build.yml`），編 NEWIFI3、CR660x 的標準版與 `-oc1000` 版，約 8～12 分鐘
+- 推送到 `main` 會觸發 GitHub Actions（`.github/workflows/firmware-510.yml`，5.10），編 NEWIFI3、CR660x 的標準版與 `-oc1000` 版，約 25 分鐘；4.4 版在 `legacy/4.4` 由 `build.yml` 編（2026-12-17 起；舊的 `claude/zealous-feynman-bhwrbf` 分支已不用）
 - **同一分支新的推送會取消正在跑的編譯**（concurrency 設定）。正在等某次編譯結果時，先確認再推送
 - 只改 `*.md`、`docs/**` 不會觸發編譯
 - Commit 訊息用繁體中文，第一行「範圍: 摘要」（例如 `www: 總覽儀表板第一版`），內文寫為什麼這樣改
@@ -357,7 +357,7 @@ scp -r trunk/user/www/n56u_ribbon_fixed/state.js admin@192.168.2.1:/www/
 ## 9. 目前硬體與韌體狀態（2026-11-23）
 
 - Newifi D3：刷 d5434a2（v2026.11.22 同一個提交的分支編譯，黑潮 3.4.4），有線、重開機、黑潮資料區、Wi-Fi 掃描都已實機確認，夜間長測通過；076d405 的網頁用記憶體副本在 D3 確認過；0bf61c2 有沒有刷進去待確認。這台就是實機測試機
-- 小米 CR6608：使用者正在使用中，**不能動**，等 D3 接手後才刷；尚未實機測試
+- 小米 CR6608：（2026-12-17 更新）已是測試機，跑 main 的 5.10（v2026.12.17 超頻版），整夜長測與 100 萬網址壓測通過；細節見 `docs/CR660X-510.md`
 - 小米 MI-MINI：暫緩（若做，會用 3.4 核心另外處理）
 - 黑潮 DNS：3.4.4 已整合並在 D3 實機驗證（主路由器也是 3.4.4 時的串接驗證見 HANDOFF-LOCAL 5.7）
 - 路線圖總表：`docs/ROADMAP.md`；舊的 UI 計畫：`docs/UI-PLAN.md`（本文件取代它的階段規劃）
