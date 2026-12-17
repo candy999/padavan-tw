@@ -11,3 +11,6 @@ CONFIG_SPI_MT7621=y
 CONFIG_MTD_SPI_NOR=y
 # 5.10 內建的 exFAT 取代 4.4 的外掛版本（隨身碟）
 CONFIG_EXFAT_FS=m
+# sched_clock 改用 CP0 count（同 4.4、同 CR660x），不用要經 MMIO 讀的 GIC 計數器（tools/kernel-510/mt7621-sched-clock.py）。
+# 2026-12-17 使用者決定 D3 也改；CR6608（同 MT7621）實測系統呼叫落後補回一半，長測與 100 萬網址壓測都用這個設定
+CONFIG_MT7621_R4K_SCHED_CLOCK=y

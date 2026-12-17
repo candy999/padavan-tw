@@ -60,7 +60,7 @@ git pull
 - **建議用 GitHub Actions**（`main`：`.github/workflows/firmware-510.yml`）：推送到 `main`（改到韌體相關路徑）就會編 NEWIFI3、CR660x 的標準版（880 MHz）與 `-oc1000` 版，約 25 分鐘；Artifact `fw510-<機型>-<版本>`（含核心設定、大小摘要）與 `release-<機型>-<版本>`（trx＋SHA256SUMS），保留 14 天。trx 檔名 `padavan-tw-<機型>-K510[-oc1000]-<台北日期>-<commit 7 碼>.trx`
   - **同一分支新的推送會取消正在跑的編譯**（concurrency）
   - 只改 `*.md`、`docs/**` 不會觸發編譯
-  - 手動執行（workflow_dispatch）可以選擇是否發布；`r4k_sched_clock` 勾了會把 Newifi3 也改用 CP0 count 排程時鐘（試驗版，檔名加 `-r4k`、不發布；CR660x 本來就開）
+  - 手動執行（workflow_dispatch）可以選擇是否發布。排程時鐘兩個機型都用 CP0 count（r4k sched_clock，2026-12-17 起 Newifi3 也開）
   - 推 `v*` 標籤才會建立 Release：兩個機型 × 兩個版本四個 trx 都要在才發布，附 SHA256 與黑潮 DNS 原始碼包（GPL）
   - `legacy/4.4` 用那邊自己的 `build.yml`
 - 本機編譯（Linux／WSL）：`BOARD=NEWIFI3 MODE=prepare bash tools/kernel-510/build.sh` 組核心樹，再 `make NEWIFI3-K510`（CR660x 換成 `BOARD=CR660x`、`make CR660x-K510`；超頻版加 `OC=1000`；會下載 TurBoTse Release 的預編工具鏈 `mipsel-linux-musl`）。只有要反覆編核心時才值得在本機編
