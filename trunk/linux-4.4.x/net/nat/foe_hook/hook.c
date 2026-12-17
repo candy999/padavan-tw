@@ -27,6 +27,10 @@ EXPORT_SYMBOL(ra_sw_nat_hook_tx);
 /* padavan-tw：raeth 的 ei_close 重設整個 FE＋PPE 後，ei_open 用這個叫 hw_nat 把 PPE 設定補回 */
 void (*ra_sw_nat_hook_fe_reinit)(void) = NULL;
 EXPORT_SYMBOL(ra_sw_nat_hook_fe_reinit);
+/* padavan-tw：ei_close 重設 FE 之前先叫 hw_nat 退出資料路徑（GDMA 改回直送 CPU、PPE 關掉、掛勾改成直接放行），
+ * 等 ei_open 的 ra_sw_nat_hook_fe_reinit 補回設定後才恢復 */
+void (*ra_sw_nat_hook_fe_down)(void) = NULL;
+EXPORT_SYMBOL(ra_sw_nat_hook_fe_down);
 
 void (*ppe_dev_register_hook)(struct net_device *dev);
 EXPORT_SYMBOL(ppe_dev_register_hook);

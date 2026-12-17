@@ -1892,8 +1892,12 @@ static int fe_int_enable(struct net_device *dev)
 		/* enable switch link change intr */
 		mii_mgr_write(31, 0x7008, 0x1f);
 	} else if (ei_local->chip_name == MT7621_FE) {
+		/* padavan-tw：dev_id 原本是 NULL，但 fe_int_disable 用 free_irq(esw_irq, dev) 釋放，對不上所以從來沒放掉
+		 * （核心印 Trying to free already-free IRQ），eth2 再打開時重複申請就失敗
+		 * （genirq: Flags mismatch irq 30 … (gsw) vs. (gsw)、fail to request irq）。申請與釋放用同一個 dev_id；
+		 * gsw_interrupt 不看 dev_id（用 dev_raether） */
 		if (request_threaded_irq(ei_local->esw_irq, gsw_interrupt, NULL, 0,
-					 "gsw", NULL))
+					 "gsw", dev))
 			pr_err("fail to request irq\n");
 
 		mii_mgr_write(31, 0x7008, 0x1f);
@@ -2576,6 +2580,9 @@ int ei_open(struct net_device *dev)
 	 * hw_nat 還載著、掛勾照跑：Wi-Fi 卸載把收到的封包經 eth2 送去已經沒設定的 PPE，全部不見；
 	 * 2026-12-17 CR6608（4.4，hw_nat_mode=1）eth2 down/up 後有線、Wi-Fi 對路由器的單播全斷，只剩 DHCP 廣播會通。
 	 * hw_nat 載入時登記了重新初始化函式，這裡叫它把 PPE 設定與 GDMA 轉送補回。rtnl 鎖住，卸載時清掉不會撞到 */
+	/* padavan-tw：GDMA2 的 MAC 位址暫存器只在建立 eth3 時寫過一次（raeth_init_pseudo），FE 重設後變回 0，這裡補回 */
+	if ((ei_local->features & FE_GE2_SUPPORT) && ei_local->pseudo_dev)
+		set_mac2_address(ei_local->pseudo_dev->dev_addr);
 	{
 		void (*nat_reinit)(void) = READ_ONCE(ra_sw_nat_hook_fe_reinit);
 
@@ -2629,8 +2636,28 @@ int ei_open(struct net_device *dev)
 int ei_close(struct net_device *dev)
 {
 	struct END_DEVICE *ei_local = netdev_priv(dev);
+	unsigned long flags;
+	unsigned int reg_val;
 
-	fe_reset();
+	/* padavan-tw：關閉順序重排。原本第一步就 fe_reset()（FE＋PPE 一起重設），這時
+	 *   - 中斷還掛著、tasklet／NAPI 還能跑：ei_interrupt 的 ei_qdma_xmit_housekeeping 會拿重設後變成 0 的
+	 *     QTX_DRX_PTR 去走送出描述元鏈（算出來的索引遠超出範圍）；
+	 *   - eth3（GMAC2 虛擬介面）還是 UP、佇列還開著：virtualif_send_packets 只看 eth2 的 IFF_UP，
+	 *     而核心要等 ndo_stop 回來才清 IFF_UP，所以 eth3 會繼續往同一組 QDMA 描述元寫，
+	 *     一路寫到下面 ei_deinit_dma 把描述元記憶體放掉為止（netif_stop_queue 不會等正在送的那一包）；
+	 *   - hw_nat 還掛著：收送掛勾繼續讀寫已經被重設的 PPE。
+	 * 改成：hw_nat 先退出 → 兩個介面的送出停乾淨 → 停 DMA、關中斷來源、釋放中斷、收包下半部停掉 → 才重設、放記憶體 */
+	{
+		void (*nat_down)(void) = READ_ONCE(ra_sw_nat_hook_fe_down);
+
+		if (nat_down)
+			nat_down();
+	}
+
+	/* netif_tx_disable 會拿佇列的送出鎖，回來時保證沒有正在跑的 ndo_start_xmit */
+	netif_tx_disable(dev);
+	if ((ei_local->features & FE_GE2_SUPPORT) && ei_local->pseudo_dev)
+		netif_tx_disable(ei_local->pseudo_dev);
 
 	if ((ei_local->chip_name == MT7623_FE) &&
 	    (ei_local->features & FE_HW_LRO))
@@ -2641,10 +2668,25 @@ int ei_close(struct net_device *dev)
 			kthread_stop(ei_local->kphy_poll_task);
 	}
 
-	netif_stop_queue(dev);
+	/* 停 DMA（PDMA 與 QDMA），硬體不再往接收環放新封包，收包下半部才停得下來 */
 	ra2880stop(ei_local);
+	if (ei_local->features & FE_QDMA) {
+		reg_val = sys_reg_read(QDMA_GLO_CFG);
+		reg_val &= ~(TX_WB_DDONE | RX_DMA_EN | TX_DMA_EN);
+		sys_reg_write(QDMA_GLO_CFG, reg_val);
+	}
+
+	/* 關掉中斷來源，再釋放中斷、停 tasklet／NAPI（fe_int_disable） */
+	spin_lock_irqsave(&ei_local->irq_lock, flags);
+	sys_reg_write(RAETH_FE_INT_ENABLE, 0);
+	if (ei_local->features & FE_QDMA)
+		sys_reg_write(QFE_INT_ENABLE, 0);
+	spin_unlock_irqrestore(&ei_local->irq_lock, flags);
 
 	fe_int_disable(dev);
+
+	/* 到這裡沒有任何程式會再碰 FE 與描述元，才重設 */
+	fe_reset();
 
 	if (ei_local->features & FE_GE2_SUPPORT)
 		virtualif_close(ei_local->pseudo_dev);

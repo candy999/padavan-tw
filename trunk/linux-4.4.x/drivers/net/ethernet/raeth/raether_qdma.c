@@ -1071,20 +1071,18 @@ int rt2880_qdma_eth_send_tso(struct END_DEVICE *ei_local,
 /* QDMA functions */
 int fe_qdma_wait_dma_idle(void)
 {
-	unsigned int reg_val;
+	unsigned int reg_val = 0;
+	unsigned int loop_cnt = 0;
 
-	while (1) {
+	/* padavan-tw：原本是沒有上限的 while(1)，而且每圈印一行；ei_open 是在 rtnl 鎖內呼叫，
+	 * 硬體若一直回報忙碌，整台的網路設定（ifconfig、brctl…）都會卡在這把鎖。改成最多等約 100 ms */
+	while (loop_cnt++ < 1000) {
 		reg_val = sys_reg_read(QDMA_GLO_CFG);
-		if ((reg_val & RX_DMA_BUSY)) {
-			pr_err("\n  RX_DMA_BUSY !!! ");
-			continue;
-		}
-		if ((reg_val & TX_DMA_BUSY)) {
-			pr_err("\n  TX_DMA_BUSY !!! ");
-			continue;
-		}
-		return 0;
+		if (!(reg_val & (RX_DMA_BUSY | TX_DMA_BUSY)))
+			return 0;
+		udelay(100);
 	}
+	pr_err("raeth: QDMA still busy (QDMA_GLO_CFG=%08x)\n", reg_val);
 
 	return -1;
 }
@@ -1189,26 +1187,30 @@ void fe_qdma_tx_dma_deinit(struct net_device *dev)
 	struct END_DEVICE *ei_local = netdev_priv(dev);
 	int i;
 
-	/* free TX Ring */
+	/* free TX Ring（padavan-tw：放掉後指標清成 NULL，重複關閉或開到一半失敗時不會放兩次） */
 	if (ei_local->txd_pool)
 		dma_free_coherent(&ei_local->qdma_pdev->dev,
 				  num_tx_desc * QTXD_LEN,
 				  ei_local->txd_pool, ei_local->phy_txd_pool);
+	ei_local->txd_pool = NULL;
 	if (ei_local->free_head)
 		dma_free_coherent(&ei_local->qdma_pdev->dev,
 				  NUM_QDMA_PAGE * QTXD_LEN,
 				  ei_local->free_head, ei_local->phy_free_head);
+	ei_local->free_head = NULL;
 	if (ei_local->free_page_head)
 		dma_free_coherent(&ei_local->qdma_pdev->dev,
 				  NUM_QDMA_PAGE * QDMA_PAGE_SIZE,
 				  ei_local->free_page_head,
 				  ei_local->phy_free_page_head);
+	ei_local->free_page_head = NULL;
 
 	/* free TX data */
 	for (i = 0; i < num_tx_desc; i++) {
 		if ((ei_local->skb_free[i] != (struct sk_buff *)0xFFFFFFFF) &&
 		    (ei_local->skb_free[i] != 0))
 			dev_kfree_skb_any(ei_local->skb_free[i]);
+		ei_local->skb_free[i] = 0;
 	}
 }
 
