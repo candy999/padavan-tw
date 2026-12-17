@@ -16,6 +16,9 @@ CONFIG_DBDC_MODE=y
 CONFIG_RA_HW_NAT_WIFI=y
 CONFIG_WLAN_HOOK=y
 CONFIG_FAST_NAT_SUPPORT=y
+# 雙 GMAC：硬體 NAT 要把 WAN（eth3／GMAC2）納入（理由見 trunk/configs/tw/kernel-CR660x.config）
+CONFIG_RAETH_GMAC2=y
+CONFIG_GE2_INTERNAL_GMAC_P5=y
 # 128 MB SLC NAND：OpenWrt 5.10 的 mt7621_nand.c（4.4 是 mtk_nand_mt7621.c，頁面格式相同，見 tools/kernel-510/dts/cr660x.dts）
 CONFIG_MTD_RAW_NAND=y
 CONFIG_MTD_NAND_MT7621=y
