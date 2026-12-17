@@ -31,6 +31,10 @@ CONFIG_PCI_MT7621_PHY=y
 CONFIG_PINCTRL_RT2880=y
 CONFIG_GPIO_MT7621=y
 CONFIG_MT7621_WDT=y
+# 自動超頻（tw-oc.c）套用高頻前核心自己先開看門狗：框架要代餵到 tw-wdt 開啟 /dev/watchdog（開機參數 watchdog.open_timeout=300 限時），
+# 而且 tw-wdt 收到 SIGTERM 寫「V」要能停下來（不能 NOWAYOUT），刷機前才停得掉
+CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED=y
+# CONFIG_WATCHDOG_NOWAYOUT is not set
 CONFIG_MTD_SPLIT_FIRMWARE=y
 CONFIG_MTD_SPLIT_FIRMWARE_NAME="firmware"
 CONFIG_MTD_SPLIT_UIMAGE_FW=y
