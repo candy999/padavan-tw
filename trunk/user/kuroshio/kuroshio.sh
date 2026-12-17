@@ -500,6 +500,13 @@ mem_limit_mb() {
 	''|0|*[!0-9]*) ;;
 	*) echo "$v"; return ;;
 	esac
+	# 自動值只在開機後第一次啟動時算，之後沿用（$RUN 在 /tmp，重開機才清掉）。
+	# 2026-12-17 CR6608：開機時算出 107 MB；壓測後在網頁改設定重新啟動，可用記憶體少了約 30 MB
+	# （連線追蹤、核心快取還沒放掉），只算出 77 MB，比黑潮帶著學習資料啟動要的 76 MB 還緊，會一啟動就被砍、反覆重啟
+	if [ -s "$RUN/mem_limit_auto" ]; then
+		read -r v < "$RUN/mem_limit_auto"
+		case "$v" in ''|*[!0-9]*) ;; *) echo "$v"; return ;; esac
+	fi
 	total=$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)
 	[ -n "$total" ] || { echo 0; return; }
 	v=$((total * 80 / 100))
@@ -510,6 +517,7 @@ mem_limit_mb() {
 	a=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)
 	[ -n "$a" ] && [ $((a - 48)) -lt $v ] && v=$((a - 48))
 	[ $v -lt 64 ] && v=64
+	mkdir -p "$RUN" 2>/dev/null && echo $v > "$RUN/mem_limit_auto" 2>/dev/null
 	echo $v
 }
 
