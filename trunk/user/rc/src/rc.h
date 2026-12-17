@@ -227,6 +227,9 @@ void start_tw_wdt(void);
 void stop_tw_wdt(void);
 void tw_wdt_check(void);
 int tw_wdt_disarm_for_flash(void);
+
+/* tw_lanwd.c */
+void tw_lan_wd_check(void);
 void tw_stp_timers(void);
 int rand_seed_by_time(void);
 void set_pagecache_reclaim(void);
