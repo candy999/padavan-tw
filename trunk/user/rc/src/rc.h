@@ -228,6 +228,14 @@ void stop_tw_wdt(void);
 void tw_wdt_check(void);
 int tw_wdt_disarm_for_flash(void);
 
+/* tw_oc.c（自動超頻） */
+int tw_oc_main(int argc, char **argv);
+int tw_oc_boot_early(void);
+void tw_oc_early_log(void);
+int tw_oc_cal_mode(void);
+void tw_oc_start_calrun(void);
+void tw_oc_check(void);
+
 /* tw_lanwd.c */
 void tw_lan_wd_check(void);
 void tw_stp_timers(void);

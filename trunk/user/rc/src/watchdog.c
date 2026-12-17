@@ -475,7 +475,8 @@ svc_timecheck(void)
 	}
 	
 	char reboot_schedule[PATH_MAX];
-	if (nvram_match("reboot_schedule_enable", "1"))
+	/* padavan-tw：自動超頻校準中不做定時重開（tw_oc.c） */
+	if (nvram_match("reboot_schedule_enable", "1") && !tw_oc_cal_mode())
 	{
 		if (nvram_match("ntp_ready", "1"))
 		{
@@ -670,6 +671,7 @@ watchdog_on_timer(void)
 	tw_pause_check();
 	tw_wdt_check();
 	tw_lan_wd_check();
+	tw_oc_check();
 
 	/* update kernel timezone daylight */
 	setkernel_tz();
