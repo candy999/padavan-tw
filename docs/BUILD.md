@@ -5,7 +5,7 @@
 在自己的電腦（Ubuntu 24.04）：
 
 ```bash
-sudo apt-get install -y bison flex gperf help2man libtool-bin texinfo python3-docutils autopoint gettext ccache autoconf automake liblzma-dev libltdl-dev liblzo2-dev
+sudo apt-get install -y make cmake 7zip  bison flex gperf help2man libtool-bin texinfo python3-docutils autopoint gettext ccache autoconf automake liblzma-dev libltdl-dev liblzo2-dev liblz4-dev
 ```
 
 5.10 另外要這幾個套件：

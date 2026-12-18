@@ -1,4 +1,7 @@
 .vscode
+.ccache
+out/
+compile_commands*.json
 toolchain/crosstool-ng-*/
 toolchain/toolchain-*/
 toolchain/mipsel-linux-*/

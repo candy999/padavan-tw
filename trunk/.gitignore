@@ -22,7 +22,6 @@ config.status
 config_done
 stamp-h1
 
-/.ccache
 /build
 /download
 /romfs
