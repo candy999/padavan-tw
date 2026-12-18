@@ -18,5 +18,17 @@ rc/rc
 resolveip/resolveip
 shared/libshared.so
 
+comgt-0.32/comgt
+coremark/coremark-*/
+dosfstools/dosfstools-4.2/
+e2fsprogs/e2fsprogs-1.45.3/
+nano/nano-7.2/
+ntfs-3g/ntfs-3g-2022.10.3/
+openssh/openssh-9.9p2/
+p910nd/p910nd
+samba36/samba-3.6.25/
+usb-modeswitch/usb_modeswitch
+wireguard-tools/wireguard-tools-1.0.20210914/
+xupnpd/src/xupnpd
 # MacOS
 .DS_Store
