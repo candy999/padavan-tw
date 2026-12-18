@@ -14,7 +14,11 @@ set -u
 R=${GITHUB_WORKSPACE:-$(pwd)}
 T=$R/tools/kernel-510
 O=$R/out/k510
-W=${RUNNER_TEMP:-/tmp}/k510
+if [ -n "${RUNNER_TEMP:-}" ]; then
+	W=$RUNNER_TEMP/k510
+else
+	W=$O
+fi
 KV=${KV:-5.10.276}
 OWRT=$(grep -v '^#' "$T/openwrt.ref" | head -1)
 PAD=$R/trunk/linux-4.4.x
@@ -32,29 +36,41 @@ CR660x)
 	WIFI_AP="mt7915_ap"
 	WIFI_GLUE=wireless-mediatek-mt7915.Kconfig
 	;;
-*) echo "不支援的機型：$BOARD（可用 NEWIFI3、CR660x）"; exit 1 ;;
+*) echo "Unsupported model: $BOARD (available: NEWIFI3, CR660x)"; exit 1 ;;
 esac
 DTB_SYM=DTB_TW_$(echo "$BOARD" | tr a-z A-Z)
-echo "機型：$BOARD（dts：$DTS.dts，Wi-Fi：$WIFI_DRV）"
+echo "Model: $BOARD (dts: $DTS.dts, Wi-Fi: $WIFI_DRV)"
 mkdir -p "$O/fail" "$W"
 : > "$O/patches.txt"
+# ── Toolchain: download if missing (make handles this, prepare must too) ──
+TOOLCHAIN_NAME="${TOOLCHAIN:-mipsel-linux-musl}"
+TOOLCHAIN_PATH="$R/toolchain/$TOOLCHAIN_NAME"
+TOOLCHAIN_URL="${TOOLCHAIN_URL:-https://github.com/TurBoTse/padavan/releases/download/toolchain/$TOOLCHAIN_NAME.tar.xz}"
+
+if [ ! -x "$TOOLCHAIN_PATH/bin/$TOOLCHAIN_NAME-gcc" ]; then
+	echo "== Downloading toolchain $TOOLCHAIN_NAME ..."
+	mkdir -p "$TOOLCHAIN_PATH"
+	curl -fL --retry 3 --progress-bar "$TOOLCHAIN_URL" | tar -xJ -C "$TOOLCHAIN_PATH" || { echo "Toolchain download failed"; exit 1; }
+fi
+[ -x "$TOOLCHAIN_PATH/bin/$TOOLCHAIN_NAME-gcc" ] || { echo "ERROR: toolchain incomplete"; exit 1; }
+export PATH="$TOOLCHAIN_PATH/bin:$PATH"
 step() { echo "== $*"; echo "$*" > "$O/stage.txt"; }
 mk() { make ARCH=mips CROSS_COMPILE=mipsel-linux-musl- "HOSTCFLAGS=-O2 -fcommon -w" "$@"; }
 
-step "下載 linux-$KV"
-curl -fsSL --retry 3 "https://cdn.kernel.org/pub/linux/kernel/v5.x/linux-$KV.tar.xz" | tar xJ -C "$W" || { echo 下載失敗; exit 1; }
+step "Downloading linux-$KV"
+curl -fsSL --retry 3 "https://cdn.kernel.org/pub/linux/kernel/v5.x/linux-$KV.tar.xz" | tar xJ -C "$W" || { echo "Download failed"; exit 1; }
 K=$W/linux-$KV
 
-step "取 OpenWrt $OWRT（generic、ramips）"
+step "Fetching OpenWrt $OWRT (generic, ramips)"
 git init -q "$W/owrt" && cd "$W/owrt" && git remote add origin https://github.com/openwrt/openwrt.git
-git fetch -q --depth 1 --filter=blob:none origin "$OWRT" || { echo OpenWrt 取不到; exit 1; }
+git fetch -q --depth 1 --filter=blob:none origin "$OWRT" || { echo "Failed to fetch OpenWrt"; exit 1; }
 git sparse-checkout set --no-cone /target/linux/generic/ /target/linux/ramips/ && git checkout -q FETCH_HEAD
 OW=$W/owrt/target/linux
 
 cd "$K" || exit 1
 git init -q . && git add -A && git -c user.name=k -c user.email=k@k commit -qm vanilla && git tag vanilla   # 之後用 git diff 看改了什麼（12/6 補 tag：只 commit 沒有叫 vanilla 的 ref，diffstat 一直是空的）
 
-step "放 OpenWrt 的檔案"
+step "Placing OpenWrt files"
 cp -a "$OW/generic/files/." .
 cp -a "$OW/ramips/files/." .
 
@@ -76,14 +92,14 @@ apply_one() {
 	fi
 }
 for g in backport-5.10 pending-5.10 hack-5.10; do
-	step "套 OpenWrt generic/$g"
+	step "Applying patch OpenWrt generic/$g"
 	for f in $(ls "$OW/generic/$g"/*.patch | sort); do apply_one "$g" "$f"; done
 done
-step "套 OpenWrt ramips/patches-5.10"
+step "Applying OpenWrt ramips/patches-5.10"
 for f in $(ls "$OW/ramips/patches-5.10"/*.patch | sort); do apply_one ramips "$f"; done
 git add -A && git -c user.name=k -c user.email=k@k commit -qm openwrt && git tag openwrt
 
-step "放 padavan 的驅動與檔案"
+step "Processing padavan drivers and files"
 cp -a "$PAD/drivers/net/ethernet/raeth" drivers/net/ethernet/
 mkdir -p net/nat && cp -a "$PAD/net/nat/foe_hook" "$PAD/net/nat/hw_nat" net/nat/
 for d in $WIFI_DRV; do cp -a "$PAD/drivers/net/wireless/mediatek/$d" drivers/net/wireless/mediatek/; done
@@ -102,10 +118,10 @@ cp -a "$PAD/net/shortcut-fe" net/
 # 原廠 Wi-Fi 驅動用了 __DATE__／__TIME__，5.10 預設把 -Wdate-time 當錯誤（4.4 試編時也是這樣處理）
 for d in $WIFI_AP; do echo 'ccflags-y += -Wno-error=date-time' >> drivers/net/wireless/mediatek/$d/Makefile; done
 # 5.10 的 Kconfig 不認 ---help---
-grep -rl -- '---help---' --include='Kconfig*' drivers/net/ethernet/raeth net/nat $(for d in $WIFI_DRV; do echo drivers/net/wireless/mediatek/$d; done) \
+grep -rl --include='Kconfig*' -- '---help---' drivers/net/ethernet/raeth net/nat $(for d in $WIFI_DRV; do echo drivers/net/wireless/mediatek/$d; done) \
 	| xargs -r sed -i 's/---help---/help/'
 
-step "接 Kconfig／Makefile"
+step "Wiring up Kconfig/Makefile"
 # 插在檔案最後一個符合 pattern 的行之前
 ins_before_last() { python3 - "$1" "$2" "$3" <<'PY'
 import sys, re
@@ -137,10 +153,10 @@ cat "$T/glue/ralink.Kconfig" >> arch/mips/ralink/Kconfig
 cp "$OW/ramips/dts/mt7621.dtsi" "$T/dts/$DTS.dts" "$T/dts/mt7621-spi-32m-layout.dtsi" arch/mips/boot/dts/ralink/
 sed -i "1a dtb-\$(CONFIG_$DTB_SYM)\t+= $DTS.dtb" arch/mips/boot/dts/ralink/Makefile
 
-step "套硬體 NAT 核心掛勾"
+step "Applying hardware NAT kernel hooks and usbnet driver patch"
 patch -p1 -N -F2 --no-backup-if-mismatch < "$R/tools/kernel-probe/hooks-5.10.patch" > "$O/hooks-apply.log" 2>&1
 echo $? > "$O/hooks-apply.rc"
-step "套 shortcut-fe 核心掛勾"
+step "Applying shortcut-fe kernel hooks"
 python3 "$T/sfe-hooks.py" . > "$O/sfe-hooks.log" 2>&1
 echo $? > "$O/sfe-hooks.rc"
 cat "$O/sfe-hooks.log"
@@ -155,7 +171,7 @@ git add -A && git -c user.name=k -c user.email=k@k commit -qm padavan && git tag
 git diff --stat vanilla openwrt | tail -1 > "$O/diffstat-openwrt.txt"
 git diff --stat openwrt padavan | tail -1 > "$O/diffstat-padavan.txt"
 
-step "設定"
+step "Configuring"
 CFG=$O/config-input
 cp "$R/trunk/configs/boards/$BOARD/kernel-4.4.x.config" "$CFG"
 overlay() {   # overlay <檔案> [排除規則檔]：後蓋前
@@ -188,8 +204,8 @@ for frag in "$T/mt7621.fragment" "$T/$DTS.fragment"; do
 		esac
 		[ "$frag" = "$T/mt7621.fragment" ] && echo "$board_syms" | grep -qxF "$s" && continue
 		case "$l" in
-		"# CONFIG_"*) grep -q "^$s=[ym]" .config && echo "要關沒關：$s（$(basename "$frag")）" ;;
-		*) grep -qxF "$l" .config || echo "沒生效：$l（$(basename "$frag")；實際：$(grep -E "^$s=|^# $s is not set" .config)）" ;;
+		"# CONFIG_"*) grep -q "^$s=[ym]" .config && echo "should be off but is on: $s (in $(basename "$frag"))" ;;
+		*) grep -qxF "$l" .config || echo "not applied: $l (in $(basename "$frag"); actual: $(grep -E "^$s=|^# $s is not set" .config))" ;;
 		esac
 	done < "$frag"
 done > "$O/config-check.txt"
@@ -207,11 +223,11 @@ if [ "${MODE:-}" = prepare ]; then
 	# 核心樹是 git（看 diff 用），setlocalversion 會在版本後面加「+」（5.10.276+）。放空的 .scmversion 就不加
 	touch .scmversion
 	rm -rf "$R/trunk/linux-5.10.x" && ln -s "$K" "$R/trunk/linux-5.10.x"
-	echo "核心樹已接到 trunk/linux-5.10.x"
+	echo "Kernel tree moved into trunk/linux-5.10.x"
 	exit 0
 fi
 
-step "編譯 vmlinux 與模組"
+step "Building vmlinux and modules"
 touch .scmversion
 mk -k -j"$(nproc)" vmlinux modules > "$O/build.log" 2>&1
 echo $? > "$O/build.rc"
@@ -232,31 +248,30 @@ cp arch/mips/boot/dts/ralink/$DTS.dtb "$O/" 2>/dev/null
 for f in drivers/net/ethernet/raeth net/nat/foe_hook net/nat/hw_nat $(for d in $WIFI_AP; do echo drivers/net/wireless/mediatek/$d; done) drivers/mtd/nand/raw/mt7621_nand drivers/mtd/ubi fs/ubifs 	drivers/nvram drivers/net/wireless/wifi_utility drivers/gpio/gpio-button-hotplug net/netfilter/xt_webstr net/netfilter/xt_quota2 net/netfilter/xt_FULLCONENAT net/shortcut-fe 	drivers/staging/mt7621-pci drivers/spi/spi-mt7621 drivers/watchdog/mt7621_wdt drivers/gpio/gpio-mt7621 drivers/mtd/mtdsplit; do
 	out=$(ls -d $f.o $f.ko $f/built-in.a $f/*.ko 2>/dev/null | tr '
 ' ' ')
-	printf '%s	%s
-' "$f" "${out:-（沒有）}"
+	printf '%s\t%s\n' "$f" "${out:-（none）}"
 done > "$O/targets.txt"
 git diff padavan > "$O/after-build.diff" 2>/dev/null
 
-step "整理"
+step "Report"
 {
-	echo "# 5.10 核心建置結果（$BOARD，linux-$KV＋OpenWrt $OWRT）"
+	echo "# 5.10 kernel build results ($BOARD, linux-$KV + OpenWrt $OWRT)"
 	echo
-	echo "## 補丁"
+	echo "## Patches"
 	awk '{print $1}' "$O/patches.txt" | sort | uniq -c
 	echo
 	grep '^FAIL' "$O/patches.txt" || true
 	echo
-	echo "掛勾套用 rc=$(cat "$O/hooks-apply.rc")，shortcut-fe 掛勾 rc=$(cat "$O/sfe-hooks.rc")"
+	echo "hooks applied rc=$(cat "$O/hooks-apply.rc"), shortcut-fe hooks rc=$(cat "$O/sfe-hooks.rc")"
 	echo
-	echo "## 設定檢查"
+	echo "## Config check"
 	cat "$O/config-check.txt"
 	echo
-	echo "## 編譯"
-	echo "rc=$(cat "$O/build.rc")，錯誤 $(wc -l < "$O/errors.txt") 行，警告 $(wc -l < "$O/warnings.txt") 種"
+	echo "## Build"
+	echo "rc=$(cat "$O/build.rc"), $(wc -l < "$O/errors.txt") error lines, $(wc -l < "$O/warnings.txt") warning kinds"
 	cat "$O/vmlinux.txt"
-	echo "模組 $(wc -l < "$O/modules.txt") 個"
+	echo "modules: $(wc -l < "$O/modules.txt")"
 	echo
-	echo "## 重點目標"
+	echo "## Key targets"
 	cat "$O/targets.txt"
 	echo
 	head -60 "$O/errors.txt"
