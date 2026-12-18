@@ -1,6 +1,6 @@
 /*
  * padavan-tw：黑潮 DNS 的設定類分頁（基本設定、連線來源、廣告過濾、CDN 台灣節點、進階）
- * 欄位名稱、合法值、預設值照黑潮 DNS 的 LuCI（settings.js、access.js、filter.js、cdn.js、advanced.js；3.2.0 起移植，跟到 3.6.5）
+ * 欄位名稱、合法值、預設值照黑潮 DNS 的 LuCI（settings.js、access.js、filter.js、cdn.js、advanced.js；3.2.0 起移植，跟到 3.6.7）
  * Padavan 不同的地方（docs/HANDOFF-UI.md 13.2、13.4）：
  * - 網域、DNS 業者與各家的 Token、DDNS、DoT/DoQ/DoH、開放外網、來源模式、日誌等級用 nvram（KuroshioConf），不是 UCI
  * - DNS 接管方式、DNS 埠、管理 API 埠、資料目錄、憑證來源、IP 來源由 kuroshio.sh 決定，不顯示
@@ -239,7 +239,7 @@
 				{ k: 'nv:kuroshio_doh', t: 'flag', l: 'DoH／DoH3', def: '0', d: '網址是 https://網域/dns-query。DoH3（HTTP/3）跟著 DoH 一起開。' },
 				{ k: 'nv:kuroshio_doh_port', t: 'text', l: 'DoH 在路由器上的埠', v: 'port', ph: '8443', dep: { 'nv:kuroshio_doh': '1' }, d: '後台通常已經佔用 443，所以預設聽 8443，再由防火牆把外網的埠轉過來。' },
 				{ k: 'nv:kuroshio_wan', t: 'flag', l: '開放給外面使用', def: '0', d: '手機在外面也能用家裡的加密 DNS。誰可以連進來看「連線來源」分頁（預設只開放台灣 IP）；路由器自動開放對應的埠。' },
-				{ k: 'nv:kuroshio_doh_wan_port', t: 'text', l: 'DoH 對外的埠', v: 'port', ph: '443', dep: { 'nv:kuroshio_doh': '1', 'nv:kuroshio_wan': '1' }, d: '外面連這個埠會轉到路由器上的 DoH 埠。預設 443（網址就不用寫埠號）。' },
+				{ k: 'nv:kuroshio_doh_wan_port', t: 'text', l: 'DoH 對外的埠', v: 'port', ph: '443', dep: { 'nv:kuroshio_doh': '1', 'nv:kuroshio_wan': '1' }, d: '外面連這個埠會轉到路由器上的 DoH 埠。預設 443（網址就不用寫埠號）。好友也用這個埠連你（3.6.7 起改了會自動通知好友）。' },
 				{ k: 'doh.trust_proxy', t: 'flag', l: 'DoH：信任 X-Forwarded-For', def: '0', pro: 1, d: '只有前面還有反向代理時才打開，否則用戶端可以偽造來源 IP。' },
 				{ k: 'doh.tls', t: 'select', l: 'DoH 自己做 TLS', def: 'auto', pro: 1, opts: [['auto', '自動（有憑證就用 TLS）'], ['1', '開啟（一律 TLS）'], ['0', '關閉（純 HTTP，TLS 交給前面的反向代理）']] },
 				{ k: 'doh.host', t: 'text', l: 'DoH 監聽位址', v: 'ip', ph: '0.0.0.0', pro: 1, d: '下面的「多個監聽位址」有填時不使用這一欄。' },

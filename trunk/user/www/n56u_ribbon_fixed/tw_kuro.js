@@ -1,6 +1,6 @@
 /*
  * padavan-tw：黑潮 DNS 子頁組（docs/HANDOFF-UI.md 第 13 節）
- * 移植自黑潮 DNS 的 LuCI 介面（openwrt/luci-app-kuroshio，GPL-3.0-or-later）：3.2.0 起移植，跟到 3.5.3
+ * 移植自黑潮 DNS 的 LuCI 介面（openwrt/luci-app-kuroshio，GPL-3.0-or-later）：3.2.0 起移植，跟到 3.6.7
  * 3.5.3（安全修正）：黑潮 API 回來的外來文字（好友、上游、網路上的版本文字、錯誤原因…）放進 innerHTML 前一律 esc()
  *
  * 這支是共用框架：
@@ -780,7 +780,7 @@ var KURO = (function () {
 				['核心', esc((a.name || '黑潮 DNS') + ' ' + (a._none ? '未回應' : 'v' + a.version))],
 				['程式語言 / 平台', esc([a.language, a.target].filter(Boolean).join(' · '))],
 				a.features ? ['編入的功能', esc([].concat(a.features).map(function (f) { return FEAT[f] || f; }).join(' · '))] : null,
-				['後台介面', 'padavan-tw（移植自 luci-app-kuroshio，跟到 3.6.5）'],
+				['後台介面', 'padavan-tw（移植自 luci-app-kuroshio，跟到 3.6.7）'],
 				['授權', '<a href="' + esc(lic) + '" target="_blank" rel="noopener noreferrer">' + esc(a.license || 'GPL-3.0-or-later') + '</a>'],
 				['原始碼', '<a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + esc(src) + '</a>']
 			]) + '<p class="tw-small tw-muted">黑潮 DNS 是開放原始碼軟體，採用 GPL-3.0-or-later 授權：可以自由使用、修改與分享；如果把修改過的版本散布給別人，必須用同樣的授權一併提供原始碼。</p></div>' + qr + '</div>';
@@ -934,7 +934,8 @@ var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = f
 			['黑潮 DNS 記憶體', (sys.rssKB || mem.rssKB) ? ((sys.rssKB || mem.rssKB) / 1024).toFixed(1) + ' MB' : '-', mem.jobs && mem.jobs.running ? '執行中：' + (JOBS[mem.jobs.running] || mem.jobs.running) : ''],
 			['快取命中率', d.hitRate != null ? d.hitRate + '%' : '-', '預取 ' + K.fmtNum(d.prefetch)],
 			['回應時間 p50 / p95', ms(lat.hit), '問上游 ' + ms(lat.miss)],
-			['Flash 寫入（今天）', per.bytesToday != null ? (per.bytesToday / 1024).toFixed(0) + ' KB' : '-', per.estimatedDailyBytes != null ? '預估每天 ' + (per.estimatedDailyBytes / 1024).toFixed(0) + ' KB' : ''],
+			/* 3.6.7：寫出中（persist.busy）顯示「寫入中…」 */
+			['Flash 寫入（今天）', per.busy ? '寫入中…' : per.bytesToday != null ? (per.bytesToday / 1024).toFixed(0) + ' KB' : '-', per.estimatedDailyBytes != null ? '預估每天 ' + (per.estimatedDailyBytes / 1024).toFixed(0) + ' KB' : ''],
 			sp.reserveBytes != null ? ['儲存空間可用', sp.freeBytes != null ? K.fmtNum(Math.round(sp.freeBytes / 1024)) + ' KB' : '-', sp.keepingOptional === false ? '空間吃緊：只留核心資料' : '保留 ' + K.fmtNum(Math.round(sp.reserveBytes / 1024)) + ' KB'] : null
 		]) + '<details class="kr-more"' + (KR_MORE ? ' open' : '') + ' ontoggle="KR_MORE=this.open"><summary>更多細節</summary>' + K.kv([
 			['硬體', esc((sys.memTotalMB ? sys.memTotalMB + ' MB · ' : '') + (sys.cores || '?') + ' 核 · ' + (sys.arch || ''))],
@@ -946,6 +947,9 @@ var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = f
 			['儲存學習資料', esc((per.storage || '') + ' · 間隔 ' + (per.effectiveIntervalMin != null ? per.effectiveIntervalMin : (per.intervalMin || '-')) + ' 分 · 最久未存 ' + age(per.oldestUnsavedSec) +
 				(per.maxAgeHours != null ? '（上限 ' + fmtHours(per.maxAgeHours) + '）' : '') + (per.forcedByAge ? ' · 到期強制寫入 ' + K.fmtNum(per.forcedByAge) + ' 次' : '') + (per.lowSpace ? ' · 儲存空間不足（只寫核心資料）' : ''))],
 			sp.reserveBytes != null ? ['儲存空間', esc('保留 ' + K.fmtNum(Math.round(sp.reserveBytes / 1024)) + ' KB（' + (sp.reserveAuto ? '自動' : '設定') + '）' + (sp.optionalBytes ? ' · 可重建的資料 ' + K.fmtNum(Math.round(sp.optionalBytes / 1024)) + ' KB' : ''))] : null,
+			/* 3.6.7：工作執行緒晚 1 秒以上回應的次數與最長（system.workerLag；lastAt 是 Unix 秒）；舊版核心沒有時不顯示 */
+			sys.workerLag ? ['工作執行緒延遲', esc(sys.workerLag.stalls ? K.fmtNum(sys.workerLag.stalls) + ' 次 · 最長 ' + (sys.workerLag.maxMs / 1000).toFixed(1) + ' 秒' +
+				(sys.workerLag.lastMs != null ? ' · 最近一次 ' + (sys.workerLag.lastMs / 1000).toFixed(1) + ' 秒' + (sys.workerLag.lastAt ? '（' + K.time(sys.workerLag.lastAt * 1000) + '）' : '') : '') : '沒有發生過（晚 1 秒以上才算）')] : null,
 			['加密協議', esc(protos.length ? protos.join(' · ') + (ls.ddr ? ' · DDR' : '') : '未開啟')],
 			['過濾', esc(api.filter && api.filter.memoryBytes != null ? '記憶體 ' + (api.filter.memoryBytes / 1048576).toFixed(1) + ' MB' + (api.filter.domains != null ? ' · ' + K.fmtNum(api.filter.domains) + ' 個網域' : '') : '-')]
 		]) + '</details>');
