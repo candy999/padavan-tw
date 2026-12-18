@@ -221,3 +221,15 @@ diff -ruN v5.10.276/net/xfrm/xfrm_output.c b/net/xfrm/xfrm_output.c
  		skb_dst_force(skb);
  		if (!skb_dst(skb)) {
  			XFRM_INC_STATS(net, LINUX_MIB_XFRMOUTERROR);
+diff -ruN v5.10.276/drivers/net/usb/usbnet.c b/drivers/net/usb/usbnet.c
+--- a/drivers/net/usb/usbnet.c	2026-12-06 01:54:23.780435100 +0800
++++ b/drivers/net/usb/usbnet.c	2026-12-06 02:06:52.005664800 +0800
+@@ -1742,7 +1742,7 @@
+ 		 */
+ 		if ((dev->driver_info->flags & FLAG_ETHER) != 0 &&
+ 		    !usbnet_needs_usb_name_format(dev, net))
+-			strscpy(net->name, "eth%d", sizeof(net->name));
++			strscpy(net->name, "weth%d", sizeof(net->name));
+ 		/* WLAN devices should always be named "wlan%d" */
+ 		if ((dev->driver_info->flags & FLAG_WLAN) != 0)
+ 			strscpy(net->name, "wlan%d", sizeof(net->name));
