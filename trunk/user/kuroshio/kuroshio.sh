@@ -1097,6 +1097,7 @@ api_fetch() {
 # 列的路徑都開（/api/chain、/api/cdn/domain、/api/cdn/cross、/api/cdn/explain、/api/querylog、/api/cdn/status、
 # /api/protocols、/api/backup/last-import；動作 /api/chain/recheck、/api/querylog/enable）。刻意不開：/api/memory/simulate（只給測試）。
 # 3.5.3 加動作 /api/chain/accept-key（接受上游黑潮換過的金鑰）、/api/site/regenerate-detail（重新產生詳細頁的隨機網址）。
+# 3.6.7 加動作 /api/community/address、/api/community/forget（docs/integration.md「好友的位址（3.6.7）」）。
 # 舊版黑潮沒有的路徑會回「找不到」，不影響。韌體少了 /api/memory/trim
 api_view() {
 	case "$1" in
@@ -1133,6 +1134,8 @@ api_action() {
 	/api/community/check|/api/community/add|/api/community/accept|/api/community/reject|/api/community/block|/api/community/unblock|/api/community/delete|/api/community/sync) ;;
 	/api/community/invite/refresh|/api/community/invite/use) ;;
 	/api/community/rotate|/api/community/accept-key|/api/community/channel) ;;
+	# 黑潮 3.6.7：更改好友位址、刪除沒有關係的紀錄（address 的值有 : / 空白，前端百分比編碼後才送，valid_query 照樣擋其他字元）
+	/api/community/address|/api/community/forget) ;;
 	*) echo '{"ok":false,"error":"不允許的路徑"}'; return 0 ;;
 	esac
 	valid_query "$2" || { echo '{"ok":false,"error":"參數格式錯誤"}'; return 0; }
