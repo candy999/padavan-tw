@@ -90,6 +90,7 @@ static bool tw_called;			/* tw_oc_clk_init 有沒有被呼叫（CPU 不是跑在
 static bool tw_usable;			/* PLL 與晶振檢查都過，可以改頻率 */
 static bool tw_cold;			/* 這次開機時保留頁無效（斷電、第一次） */
 static bool tw_locked;			/* 校準中、跑在未證明的頻率：拒絕寫 Flash */
+static bool tw_locked_boot;		/* 開機時決定的鎖（unlock 之後用 lock 鎖回去） */
 static bool tw_wdt_early;		/* 核心有沒有自己開看門狗 */
 static const char *tw_reason = "not-called";
 static u32 tw_xtal_mhz, tw_step_mhz, tw_base_mhz, tw_max_mhz, tw_applied;
@@ -323,6 +324,7 @@ u32 __init tw_oc_clk_init(u32 pll, u32 xtal_clk)
 		tw_pg.applied_mhz = want;
 		tw_locked = want != tw_base_mhz &&
 			    (tw_pg.purpose == PU_CAL_STEP || tw_pg.purpose == PU_CAL_CONFIRM);
+		tw_locked_boot = tw_locked;
 		tw_pg_store();
 	}
 
@@ -414,7 +416,8 @@ static int tw_find(const char *const *tab, int n, const char *s)
  *   good                       這個頻率開機後已經確認正常（嘗試次數歸零）
  *   idle                       之後都用基準頻率
  *   data <文字>                rc 自己的資料（可列印 ASCII，最多 4032 位元組；取代舊的）
- *   unlock                     解除這次開機的 Flash 寫入鎖（救援用）
+ *   unlock                     解除這次開機的 Flash 寫入鎖（救援用；rc 在剛通過測試的頻率記錄校準進度時也會短暫解除）
+ *   lock                       恢復開機時決定的 Flash 寫入鎖（unlock 之後用）
  * 只改記憶體裡的保留頁，不寫 Flash。保留頁不能用時回 -ENODEV，參數不對回 -EINVAL
  */
 static ssize_t tw_proc_write(struct file *file, const char __user *ubuf, size_t len, loff_t *ppos)
@@ -438,6 +441,10 @@ static ssize_t tw_proc_write(struct file *file, const char __user *ubuf, size_t 
 	mutex_lock(&tw_lock);
 	if (!strcmp(cmd, "unlock")) {
 		WRITE_ONCE(tw_locked, false);
+		goto out;
+	}
+	if (!strcmp(cmd, "lock")) {
+		WRITE_ONCE(tw_locked, tw_locked_boot);
 		goto out;
 	}
 	if (!tw_addr || !tw_usable) {

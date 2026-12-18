@@ -194,7 +194,8 @@ function sy_oc_downs(s) {
 }
 /* 校準紀錄「1020:ok,1040:calc,1040:c-ok」→ 小標籤 */
 function sy_oc_hist(s) {
-	var name = { ok: '通過', calc: '算錯', crash: '當機', 'c-ok': '確認通過', 'c-calc': '確認時算錯', 'c-crash': '確認時當機' };
+	var name = { ok: '通過', calc: '算錯', crash: '當機', hang: '當機（整台停住，拔電後才恢復）',
+		'c-ok': '確認通過', 'c-calc': '確認時算錯', 'c-crash': '確認時當機', 'c-hang': '確認時當機（整台停住，拔電後才恢復）' };
 	var it = String(s || '').split(',').filter(Boolean);
 	if (!it.length) return '';
 	return '<ol class="tw-steps" aria-label="每一級的結果">' + it.map(function (e) {
@@ -230,8 +231,9 @@ function sy_oc_render(r, net) {
 				sub: '每測一級都會重開一次，約 1～2 分鐘。這個頁面會自己重新連線，不用關掉。已經等了 ' + U.esc(sy_oc_dur(net.down)) }) +
 				'<div class="tw-bar" style="margin-top:12px" aria-hidden="true"><i style="width:' + Math.min(100, net.down / 1.2) + '%"></i></div>';
 		return U.conclusion({ state: 'warn', title: '路由器已經 ' + sy_oc_dur(net.down) + ' 沒有回應',
-			sub: '可能是測試的頻率太高當機了。看門狗會讓它自動重開，通常幾分鐘內就會回來，回來後會自動改用比較低的頻率。' }) +
-			'<div class="tw-note tw-s-warn" style="margin-top:12px"><b>怎麼辦：</b>再等 10 分鐘。如果還是連不上，拔掉電源 10 秒再插回去，路由器會用安全的 1000 MHz 開機，網路就會恢復；測試會自動中止，不會影響設定。</div>';
+			sub: '可能是測試的頻率太高，整台停住了。頻率太高時連負責自動重開的看門狗也會跟著停，這時燈會全暗、機身摸起來是涼的，不會自己回來。' }) +
+			'<div class="tw-note tw-s-warn" style="margin-top:12px"><b>怎麼辦：</b>拔掉電源 10 秒再插回去。路由器會先用安全的 1000 MHz 開機，記得剛剛在測哪一級，把那一級記成「當機」，' +
+			'自動往下退兩級做 1 小時確認，然後完成測試，不用再按一次「開始」。設定不會受影響。</div>';
 	}
 	if (!r) return U.stateBox('loading');
 	if (!r.ok) return U.stateBox('unavailable', '這個韌體沒有提供 CPU 頻率資訊');
@@ -320,9 +322,9 @@ function sy_oc_render_cal(r) {
 	h += '<dl class="tw-kv" style="margin-top:16px"><dt>測試頻率</dt><dd>' + cur + ' MHz' + (confirm ? '（確認階段）' : '（第 ' + stepNo + ' 級）') + '</dd>' +
 		'<dt>已經過</dt><dd>' + U.esc(sy_oc_dur(el)) + '</dd>' +
 		'<dt>預估還要</dt><dd>' + (confirm ? '約 ' + U.esc(sy_oc_dur(left)) : '至少 ' + U.esc(sy_oc_dur(left)) + '（往上還能過幾級不知道，每多一級約 ' + Math.round((boot + warm + durUp) / 60) + ' 分鐘）') + '</dd>' +
-		(p.F ? '<dt>開始出錯</dt><dd>' + p.F + ' MHz（' + (p.Ft == 'crash' ? '當機' : '計算錯誤') + '）</dd>' : '') + '</dl>';
+		(p.F ? '<dt>開始出錯</dt><dd>' + p.F + ' MHz（' + ({ crash: '當機', hang: '當機，整台停住、拔電後才恢復' }[p.Ft] || '計算錯誤') + '）</dd>' : '') + '</dl>';
 	if (p.log) h += '<div style="margin-top:12px">' + sy_oc_hist(p.log) + '</div>';
-	h += '<div class="tw-note" style="margin-top:12px"><b>測試期間：</b>網路會斷斷續續，黑潮 DNS 暫停（改用網路業者的 DNS），每測一級路由器會自己重開一次，這個頁面會自動重新連線。請不要拔電源；中途停電也沒關係，會自動回到原本的頻率。</div>';
+	h += '<div class="tw-note" style="margin-top:12px"><b>測試期間：</b>網路會斷斷續續，黑潮 DNS 暫停（改用網路業者的 DNS），每測一級路由器會自己重開一次，這個頁面會自動重新連線。請不要拔電源；中途停電的話，正在測的那一級會被當成當機，開機後自動往下退兩級接著做完。</div>';
 	h += '<div class="tw-actions">' + U.button('取消', { danger: true, onclick: 'sy_oc_cancel()' }) + '</div>' +
 		'<div class="tw-small tw-muted">取消後會重開一次，回到測試前的頻率。</div>';
 	return h;
@@ -333,7 +335,8 @@ function sy_oc_start() {
 	var again = r.state == 'done';
 	U.dialog({ title: again ? '再次完整測試 CPU 頻率？' : '開始自動超頻？', ok: '開始', danger: true,
 		body: '<p>路由器會從 ' + (r.base || 1000) + ' MHz 開始一級一級往上試，每一級都會重新開機、壓力測試約 15 分鐘，找到開始出錯的頻率後，再往下退一兩級確認 1 小時。' +
-			'最後用這台能長期穩定的最高頻率。</p><p class="tw-small tw-muted">' + (again ? '目前的結果會在測完後被新的結果取代；中途取消或停電會回到現在的 ' + (r.applied || r.cpu) + ' MHz。' : '中途取消或停電，都會回到現在的頻率。') + '</p>',
+			'最後用這台能長期穩定的最高頻率。</p><p class="tw-small tw-muted">' + (again ? '目前的結果會在測完後被新的結果取代；中途取消會回到現在的 ' + (r.applied || r.cpu) + ' MHz。' : '中途取消會回到現在的頻率。') +
+			'中途停電的話，正在測的那一級會被當成當機，開機後自動往下退兩級接著做完。' + '</p>',
 		impacts: ['整個過程約 2～4 小時，路由器會重新開機好幾次', '這段時間網路斷斷續續，視訊、遊戲、下載都會中斷', '黑潮 DNS 暫停，測完會自動恢復', '請挑沒有人用網路的時候（例如半夜），也不要拔電源'],
 		confirmText: '現在沒有人需要用網路' }).then(function (yes) {
 		if (!yes) return;

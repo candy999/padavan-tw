@@ -11,6 +11,9 @@
  *     熱機 3 分鐘＋壓力測試與驗算 10 分鐘。第一個出問題的頻率 F：算錯 → 候選 F−1 級；當機 → 候選 F−2 級。
  *     候選確認 1 小時：算錯再降 1 級、當機再降 2 級，最低 1000。
  *     校準期間不寫 Flash（核心直接擋住 MTD 寫入），進度只放保留頁；最後回到 1000 MHz 才寫 nvram。
+ *     例外：每一級熱重開去試下一個頻率之前，在剛通過測試的頻率（或基準頻率）短暫解鎖，把進度記到 nvram 的 tw_oc_cald。
+ *     頻率太高時 CPU 整個停住、看門狗也跟著停（CR6608 實測 1120 MHz），只能拔電；冷開機後靠這份紀錄知道是哪一級，
+ *     記成當機、降兩級自動繼續確認（cal_resume_after_power）。
  *   - 日常：每 10 分鐘背景驗算一次（低優先權、約 4 秒），算錯一次降 1 級；開機 10 分鐘內連續當機 2 次降 2 級；
  *     斷電冷開機不算當機，除非是在換頻率後 10 分鐘內。只往下降，不會自己往上；要重新找頻率請按「再次完整測試」。
  *
@@ -350,22 +353,25 @@ static void oc_reset_results(const char *why)
 	nvram_set("tw_oc_last", why);
 	nvram_set("tw_oc_newfreq", "0");
 	nvram_set("tw_oc_bounce", "0");
+	nvram_unset("tw_oc_cald");
 }
 
 /* ---------- 校準的狀態推進（保留頁資料） ---------- */
 
 /*
- * 這一級測完之後：kind 0＝通過、1＝算錯類（驗算不符、效能異常、核心錯誤訊息）、2＝當機類（當機、看門狗、子程序異常結束）
+ * 這一級測完之後：kind 0＝通過、1＝算錯類（驗算不符、效能異常、核心錯誤訊息）、2＝當機類（當機、看門狗、子程序異常結束）、
+ * 3＝整台停住（看門狗也沒救回來，使用者拔電重插後才知道；規則同當機，降兩級）
  * 決定下一步並寫回 d。回傳下一次要開機的「用途」與頻率
  */
 enum { NX_STEP, NX_CONFIRM, NX_FINISH };
+enum { K_OK, K_CALC, K_CRASH, K_HANG };
 
 static int cal_next(const struct oc_info *o, char *d, size_t len, int kind, int *next)
 {
 	char item[32];
 	int F = kv_int(d, "cur"), cand, err;
 	char ph[16];
-	const char *kn = kind == 0 ? "ok" : (kind == 1 ? "calc" : "crash");
+	const char *kn = kind == K_OK ? "ok" : kind == K_CALC ? "calc" : kind == K_CRASH ? "crash" : "hang";
 
 	kv_get(d, "ph", ph, sizeof(ph));
 	snprintf(item, sizeof(item), "%d:%s%s", F, strcmp(ph, "confirm") ? "" : "c-", kn);
@@ -430,6 +436,29 @@ static int cal_arm(int nx, int mhz)
 }
 
 /*
+ * 把校準進度（保留頁資料：ph＝階段、cur＝接下來要試的頻率、log＝已經測過的各級）記到 nvram 的 tw_oc_cald。
+ * 保留頁斷電就沒了；頻率太高時 CPU 整個停住、看門狗也跟著停，只能拔電，這份紀錄讓冷開機後知道是哪一級出事。
+ * 只在「剛通過測試的頻率」或基準頻率呼叫（算錯的頻率不寫 Flash）。校準模式下核心鎖住 Flash，寫入那一刻暫時解鎖，寫完鎖回去
+ */
+static int cal_record(const struct oc_info *o, const char *d)
+{
+	char rec[4100];
+	int r;
+
+	snprintf(rec, sizeof(rec), "%s", d);
+	kv_set(rec, sizeof(rec), "relay", NULL);
+	nvram_set("tw_oc_cald", rec);
+	if (o->locked)
+		oc_cmd("unlock");
+	r = nvram_commit();
+	if (o->locked)
+		oc_cmd("lock");
+	if (r < 0)
+		oc_log("校準：進度寫不進 nvram（%d），斷電的話只能回到原本的頻率", r);
+	return r;
+}
+
+/*
  * 校準結束（已經在基準頻率，證明算得對、Flash 沒鎖）：寫 nvram，再決定日常頻率。
  * 回傳 1＝已經熱重開（不會回來）、0＝繼續正常開機
  */
@@ -484,6 +513,7 @@ static int cal_finish(const struct oc_info *o, const char *d)
 	nvram_set("tw_oc_newfreq", use != prev && use > o->base ? "1" : "0");
 	nvram_set("tw_oc_bounce", "0");
 	nvram_unset("tw_oc_prev");
+	nvram_unset("tw_oc_cald");
 	nvram_commit();
 
 	oc_cmd("data ");
@@ -507,11 +537,85 @@ static int cal_after_crash(const struct oc_info *o)
 	el = kv_int(d, "el");
 	kv_seti(d, sizeof(d), "el", el + 90);	/* 當機前跑了多久不知道，大約算一次開機 */
 	oc_log("校準：%ld MHz 當機或卡住（看門狗重開），開機後改用 %d MHz", kv_int(d, "cur"), o->base);
-	nx = cal_next(o, d, sizeof(d), 2, &next);
+	nx = cal_next(o, d, sizeof(d), K_CRASH, &next);
 	if (nx == NX_FINISH)
 		return cal_finish(o, d);
+	cal_record(o, d);	/* 現在在基準頻率、Flash 沒鎖 */
 	oc_cmd("data %s", d);
 	cal_arm(nx, next);
+	oc_reboot_now();
+	return 1;
+}
+
+/*
+ * 算錯之後要進確認階段：算錯的頻率不寫 Flash，先熱重開回基準頻率（cal_finish＋relay=1），
+ * 在這裡把「接下來確認哪個頻率」記到 nvram，再熱重開進確認階段
+ */
+static int cal_relay(const struct oc_info *o)
+{
+	char d[4100];
+	int cur;
+
+	snprintf(d, sizeof(d), "%s", o->data);
+	kv_set(d, sizeof(d), "relay", NULL);
+	cur = kv_int(d, "cur");
+	cal_record(o, d);
+	oc_cmd("data %s", d);
+	if (cur <= o->base || cal_arm(NX_CONFIRM, cur)) {
+		kv_set(d, sizeof(d), "end", "error");
+		kv_set(d, sizeof(d), "why", "relay");
+		return cal_finish(o, d);
+	}
+	oc_log("校準：進度已記錄，熱重開進確認階段（%d MHz）", cur);
+	oc_reboot_now();
+	return 1;
+}
+
+/*
+ * 冷開機（保留頁沒了）但 nvram 還在校準中，而且有進度紀錄：
+ * 紀錄的 cur 是斷電前正在試（或正要試）的頻率。照「當機斷電降兩級」：記成整台停住，接著自動繼續（確認階段或結束）。
+ * 回傳 1＝已處理（可能已經熱重開）、0＝沒有可用的紀錄（照舊回到 tw_oc_prev）
+ */
+static int cal_resume_after_power(const struct oc_info *o)
+{
+	char d[4100], ph[16], lg[16];
+	int F, nx, next = 0;
+
+	snprintf(d, sizeof(d), "%s", nvram_safe_get("tw_oc_cald"));
+	kv_get(d, "ph", ph, sizeof(ph));
+	F = kv_int(d, "cur");
+	if (!strcmp(ph, "finish")) {
+		/* 確認已經通過、正要回基準頻率寫結果時斷電：直接寫結果 */
+		oc_log("校準：確認階段已經通過，開機後補寫結果");
+		cal_finish(o, d);
+		return 1;
+	}
+	/*
+	 * 還沒測完任何一級（第一次熱重開就斷電）：分不出是第一級就整台停住，還是這台的開機程式會清掉保留頁，
+	 * 照舊當成被打斷（回到原本的頻率），不把第一級記成當機
+	 */
+	if (strcmp(ph, "up") && strcmp(ph, "confirm"))
+		return 0;
+	if (F <= o->base || F > o->max || (F - o->base) % o->step)
+		return 0;
+	if (!strcmp(ph, "up") && !kv_get(d, "log", lg, sizeof(lg)))
+		return 0;
+
+	oc_log("校準：測試 %d MHz 時整台停住（看門狗沒有救回來，是拔電重插後才開機），記成當機", F);
+	nx = cal_next(o, d, sizeof(d), K_HANG, &next);
+	if (nx == NX_FINISH) {
+		cal_finish(o, d);
+		return 1;
+	}
+	cal_record(o, d);	/* 冷開機一律是基準頻率、Flash 沒鎖 */
+	oc_cmd("data %s", d);
+	if (cal_arm(nx, next)) {
+		kv_set(d, sizeof(d), "end", "error");
+		kv_set(d, sizeof(d), "why", "kernel");
+		cal_finish(o, d);
+		return 1;
+	}
+	oc_log("校準：自動繼續，熱重開確認 %d MHz（%s）", next, nx == NX_CONFIRM ? "1 小時" : "往上找");
 	oc_reboot_now();
 	return 1;
 }
@@ -572,12 +676,20 @@ int tw_oc_boot_early(void)
 		}
 	}
 	if (is_finish && strcmp(o.state, "failed") && strcmp(o.state, "idle")) {
-		cal_finish(&o, o.data);
+		if (kv_int(o.data, "relay"))
+			cal_relay(&o);
+		else
+			cal_finish(&o, o.data);
 		oc_early = 0;
 		return 0;
 	}
 
-	/* 2. nvram 說在校準，保留頁卻不是：中途斷電或被打斷 */
+	/* 2. nvram 說在校準，保留頁卻不是：中途斷電或被打斷。冷開機而且有進度紀錄 → 記下是哪一級、自動繼續 */
+	if (nvram_match("tw_oc_state", "cal") && o.cold && nvram_safe_get("tw_oc_cald")[0] &&
+	    cal_resume_after_power(&o)) {
+		oc_early = 0;
+		return 0;
+	}
 	if (nvram_match("tw_oc_state", "cal")) {
 		int prev = nvram_get_int("tw_oc_prev");
 
@@ -588,6 +700,7 @@ int tw_oc_boot_early(void)
 		nvram_set("tw_oc_last", "interrupted");
 		nvram_set_int("tw_oc_date", oc_now());
 		nvram_unset("tw_oc_prev");
+		nvram_unset("tw_oc_cald");
 		nvram_commit();
 		oc_log("上次的校準在中途被打斷（斷電或重開），回到原本的 %d MHz", prev);
 	}
@@ -1036,17 +1149,19 @@ static int cmd_start(int quick, const char *inj)
 
 	/* 3. 記下原本的頻率與「校準中」，寫 nvram（現在的頻率證明算得對） */
 	desired = oc_desired(&o);
-	nvram_set_int("tw_oc_prev", desired);
-	nvram_set("tw_oc_state", "cal");
-	nvram_commit();
-
 	first = o.base + o.step;
 	snprintf(d, sizeof(d), "m=%s;ph=up;cur=%d;pass=%d;t0=%ld;el=%ld;bpm=%ld;prev=%d%s%s",
 		 quick ? "quick" : "full", first, o.base, oc_now(), 0L, bpm, desired,
 		 inj && *inj ? ";inj=" : "", inj && *inj ? inj : "");
+	nvram_set_int("tw_oc_prev", desired);
+	nvram_set("tw_oc_state", "cal");
+	nvram_set("tw_oc_cald", d);	/* 斷電後知道正在試哪一級（cal_record） */
+	nvram_commit();
+
 	if (oc_cmd("data %s", d) || oc_cmd("arm cal_step %d 1", first)) {
 		nvram_set("tw_oc_state", nvram_get_int("tw_oc_stablemax") ? "done" : "");
 		nvram_unset("tw_oc_prev");
+		nvram_unset("tw_oc_cald");
 		nvram_commit();
 		start_status("error", "kernel");
 		oc_log("核心不接受校準設定，不開始校準");
@@ -1177,6 +1292,15 @@ static int cmd_calrun(void)
 	else
 		oc_log("校準：%d MHz 通過", F);
 	nx = cal_next(&o, d, sizeof(d), kind, &next);
+	if (kind == K_OK) {
+		/* 剛通過測試的頻率：把「接下來要試的頻率」記到 nvram（斷電型當機後才知道是哪一級） */
+		cal_record(&o, d);
+	} else if (nx == NX_CONFIRM) {
+		/* 算錯的頻率不寫 Flash：先回基準頻率記錄進度，再進確認階段（cal_relay） */
+		kv_set(d, sizeof(d), "relay", "1");
+		nx = NX_FINISH;
+		next = o.base;
+	}
 	if (oc_cmd("data %s", d) || cal_arm(nx, next)) {
 		/* 核心不接受（不應該發生）：回到基準頻率；下次開機發現 nvram 還是「校準中」會當成被打斷，回到原本的頻率 */
 		oc_log("校準：核心不接受下一步的設定，結束校準");
