@@ -24,21 +24,17 @@
 	model = "Xiaomi CR660x";
 
 	/*
-	 * 4.4 只有 console。這裡跟 newifi3.dts 一樣保留 0x0FE00000 起 1 MB 給 ramoops（CR660x 是 256 MB，
-	 * 這段在記憶體內），第一次上機時當機訊息才留得下來；不影響其他功能。
-	 */
-	/*
-	 * 2026-12-18 CR6608 實測：頂端 2 MB（0x0FDFF000 與 ramoops）熱重開後被 PB-Boot 蓋掉（pstore 也一直是空的）。
-	 * 保留頁改到 0x0C000000；另外保留 0x08000000、0x04000000、0x0F000000 三頁只用來實測哪個位址跨重開留得住。
-	 * padavan-tw 自動超頻（docs/AUTO-OC.md）：ramoops 正下方再保留一頁（0x0FDFF000，4 KB）給 tw-oc 的保留頁，
-	 * 熱重開時把「下次開機要用的頻率、嘗試次數、校準進度」交給核心（核心開機早期讀不到 Flash）。
-	 * 位址是推論：在 256 MB 以內、不在 ramoops 那 1 MB 裡、離記憶體頂端（PB-Boot／Breed 可能搬自己過去的區域）有 2 MB。
-	 * 【待 CR6608 前置實驗確認】正常重開、panic、看門狗重開後內容都還在，而且開機程式不會蓋到。
+	 * 保留記憶體（2026-12-18 CR6608 實測決定位址）：
+	 * - 熱重開後 PB-Boot 會蓋掉記憶體頂端 2 MB（原本的 ramoops 0x0FE00000 與 tw-oc 保留頁 0x0FDFF000 都在裡面，pstore 一直是空的）
+	 *   和 0x08000000 附近；用 devmem 寫標記實測，0x04000000、0x0C000000、0x0F000000 留得住。
+	 * - ramoops：0x04000000 起 1 MB（當機訊息熱重開後在 /sys/fs/pstore 看得到）。
+	 * - padavan-tw 自動超頻（docs/AUTO-OC.md）：0x0C000000 一頁（4 KB）給 tw-oc 的保留頁，熱重開時把「下次開機要用的頻率、
+	 *   嘗試次數、校準進度」交給核心（核心開機早期讀不到 Flash）。實測熱重開留得住、PLL 有換成功。
 	 * watchdog.open_timeout=300：核心為了超頻提早開的看門狗，框架最多代餵 300 秒，tw-wdt 一直沒接手就讓它重開
 	 * （只在開機時看門狗已經在跑才有作用；沒超頻時看門狗開機時是停的，不受影響）。
 	 */
 	chosen {
-		bootargs = "console=ttyS0,115200 memmap=1M$0x0FE00000 memmap=4K$0x0C000000 memmap=4K$0x08000000 memmap=4K$0x04000000 memmap=4K$0x0F000000 tw_oc_addr=0x0C000000 watchdog.open_timeout=300 ramoops.mem_address=0x0FE00000 ramoops.mem_size=0x100000 ramoops.console_size=0x80000 ramoops.record_size=0x20000 ramoops.mem_type=1 debug rootfstype=squashfs";
+		bootargs = "console=ttyS0,115200 memmap=1M$0x04000000 memmap=4K$0x0C000000 tw_oc_addr=0x0C000000 watchdog.open_timeout=300 ramoops.mem_address=0x04000000 ramoops.mem_size=0x100000 ramoops.console_size=0x80000 ramoops.record_size=0x20000 ramoops.mem_type=1 debug rootfstype=squashfs";
 	};
 
 	/* raeth 用 of_iomap 讀這段（4.4 的 ethsys 節點，0x1e000000 起 32K） */

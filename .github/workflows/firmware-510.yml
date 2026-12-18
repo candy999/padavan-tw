@@ -123,6 +123,11 @@ jobs:
           grep -q 'tw_oc_clk_init(pll, xtal_clk)' $L/arch/mips/ralink/mt7621.c || ocmiss="$ocmiss mt7621.c呼叫點"
           grep -q 'tw_oc_flash_locked' $L/drivers/mtd/mtdcore.c || ocmiss="$ocmiss mtdcore.c寫入鎖"
           grep -aq 'tw_oc_addr=0x[0-9A-Fa-f]\{8\} ' $L/vmlinux || ocmiss="$ocmiss dts保留頁"
+          # 保留頁與 ramoops 的位址都要有對應的 memmap= 保留（位址不寫死，從開機參數讀）
+          for k in tw_oc_addr ramoops.mem_address; do
+            a=$(grep -ao "$k=0x[0-9A-Fa-f]*" $L/vmlinux | head -1 | cut -d= -f2)
+            [ -n "$a" ] && grep -aq "memmap=[0-9]*[KM]\\\$$a" $L/vmlinux || ocmiss="$ocmiss ${k}沒有memmap保留"
+          done
           grep -qxF 'CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED=y' $L/.config || ocmiss="$ocmiss WATCHDOG_HANDLE_BOOT_ENABLED"
           ! grep -qxF 'CONFIG_WATCHDOG_NOWAYOUT=y' $L/.config || ocmiss="$ocmiss NOWAYOUT不能開"
           rcbin=$(find trunk/romfs -path '*/sbin/rc' -type f | head -1)
