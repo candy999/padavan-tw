@@ -85,7 +85,7 @@ on:
         description: "版本（標準 880 MHz／超頻 1000 MHz）"
         type: choice
         options: [both, std, oc1000]
-        default: both
+        default: oc1000
       release:
         description: "發布到 GitHub Releases"
         type: boolean
