@@ -116,7 +116,10 @@ jobs:
             echo "targets=[\"$t\"]" >> "$GITHUB_OUTPUT"
           fi
           v="${{ github.event.inputs.variant }}"
-          if [ -z "$v" ] || [ "$v" = "both" ]; then
+          # 2026-12-19 起預設只編 oc1000（標準版 880 MHz 不再發布）；手動選 both 才兩版都編
+          if [ -z "$v" ] || [ "$v" = "oc1000" ]; then
+            echo 'variants=["oc1000"]' >> "$GITHUB_OUTPUT"
+          elif [ "$v" = "both" ]; then
             echo 'variants=["std","oc1000"]' >> "$GITHUB_OUTPUT"
           else
             echo "variants=[\"$v\"]" >> "$GITHUB_OUTPUT"
