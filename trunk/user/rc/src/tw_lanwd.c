@@ -498,6 +498,9 @@ tw_lan_wd_check(void)
 
 	if (++twl_tick < TWL_CHECK_TICKS)
 		return;
+	/* padavan-tw：自動超頻校準中網路本來就會斷斷續續，不做自我修復（也不重開機） */
+	if (tw_oc_cal_mode())
+		return;
 	twl_tick = 0;
 
 	if (twl_rebooting)

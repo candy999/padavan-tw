@@ -721,7 +721,7 @@ init_crontab(void)
 void 
 init_router(void)
 {
-	int log_remote, is_ap_mode, nvram_need_commit;
+	int log_remote, is_ap_mode, nvram_need_commit, oc_cal;
 
 #if defined (USE_RTL8367)
 	rtl8367_node();
@@ -736,14 +736,18 @@ init_router(void)
 
 	get_eeprom_params();
 
+	/* padavan-tw：自動超頻（tw_oc.c）。需要換頻率會直接熱重開；回傳 1＝校準模式開機（精簡開機、不寫 Flash） */
+	oc_cal = tw_oc_boot_early();
+
 	nvram_convert_misc_values();
 
 	init_gpio_leds_buttons();
 
-	if (nvram_need_commit)
+	if (nvram_need_commit && !oc_cal)
 		nvram_commit();
 
-	mount_rwfs_partition();
+	if (!oc_cal)
+		mount_rwfs_partition();
 
 	gen_ralink_config_2g(0);
 	gen_ralink_config_5g(0);
@@ -796,6 +800,7 @@ init_router(void)
 
 	/* padavan-tw：升級遷移的紀錄（遷移時 syslogd 還沒啟動） */
 	tw_migrate_log();
+	tw_oc_early_log();
 
 	start_dns_dhcpd(is_ap_mode);
 #if defined (APP_SMBD) || defined (APP_NMBD)
@@ -814,6 +819,13 @@ init_router(void)
 	start_services_once(is_ap_mode);
 
 	notify_leds_detect_link();
+
+	if (oc_cal) {
+		/* 校準模式：不跑 rwfs、自訂腳本與 autostart（黑潮不啟動），直接開始測這一級 */
+		nvram_set_int("ntp_ready", 0);
+		tw_oc_start_calrun();
+		return;
+	}
 
 	start_rwfs_optware();
 
@@ -1520,6 +1532,7 @@ static const applet_rc_t applets_rc[] = {
 	{ "tw-roamd",		tw_roamd_main		},
 	{ "tw-stats",		tw_stats_main		},
 	{ "tw-wdt",		tw_wdt_main		},
+	{ "tw-oc",		tw_oc_main		},
 	{ "ip-down",		ipdown_main		},
 #if defined (USE_IPV6)
 	{ "ipv6-up",		ipv6up_main		},

@@ -1025,6 +1025,15 @@ struct nvram_pair router_defaults[] = {
 	{ "tw_defaults_ver", "5" },			/* padavan-tw：出廠預設值的版本（新機器直接是最新；舊機器升級時由 tw_migrate.c 換掉舊預設值） */
 	{ "tw_pause_until", "" },			/* padavan-tw：暫停上網的定時恢復「MAC=到期 Unix 秒」（tw_pause.c） */
 	{ "tw_wan_watch_sec", "30" },			/* padavan-tw：連外中斷幾秒後重新連線（30～600） */
+	/* padavan-tw：自動超頻（rc 的 tw_oc.c，docs/AUTO-OC.md 第 6 節）。只由 rc 寫，不在 variables.c 註冊（表單與 POST 改不到） */
+	{ "tw_cpu_mhz", "1000" },			/* padavan-tw：要用的 CPU 頻率（MHz）；1000 是基準也是下限 */
+	{ "tw_oc_state", "" },			/* padavan-tw：空白＝沒校準過、cal＝校準中、done＝校準過 */
+	{ "tw_oc_errmin", "" },			/* padavan-tw：校準時最低出錯的頻率（MHz） */
+	{ "tw_oc_stablemax", "" },			/* padavan-tw：校準出的穩定極限（MHz） */
+	{ "tw_oc_hist", "" },			/* padavan-tw：上次校準每一級的結果「1020:ok,1040:calc,1020:c-ok」 */
+	{ "tw_oc_down", "" },			/* padavan-tw：自動降頻紀錄「時間:從:到:原因」以空白分隔，最多 8 筆 */
+	{ "tw_oc_date", "" },			/* padavan-tw：上次校準結束的時間（Unix 秒） */
+	{ "tw_oc_last", "" },			/* padavan-tw：上次校準的結果 ok／cancel／interrupted／error:原因 */
 
 	{ "fw_pt_pppoe", "0" },
 

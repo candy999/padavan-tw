@@ -45,6 +45,8 @@ romfs:
 	$(LN) rc $(ROMFSDIR)/sbin/tw-roamd
 	$(LN) rc $(ROMFSDIR)/sbin/tw-stats
 	$(LN) rc $(ROMFSDIR)/sbin/tw-wdt
+	$(LN) rc $(ROMFSDIR)/sbin/tw-oc
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/tw-octest $(ROMFSDIR)/sbin/tw-octest
 	$(LN) rc $(ROMFSDIR)/sbin/reset_to_defaults
 	$(LN) rc $(ROMFSDIR)/sbin/lan_eeprom_mac
 	$(LN) rc $(ROMFSDIR)/sbin/wan_eeprom_mac

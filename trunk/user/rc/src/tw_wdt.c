@@ -279,6 +279,8 @@ start_tw_wdt(void)
 		return;
 	if (tw_wdt_flash_unsafe()) {
 		logmessage(TW_WDT_LOG, "這台的 SPI Flash 使用 4-byte 位址模式，看門狗重開後開機程式會讀不到韌體而卡住，所以不啟動硬體看門狗");
+		/* 自動超頻時核心可能已經先開了看門狗（tw-oc.c）：關掉，不然核心代餵到 watchdog.open_timeout 後會重開 */
+		tw_wdt_magic_close();
 		return;
 	}
 	eval("/sbin/tw-wdt");
