@@ -37,6 +37,7 @@ var NV = {
 </script>
 <script type="text/javascript" src="/tw_p_uplink.js"></script>
 <script type="text/javascript" src="/tw_p_wifiwan.js"></script>
+<script type="text/javascript" src="/tw_p_backup.js"></script>
 </head>
 
 <body onload="TW.start('internet', page_init);" onunLoad="return unload_body();">

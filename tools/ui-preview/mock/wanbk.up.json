@@ -1,0 +1,30 @@
+{
+ "available": true,
+ "on": true,
+ "state": "up",
+ "list": [
+  {
+   "ssid": "店長的 iPhone",
+   "test": "ok",
+   "last_ts": -172800
+  },
+  {
+   "ssid": "Pixel 小美",
+   "test": "ok",
+   "last_ts": 0
+  },
+  {
+   "ssid": "公司備用機",
+   "test": "",
+   "last_ts": 0
+  }
+ ],
+ "cur": "店長的 iPhone",
+ "band": 2,
+ "rssi": -61,
+ "used_s": 760,
+ "wire": {
+  "why": "撥號沒有回應，已斷線 15 分鐘",
+  "next_s": 20
+ }
+}

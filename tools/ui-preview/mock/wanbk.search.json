@@ -1,0 +1,27 @@
+{
+ "available": true,
+ "on": true,
+ "state": "search",
+ "list": [
+  {
+   "ssid": "店長的 iPhone",
+   "test": "ok",
+   "last_ts": -172800
+  },
+  {
+   "ssid": "Pixel 小美",
+   "test": "ok",
+   "last_ts": 0
+  },
+  {
+   "ssid": "公司備用機",
+   "test": "",
+   "last_ts": 0
+  }
+ ],
+ "tries": 4,
+ "wire": {
+  "why": "撥號沒有回應，已斷線 3 分鐘",
+  "next_s": 20
+ }
+}

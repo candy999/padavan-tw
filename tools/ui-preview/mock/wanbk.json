@@ -1,0 +1,22 @@
+{
+ "available": true,
+ "on": true,
+ "state": "ready",
+ "list": [
+  {
+   "ssid": "店長的 iPhone",
+   "test": "ok",
+   "last_ts": -172800
+  },
+  {
+   "ssid": "Pixel 小美",
+   "test": "ok",
+   "last_ts": 0
+  },
+  {
+   "ssid": "公司備用機",
+   "test": "",
+   "last_ts": 0
+  }
+ ]
+}

@@ -28,6 +28,7 @@ function page_init() {
 	UL.idle = !!WW.now;
 	ww_render();
 	if (WW.how == 'wifi' && !UL.idle) ul_scan();
+	if (!WW.now) U.poll(bk_load, 5000);
 	U.poll(function () { return U.api('wan').then(function (r) { WW.wan = r; ww_status(); }); }, 5000);
 }
 /* 這頁不用 AP 名單 */
@@ -35,26 +36,29 @@ function ul_now() {}
 
 function ww_status() {
 	var U = TW, r = WW.wan, w = WW.now, h = '';
+	/* 斷線備援動作中：上面直接講現在在做什麼（tw_p_backup.js） */
+	if ((h = bk_now())) return U.set('ww-now', h);
 	if (!r || U.guard(r)) return;
 	if (w) {
 		if (r.connected && r.internet != 'bad') h = U.conclusion({ state: 'ok', title: '正在用 Wi-Fi 上網：' + w.ssid, sub: (w.band == 5 ? '5G' : '2.4G') + (r.ip4 ? ' · 拿到的位址 ' + U.esc(r.ip4) : '') });
 		else if (r.connected) h = U.conclusion({ state: 'warn', title: '已接上 ' + w.ssid + '，但連不到外面', sub: '用手機連這台的 Wi-Fi 打開任一個網頁，看看是不是要先登入' });
 		else h = U.conclusion({ state: 'bad', title: '還沒接上 ' + w.ssid, sub: '正在自動搜尋所有頻道。一直接不上時，檢查密碼或移近一點' }) + (r.last_error ? '<div class="tw-note tw-s-bad">' + U.esc(r.last_error) + '</div>' : '');
-	} else h = U.conclusion({ state: r.connected ? 'ok' : 'bad', title: r.connected ? '正在用網路線上網' : '網路線目前沒有網路', sub: U.esc(WW_PROTO[NV.wan_proto] || NV.wan_proto) });
+	} else h = U.conclusion({ state: r.connected ? 'ok' : 'bad', title: r.connected ? '正在用網路線上網' : '網路線目前沒有網路', sub: U.esc(WW_PROTO[NV.wan_proto] || NV.wan_proto) + (BK.r && BK.r.on && BK.r.list.length ? ' · 斷線備援待命中' : '') });
 	U.set('ww-now', h);
 }
 
 function ww_render() {
 	var U = TW, how = [['wire', 'link', '網路線', '家裡平常用這個：數據機或牆上的網路孔'], ['wifi', 'wifi', 'Wi-Fi', '旅館、店家或手機分享。你的裝置都連這台，外面只看得到這台']];
 	var h = U.card({ title: '1. 網路從哪裡來', body: '<div class="tw-options" role="group" aria-label="網路從哪裡來">' + how.map(function (o) {
-		return '<button type="button" class="tw-option" aria-pressed="' + (WW.how == o[0]) + '" onclick="ww_how(\'' + o[0] + '\')"><span class="tw-option-title"><span class="tw-inline">' + U.icon(o[1], 18) + o[2] + '</span>' + ((WW.now ? 'wifi' : 'wire') == o[0] ? U.chip('info', '目前') : '') + '</span><span class="tw-option-desc">' + o[3] + '</span></button>'; }).join('') + '</div>' });
+		return '<button type="button" class="tw-option" aria-pressed="' + (WW.how == o[0]) + '" onclick="ww_how(\'' + o[0] + '\')"><span class="tw-option-title"><span class="tw-inline">' + U.icon(o[1], 18) + o[2] + '</span>' + ((WW.now ? 'wifi' : 'wire') == o[0] ? bk_busy() ? U.chip('bad', '斷線') : U.chip('info', '目前') : '') + '</span><span class="tw-option-desc">' + o[3] + '</span></button>'; }).join('') + '</div>' });
 	if (WW.how == 'wifi') h += U.card({ title: '2. 選 Wi-Fi', bodyId: 'ul-pick', body: '' });
 	else if (WW.now) h += U.card({ title: '2. 改回網路線', body: '<p>會用原本的連線方式：<b>' + U.esc(WW_PROTO[ww_wire()] || ww_wire()) + '</b>，帳號密碼都還在。先把網路線接到 WAN 孔。</p>' });
-	else h += '<div class="tw-note tw-s-info">已經是網路線。要改撥號帳號或固定 IP，到<a href="tw_internet.asp#isp">連線方式</a>。</div>';
+	else h += (bk_busy() ? '' : '<div class="tw-note tw-s-info">已經是網路線。要改撥號帳號或固定 IP，到<a href="tw_internet.asp#isp">連線方式</a>。</div>') + bk_card();
 	h += '<div id="ul-err" role="alert"></div>';
 	if (WW.how == 'wifi' || WW.now) h += '<div class="tw-actions tw-ap-foot">' + U.button('取消', { href: 'tw_internet.asp' }) + U.button('套用', { primary: true, onclick: 'ww_apply()' }) + '</div>';
 	U.set('ul-body', h);
 	ul_draw();
+	bk_draw();
 }
 function ww_how(v) { ul_keep(); WW.how = v; ww_render(); if (v == 'wifi' && !UL.idle && !UL.list.length && UL.scanning <= 0) ul_scan(); }
 function ww_wire() { return WW.now ? NV.wire_proto || NV.wan_proto || 'dhcp' : NV.wan_proto; }
