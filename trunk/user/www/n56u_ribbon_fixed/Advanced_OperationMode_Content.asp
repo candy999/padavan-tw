@@ -18,6 +18,32 @@
 <script>
 var $j = jQuery.noConflict();
 
+/* padavan-tw：切到 AP 模式時，之前設的無線橋接／中繼會留著繼續跑；上層改用網路線就要關掉，不然會形成迴圈 */
+var tw_wl_mode = parseInt('<% nvram_get_x("", "wl_mode_x"); %>', 10) || 0;
+var tw_rt_mode = parseInt('<% nvram_get_x("", "rt_mode_x"); %>', 10) || 0;
+var tw_ap_loop = parseInt('<% nvram_get_x("", "tw_apcli_loop"); %>', 10) || 0;
+
+function tw_show_uplink(mode){
+	var on = (mode == '3' && (tw_wl_mode != 0 || tw_rt_mode != 0));
+	showhide_div('tw_uplink', (on && sw_mode != '3') ? 1 : 0);
+	showhide_div('tw_uplink_now', (on && sw_mode == '3') ? 1 : 0);
+	showhide_div('tw_uplink_loop', (on && sw_mode == '3' && tw_ap_loop != 0) ? 1 : 0);
+}
+
+/* 選「網路線」：把有開的橋接一起改回一般 AP；沒開的那一段不送 */
+function tw_apply_uplink(){
+	var f = document.form, sid = "IPConnection;";
+	var wired = (sw_mode != '3' && f.sw_mode[2].checked && f.tw_uplink_x[0].checked);
+	var wl = (wired && tw_wl_mode != 0), rt = (wired && tw_rt_mode != 0);
+	f.wl_mode_x.disabled = !wl;
+	f.rt_mode_x.disabled = !rt;
+	if (wl)
+		sid = "WLANConfig11a;" + sid;
+	if (rt)
+		sid = "WLANConfig11b;" + sid;
+	f.sid_list.value = sid;
+}
+
 function initial(){
 	show_banner(2);
 	show_menu(5,7,3);
@@ -60,6 +86,8 @@ function saveMode(){
 		}
 	}
 
+	tw_apply_uplink();
+
 	showLoading();
 
 	document.form.action_mode.value = " Apply ";
@@ -74,6 +102,7 @@ function done_validating(action){
 }
 
 function setScenerion(mode){
+	tw_show_uplink(mode);
 	if(mode == '1' || mode == '4'){
 		$j("#radio2").hide();
 		$j("#Internet_span").css("display", "");
@@ -125,6 +154,8 @@ table td {text-align: center; }
     <input type="hidden" name="current_page" value="/Advanced_OperationMode_Content.asp">
     <input type="hidden" name="next_page" value="">
     <input type="hidden" name="flag" value="">
+    <input type="hidden" name="wl_mode_x" value="0" disabled="disabled">
+    <input type="hidden" name="rt_mode_x" value="0" disabled="disabled">
     <input type="hidden" name="lan_ipaddr" value="<% nvram_get_x("", "lan_ipaddr"); %>">
 
     <div class="container-fluid">
@@ -159,6 +190,16 @@ table td {text-align: center; }
                                             </div>
 
                                             <div id="mode_desc" style="margin-left: 0px; margin-top: 10px; margin-right: 10px;" class="alert alert-info"><#OP_GW_desc1#></div>
+
+                                            <div id="tw_uplink" style="display:none; margin-top: 10px; margin-right: 10px;" class="alert">
+                                                <b><#TW_AP_uplink#></b>
+                                                <label class="radio" style="margin-top: 8px;"><input type="radio" name="tw_uplink_x" value="0" checked="checked"><#TW_AP_uplink_wired#></label>
+                                                <label class="radio"><input type="radio" name="tw_uplink_x" value="1"><#TW_AP_uplink_wifi#></label>
+                                            </div>
+                                            <div id="tw_uplink_now" style="display:none; margin-top: 10px; margin-right: 10px;" class="alert">
+                                                <#TW_AP_uplink_now#> <a href="Advanced_WMode_Content.asp">5 GHz</a> / <a href="Advanced_WMode2g_Content.asp">2.4 GHz</a>
+                                                <div id="tw_uplink_loop" style="display:none; margin-top: 6px;"><b><#TW_AP_uplink_loop#></b></div>
+                                            </div>
                                         </div>
 
                                         <div style="margin-top: 10px; margin-right: 10px; margin-left: 10px;">
