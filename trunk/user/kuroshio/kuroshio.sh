@@ -1093,22 +1093,36 @@ api_fetch() {
 	else echo '{"ok":false,"error":"黑潮 DNS 沒有回應"}'; fi
 }
 
+# 大的回應：先看狀態碼與開頭，成功就邊讀邊送（記憶體裡只有 /tmp 的一份），失敗交給 api_fetch 產生錯誤訊息
+api_stream() {
+	local f="$RUN/api.$$" code
+	mkdir -p "$RUN"
+	code=$(umask 077; curl -sS -m 60 -o "$f" -w '%{http_code}' "http://127.0.0.1:$(api_port)$1${2:+?$2}" 2>/dev/null)
+	case "$code$(head -c 1 "$f" 2>/dev/null)" in
+	2??'{') printf '{"ok":true,"result":'; cat "$f"; printf '}'; rm -f "$f" ;;
+	*) rm -f "$f"; api_fetch "$1" "$2" ;;
+	esac
+}
+
 # 白名單以 OpenWrt 版（openwrt/kuroshio/files/rpcd.sh）為準：黑潮 3.5.0 的 docs/integration.md「給整合者的建議」
 # 列的路徑都開（/api/chain、/api/cdn/domain、/api/cdn/cross、/api/cdn/explain、/api/querylog、/api/cdn/status、
 # /api/protocols、/api/backup/last-import；動作 /api/chain/recheck、/api/querylog/enable）。刻意不開：/api/memory/simulate（只給測試）。
 # 3.5.3 加動作 /api/chain/accept-key（接受上游黑潮換過的金鑰）、/api/site/regenerate-detail（重新產生詳細頁的隨機網址）。
 # 3.6.7 加動作 /api/community/address、/api/community/forget（docs/integration.md「好友的位址（3.6.7）」）。
+# 3.6.8 加 /api/querylog/marks、/api/querylog/mark、/api/filter/allow-temp、/api/debug/keys 與對應的動作（「出問題了」、除錯網址、暫時放行）。
 # 舊版黑潮沒有的路徑會回「找不到」，不影響。韌體少了 /api/memory/trim
 api_view() {
 	case "$1" in
 	/api/chain|/api/cdn/domain|/api/cdn/cross|/api/cdn/explain|/api/cdn/status|/api/protocols) ;;
-	/api/querylog) ;;	# 含裝置位址與網域：httpd 只給區網／VPN 登入的人（kuroshio_view_needs_safe）
+	/api/querylog|/api/querylog/marks|/api/querylog/mark|/api/filter/allow-temp|/api/debug/keys) ;;	# 含裝置位址與網域：httpd 只給區網／VPN 登入的人（kuroshio_view_needs_safe）
 	/api/status|/api/access|/api/sysinfo|/api/upstreams|/api/benchmark|/api/cdn/pools|/api/cdn/v6nodes|/api/cdn/summary|/api/cdn/domains|/api/jobs|/api/trace|/api/filter/check|/api/routing|/api/ddns|/api/paths|/api/interfaces) ;;
 	/api/dashboard|/api/backup/last-import) ;;
 	/api/community/status|/api/community/peers|/api/community/events|/api/community/invite) ;;
 	*) echo '{"ok":false,"error":"不允許的路徑"}'; return 0 ;;
 	esac
 	valid_query "$2" || { echo '{"ok":false,"error":"參數格式錯誤"}'; return 0; }
+	# 查詢紀錄一次最多 5,000 筆（約 1.5 MB）：直接轉送，不放進 shell 變數（會同時有好幾份）
+	case "$1" in /api/querylog|/api/querylog/mark) api_stream "$1" "$2"; return 0 ;; esac
 	# 網域清單一次最多 2000 筆（黑潮允許到 20 萬筆，整份 JSON 會在 shell 裡複製好幾份）
 	if [ "$1" = /api/cdn/domains ]; then
 		# （busybox awk 會把「s (」當成呼叫函式，所以分隔字元另外放一個變數）
@@ -1136,6 +1150,8 @@ api_action() {
 	/api/community/rotate|/api/community/accept-key|/api/community/channel) ;;
 	# 黑潮 3.6.7：更改好友位址、刪除沒有關係的紀錄（address 的值有 : / 空白，前端百分比編碼後才送，valid_query 照樣擋其他字元）
 	/api/community/address|/api/community/forget) ;;
+	# 黑潮 3.6.8：標記、暫時放行、除錯網址（add 的回應有金鑰，只出現這一次；不寫日誌）
+	/api/querylog/mark/add|/api/querylog/mark/update|/api/querylog/mark/delete|/api/filter/allow-temp|/api/debug/keys/add|/api/debug/keys/revoke) ;;
 	*) echo '{"ok":false,"error":"不允許的路徑"}'; return 0 ;;
 	esac
 	valid_query "$2" || { echo '{"ok":false,"error":"參數格式錯誤"}'; return 0; }

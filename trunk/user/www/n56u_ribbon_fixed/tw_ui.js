@@ -401,9 +401,10 @@ var TW = (function () {
 			d.className = 'tw-dialog-scrim';
 			d.innerHTML = '<div class="tw-dialog" role="dialog" aria-modal="true" aria-labelledby="tw-dialog-title"></div>';
 			document.body.appendChild(d);
-			d.addEventListener('click', function (e) { if (e.target === d) closeDialog(false); });
-			document.addEventListener('keydown', function (e) { if (e.key == 'Escape' && d.classList.contains('open')) closeDialog(false); });
+			d.addEventListener('click', function (e) { if (e.target === d && !d._sticky) closeDialog(false); });
+			document.addEventListener('keydown', function (e) { if (e.key == 'Escape' && d.classList.contains('open') && !d._sticky) closeDialog(false); });
 		}
+		d._sticky = !!o.sticky;	/* 只會顯示一次的內容：點旁邊、按 Esc 不關 */
 		var box = d.firstChild;
 		var h = '<h2 id="tw-dialog-title">' + esc(o.title) + '</h2>';
 		if (o.body) h += '<div class="tw-dialog-body">' + o.body + '</div>';

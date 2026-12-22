@@ -32,7 +32,8 @@ var KURO = (function () {
 	}
 	function api1(op, path, params, post, extra) {
 		var inner = Object.keys(params || {}).filter(function (k) { return params[k] != null && params[k] !== ''; }).map(function (k) {
-			return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
+			/* ! ' ( ) * 也要編碼：encodeURIComponent 不編這幾個，httpd 與 kuroshio.sh 會擋下來（「出問題了」的附註會用到） */
+			return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]).replace(/[!'()*]/g, function (c) { return '%' + c.charCodeAt(0).toString(16).toUpperCase(); });
 		}).join('&');
 		var body = 'op=' + op + (path ? '&path=' + encodeURIComponent(path) : '') + (inner ? '&q=' + encodeURIComponent(inner) : '') + (extra || '');
 		/* X-TW-Request：httpd 只收帶這個標頭的請求（別的網站加不了自訂標頭，擋跨站請求） */
@@ -670,7 +671,7 @@ var KURO = (function () {
 	var TABS = [
 		['status', '狀態', 'tw_kuro.js'], ['dashboard', '儀表板', 'tw_kuro.js'], ['settings', '基本設定', 'tw_kuro_conf.js'],
 		['access', '連線來源', 'tw_kuro_conf.js'], ['filter', '廣告過濾', 'tw_kuro_conf.js'], ['cdn', 'CDN 台灣節點', 'tw_kuro_conf.js'],
-		['community', '社群', 'tw_kuro_comm.js'], ['advanced', '進階', 'tw_kuro_conf.js'], ['log', '日誌', 'tw_kuro.js']
+		['community', '社群', 'tw_kuro_comm.js'], ['advanced', '進階', 'tw_kuro_conf.js'], ['log', '日誌', 'tw_kuro_log.js']
 	];
 	var PAGES = {}, cur = 'status', pageHooks = {}, loaded = {}, timers = [];
 	function page(id, o) { PAGES[id] = o; }
@@ -699,6 +700,39 @@ var KURO = (function () {
 			s.onerror = function () { res(null); };
 			document.head.appendChild(s);
 		}));
+	}
+	/*
+	 * 複製長文字（3.6.8，照 LuCI ui.js 的 copyText）：後台是 http，瀏覽器不給剪貼簿權限，依序試
+	 * Clipboard API（https 才有）→ execCommand → 跳出已經全選的文字框讓人手動複製
+	 */
+	function tryCopy(text) {
+		var legacy = function () {
+			var t = document.createElement('textarea'), ok = false;
+			t.value = text; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+			document.body.appendChild(t); t.select();
+			try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+			document.body.removeChild(t);
+			return ok;
+		};
+		if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).then(function () { return true; }, legacy);
+		return Promise.resolve(legacy());
+	}
+	function copyText(text) {
+		return tryCopy(text).then(function (ok) {
+			if (ok) { U.toast('已複製（' + fmtNum(text.length) + ' 字）', 'ok'); return true; }
+			U.dialog({ title: '手動複製', cancel: false, ok: '關閉', body: '<p>這個瀏覽器不讓網頁直接複製。文字已經全選，請按 Ctrl+C（手機長按「複製」）。</p><textarea readonly id="kr-copy-text" class="kr-mono" rows="12" aria-label="要複製的文字"></textarea>' });
+			var t = U.$('kr-copy-text');
+			t.value = text;
+			setTimeout(function () { t.focus(); t.select(); }, 60);	/* 晚於 U.dialog 自己的 focus */
+			return false;
+		});
+	}
+	function download(text, name) {
+		var a = document.createElement('a');
+		a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+		a.download = name;
+		document.body.appendChild(a); a.click();
+		setTimeout(function () { URL.revokeObjectURL(a.href); document.body.removeChild(a); }, 1000);
 	}
 	function every(fn, ms) { var p = U.poll(fn, ms); timers.push(p); return p; }
 	function stopTimers() { timers.forEach(function (p) { p.stop(); }); timers = []; }
@@ -780,7 +814,7 @@ var KURO = (function () {
 				['核心', esc((a.name || '黑潮 DNS') + ' ' + (a._none ? '未回應' : 'v' + a.version))],
 				['程式語言 / 平台', esc([a.language, a.target].filter(Boolean).join(' · '))],
 				a.features ? ['編入的功能', esc([].concat(a.features).map(function (f) { return FEAT[f] || f; }).join(' · '))] : null,
-				['後台介面', 'padavan-tw（移植自 luci-app-kuroshio，跟到 3.6.7）'],
+				['後台介面', 'padavan-tw（移植自 luci-app-kuroshio，跟到 3.6.8）'],
 				['授權', '<a href="' + esc(lic) + '" target="_blank" rel="noopener noreferrer">' + esc(a.license || 'GPL-3.0-or-later') + '</a>'],
 				['原始碼', '<a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + esc(src) + '</a>']
 			]) + '<p class="tw-small tw-muted">黑潮 DNS 是開放原始碼軟體，採用 GPL-3.0-or-later 授權：可以自由使用、修改與分享；如果把修改過的版本散布給別人，必須用同樣的授權一併提供原始碼。</p></div>' + qr + '</div>';
@@ -824,6 +858,7 @@ var KURO = (function () {
 		uci: uci, nvGet: nvGet, nvSet: nvSet, isPro: isPro, field: field, fields: fields, grid: grid, redrawGrid: redrawGrid,
 		refresh: refresh, value: value, valueOfKey: valueOfKey, write: write, range: range, CHECK: CHECK, isIp4: isIp4, isIp6: isIp6, checkCidr: checkCidr,
 		card: card, badge: badge, table: table, kv: kv, tiles: tiles, pre: pre, note: note, btn: btn, fmtNum: fmtNum, pct: pct, time: time, bytes: bytes, core: core, fileArea: fileArea, fileReload: fileReload, fileGet: fileGet,
+		ACT: ACT, copyText: copyText, tryCopy: tryCopy, download: download,
 		page: page, every: every, start: start, render: render, current: function () { return cur; }, changes: changes, FIELDS: function () { return FIELDS; }
 	};
 })();
@@ -831,7 +866,7 @@ var KURO = (function () {
 /* =====================================================================
  * 狀態（移植自 LuCI status.js）
  * ===================================================================== */
-var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = false;	/* 狀態頁「更多細節」的開合（每次重新整理會重畫） */
+var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = false, FINDS_TEXT = '';	/* 狀態頁「更多細節」的開合（每次重新整理會重畫） */
 (function (K) {
 	var U = TW, esc = U.esc;
 	/*
@@ -848,6 +883,7 @@ var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = f
 		var x = sec / 3600;
 		return (x % 1 === 0 ? String(x) : x.toFixed(1)) + ' 小時';
 	}
+	K.ACT.copyFinds = function () { return K.copyText(FINDS_TEXT); };
 	/* 每日評測的對照組與評測範圍（3.5.0）：讀 /api/benchmark，只在評測時間變了才重讀（狀態每 10 秒更新，評測一天一次） */
 	var bench = { at: null, ctl: null, scope: null };
 	function benchLine(api) {
@@ -913,7 +949,10 @@ var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = f
 			h += K.card('發現', finds.length ? finds.map(function (f) {
 				return '<p class="kr-find"' + (f.dim ? ' style="opacity:.55"' : '') + '>' + K.badge(f.sev === 'warn' ? '注意' : '資訊', f.sev === 'warn' ? 'warn' : 'off') + ' ' + s(f.text) +
 					' <span class="tw-small tw-muted">' + s(f.meta) + '</span></p>';
-			}).join('') : '<p class="tw-muted">目前沒有觀察到特別的現象</p>', { id: 'kuroshio-findings' });
+			}).join('') + '<div class="tw-actions" style="margin-top:8px">' + K.btn('複製發現（給 AI）', 'copyFinds') + '</div>' : '<p class="tw-muted">目前沒有觀察到特別的現象</p>', { id: 'kuroshio-findings' });
+			FINDS_TEXT = ['黑潮 DNS 狀態的「發現」（版本 ' + (api.version || '-') + '，' + K.time(Date.now(), 'sec') + '）'].concat(finds.map(function (f) {
+				return '- ' + (f.sev === 'warn' ? '[注意] ' : '') + f.text + '（' + f.meta + '）';
+			})).join('\n');
 		}
 		if (C('freshnessView') && Array.isArray(api.freshness)) {
 			var fresh = window.KuroshioUiCore.freshnessView(api.freshness);
@@ -1259,51 +1298,5 @@ var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = f
 	window.addEventListener('hashchange', function () {
 		/* 離開儀表板就停止自動更新 */
 		if (location.hash != '#dashboard' && mounted) { try { if (mounted.destroy) mounted.destroy(); else if (mounted.stop) mounted.stop(); } catch (e) {} mounted = null; }
-	});
-
-	/* =====================================================================
-	 * 日誌（op=log）
-	 * ===================================================================== */
-	/* 查詢紀錄（3.5.0，照 LuCI log.js）：只在記憶體、不寫 Flash、不進備份；暫時開啟 10 分鐘（最長 60 分鐘，到時間自動關閉） */
-	var QRESULT = { hit: '快取', miss: '上游', blocked: '擋掉', stale: '過期資料' };
-	var QTYPE = { 1: 'A', 2: 'NS', 5: 'CNAME', 6: 'SOA', 12: 'PTR', 15: 'MX', 16: 'TXT', 28: 'AAAA', 33: 'SRV', 64: 'SVCB', 65: 'HTTPS' };
-	function loadQlog() {
-		var q = { limit: 200 }, name = U.$('kr-qlog-name') ? U.$('kr-qlog-name').value.trim() : '';
-		if (name) q.name = name;
-		return K.view('/api/querylog', q).then(function (d) {
-			var st = U.$('kr-qlog-state'), out = U.$('kr-qlog');
-			if (!st || !out) return;
-			if (!d) { st.textContent = '讀不到查詢紀錄（黑潮 DNS 3.5.0 起才有）'; out.innerHTML = ''; return; }
-			st.textContent = d.enabled ? '開啟中' + (d.until ? '，到 ' + K.time(d.until, 'timesec') + ' 自動關閉' : '') + '：' + K.fmtNum(d.size || 0) + ' 筆' : '沒有開啟';
-			out.innerHTML = K.table(['時間', '裝置', '網域', '類型', '結果', '延遲', '答案來源'], (d.entries || []).map(function (e) {
-				return [K.time(e.at, 'timesec'), esc(e.client || ''), '<span class="kr-break">' + esc(e.name || '') + '</span>', esc(QTYPE[e.type] || String(e.type)),
-					esc((QRESULT[e.result] || e.result || '') + (e.rcode ? '（rcode ' + e.rcode + '）' : '')), esc(e.ms != null ? e.ms + ' ms' : '-'), esc(e.source || '')];
-			}), '沒有紀錄', [5]);
-		});
-	}
-	K.page('log', {
-		render: function () {
-			return K.card('最近的執行紀錄', '<div class="tw-toolbar"><label class="tw-switch"><input type="checkbox" id="kr-log-follow" checked><span class="tw-track"></span>自動捲到最新</label>' +
-				'<span class="tw-small tw-muted">系統日誌裡黑潮 DNS 的部分，每 5 秒更新。</span></div>' + K.pre('讀取中…', 'kr-log')) +
-				K.card('查詢紀錄', '<p class="tw-lead">每一筆查詢的網域、裝置、結果與延遲，除錯用。只在記憶體、不寫 Flash、不進備份；暫時開啟最長 60 分鐘，到時間自動關閉。</p>' +
-					'<p class="tw-small tw-muted" id="kr-qlog-state" role="status">讀取中…</p>' +
-					'<div class="tw-actions">' + K.btn('開啟 10 分鐘', 'qlogOn', { primary: true, arg: '10' }) + K.btn('關閉', 'qlogOn', { arg: '0' }) +
-					'<input type="search" id="kr-qlog-name" placeholder="網域（包含這段文字）" aria-label="篩選網域" style="max-width:18em">' + K.btn('重新整理', 'qlogLoad') + '</div>' +
-					'<div id="kr-qlog" style="margin-top:12px"></div>', { id: 'kuroshio-querylog' });
-		},
-		after: function () {
-			K.every(function () {
-				return Promise.all([K.api('log', null, null, false, '&n=300').then(function (r) {
-					var el = U.$('kr-log');
-					if (!el) return;
-					el.textContent = r && r.ok !== false && (r.lines || []).length ? r.lines.join('\n') : (r && r.error) || '沒有紀錄（服務可能還沒啟動）';
-					if (U.$('kr-log-follow') && U.$('kr-log-follow').checked) el.scrollTop = el.scrollHeight;
-				}), loadQlog()]);
-			}, 5000);
-		},
-		hooks: { act: {
-			qlogOn: function (m) { return K.action('/api/querylog/enable', { minutes: m }).then(function (r) { if (K.done(r, m === '0' ? '查詢紀錄已關閉' : '查詢紀錄開啟 ' + m + ' 分鐘')) return loadQlog(); }); },
-			qlogLoad: function () { return loadQlog(); }
-		} }
 	});
 })(KURO);
