@@ -56,7 +56,7 @@
 #define PROBE_METRIC	100
 
 enum { K_NONE, K_FIND, K_TEST, K_PORT, K_PROBE, K_ONU, K_ONUTEST };
-enum { X_OK, X_NONE = 10, X_JOIN, X_FAIL, X_SKIP };
+enum { J_OK, J_NONE = 10, J_JOIN, J_FAIL, J_SKIP };
 
 /* 給頁面看的即時狀態：背景程式每秒寫一次 F_STATE，status-json 讀 */
 struct rt {
@@ -414,10 +414,10 @@ do_find(int only, unsigned int skip, int with5)
 		snprintf(b, sizeof(b), "%d %d %d", i, v[i].band, v[i].rssi);
 		put_file(F_PHONE, b, 0600);
 		if (ok >= 3)
-			return X_OK;
+			return J_OK;
 		tw_apcli_stop(v[i].band == 5);
 	}
-	return tried ? X_JOIN : X_NONE;
+	return tried ? J_JOIN : J_NONE;
 }
 
 /* ---------- 網路孔 ---------- */
@@ -431,7 +431,7 @@ do_port(void)
 	phy_ports_wan_power(1);
 	for (i = 0; i < 8 && !wire_link(); i++)
 		sleep(1);
-	return X_OK;
+	return J_OK;
 }
 
 /* 電信端有沒有回應 PPPoE 探詢（不登入） */
@@ -462,7 +462,7 @@ probe_pppoe(const char *ifn, int force)
 
 	if (!force && !pado(ifn)) {
 		probe_say("電信端還沒有回應");
-		return X_FAIL;
+		return J_FAIL;
 	}
 	mkdir("/tmp/ppp", 0777);
 	unlink("/tmp/ppp/options.bk");
@@ -471,7 +471,7 @@ probe_pppoe(const char *ifn, int force)
 	fp = fopen("/tmp/ppp/options.bk", "w");
 	umask(0022);
 	if (!fp)
-		return X_FAIL;
+		return J_FAIL;
 	fprintf(fp, "noauth\nuser '%s'\n", safe_pppd_line(nvram_safe_get("wan_pppoe_username"), tmp, sizeof(tmp)));
 	fprintf(fp, "password '%s'\nrefuse-eap\n", safe_pppd_line(nvram_safe_get("wan_pppoe_passwd"), tmp, sizeof(tmp)));
 	auth = nvram_get_int("wan_ppp_auth");
@@ -508,7 +508,7 @@ probe_pppoe(const char *ifn, int force)
 		_exit(127);
 	}
 	if (pid < 0)
-		return X_FAIL;
+		return J_FAIL;
 	for (i = 0; i < 30; i++) {
 		sleep(1);
 		if (waitpid(pid, &st, WNOHANG) == pid) {
@@ -538,7 +538,7 @@ probe_pppoe(const char *ifn, int force)
 		}
 	}
 	unlink("/tmp/ppp/options.bk");
-	return ok ? X_OK : X_SKIP;	/* 電信端有回應但不能上網：下次隔久一點，不要一直撥 */
+	return ok ? J_OK : J_SKIP;	/* 電信端有回應但不能上網：下次隔久一點，不要一直撥 */
 }
 
 static void
@@ -565,20 +565,20 @@ probe_ipoe(const char *ifn, const char *proto)
 		run_io(av, NULL, out, sizeof(out), 20);
 		if (get_file(F_DHCP, b, sizeof(b)) <= 0 || sscanf(b, "%31s %31s %31s", ip, nm, gw) != 3) {
 			probe_say("還要不到 IP");
-			return X_FAIL;
+			return J_FAIL;
 		}
 	}
 	if (!is_valid_ipv4(ip) || !is_valid_ipv4(nm) || !is_valid_ipv4(gw)) {
 		probe_say("拿到的 IP 不完整");
-		return X_FAIL;
+		return J_FAIL;
 	}
 	if (is_same_subnet2(ip, nvram_safe_get("lan_ipaddr"), nm, nvram_safe_get("lan_netmask"))) {
 		probe_say("拿到的 IP 跟區網同一段，不能用");
-		return X_FAIL;
+		return J_FAIL;
 	}
 	if (strcmp(proto, "dhcp") != 0 && strcmp(proto, "static") != 0) {
 		probe_say("拿到 IP");	/* PPTP、L2TP：線路通了，切回去才撥 */
-		return X_OK;
+		return J_OK;
 	}
 	set_interface_conf_int("ipv4", ifn, "rp_filter", 0);
 	ifconfig(ifn, IFUP, ip, nm);
@@ -586,7 +586,7 @@ probe_ipoe(const char *ifn, const char *proto)
 	ok = if_inet_ok(ifn);
 	probe_if_clean(ifn);
 	probe_say(ok ? "拿到 IP，可以上網" : "拿到 IP，但還不能上網");
-	return ok ? X_OK : X_FAIL;
+	return ok ? J_OK : J_FAIL;
 }
 
 static int
@@ -596,7 +596,7 @@ do_probe(int force)
 
 	if (!wire_link()) {
 		probe_say("網路孔沒有訊號");
-		return X_FAIL;
+		return J_FAIL;
 	}
 	if (strcmp(proto, "pppoe") == 0)
 		return probe_pppoe(ifn, force);
@@ -720,16 +720,16 @@ do_onu(int test)
 
 	/* 電信端有回應代表 ONU 沒壞，問題在帳號或電信端，重開沒有用 */
 	if (!test && was && nvram_match("wan_proto", "pppoe") && pado(wire_if()))
-		return X_SKIP;
+		return J_SKIP;
 	if (plug_cycle(nvram_safe_get_int("tw_bk_onu_off", 30, 10, 120)) != 0)
-		return X_FAIL;
+		return J_FAIL;
 	for (i = 0; was && i < 15; i++) {	/* 網路孔的訊號有沒有跟著斷：確認插座後面真的是 ONU */
 		sleep(1);
 		if (!wire_link())
 			break;
 	}
 	put_file(F_ONU, was && i == 15 ? "nolink" : "ok", 0600);
-	return X_OK;
+	return J_OK;
 }
 
 /* ---------- 子行程 ---------- */
@@ -742,7 +742,7 @@ job_start(struct job *j, int kind, int arg, unsigned int skip, int sec)
 	pid_t pid = fork();
 
 	if (pid == 0) {
-		int r = X_FAIL;
+		int r = J_FAIL;
 
 		setpgid(0, 0);
 		signal(SIGTERM, SIG_DFL);
@@ -797,14 +797,14 @@ job_poll(struct job *j, int *code)
 	if (j->pid <= 0)
 		return 0;
 	if (waitpid(j->pid, &st, WNOHANG) == j->pid) {
-		*code = WIFEXITED(st) ? WEXITSTATUS(st) : X_FAIL;
+		*code = WIFEXITED(st) ? WEXITSTATUS(st) : J_FAIL;
 		j->pid = 0;
 		j->kind = K_NONE;
 		return k;
 	}
 	if (uptime() > j->end) {
 		job_kill(j);
-		*code = X_FAIL;
+		*code = J_FAIL;
 		return k;
 	}
 	return 0;
@@ -947,9 +947,9 @@ main_loop(void)
 		/* 子行程做完了 */
 		if ((k = job_poll(&JW, &code)) != 0) {
 			if (k == K_PROBE) {
-				in.wire_ok = code == X_OK;
+				in.wire_ok = code == J_OK;
 				in.wire_bad = !in.wire_ok;
-				dial_gap = code != X_SKIP ? WB_T_PROBE : dial_gap * 2 > 300 ? 300 : dial_gap * 2;
+				dial_gap = code != J_SKIP ? WB_T_PROBE : dial_gap * 2 > 300 ? 300 : dial_gap * 2;
 				if (R.wb.next_probe < in.now + dial_gap - WB_T_PROBE + 5)
 					R.wb.next_probe = in.now + dial_gap - WB_T_PROBE + 5;
 				get_file(F_PROBE, R.probe, sizeof(R.probe));
@@ -960,21 +960,21 @@ main_loop(void)
 				} else
 					R.wb.next_probe = in.now + 5;
 			} else if (k == K_ONU) {
-				R.onu_skip = code == X_SKIP ? 1 : code == X_OK ? 0 : 2;
-				wb_onu_result(&R.wb, in.now, code == X_OK ? WB_ONU_OK : code == X_SKIP ? WB_ONU_SKIP : WB_ONU_FAIL);
-				if (code == X_OK) {
+				R.onu_skip = code == J_SKIP ? 1 : code == J_OK ? 0 : 2;
+				wb_onu_result(&R.wb, in.now, code == J_OK ? WB_ONU_OK : code == J_SKIP ? WB_ONU_SKIP : WB_ONU_FAIL);
+				if (code == J_OK) {
 					snprintf(b, sizeof(b), "%ld", (long)time(NULL));
 					nvram_set("tw_bk_onu_ts", b);
 				}
-				logmessage(LOG, "%s", code == X_OK ? "已關掉 ONU，稍後由插座自己打開" :
-					code == X_SKIP ? "電信端有回應，ONU 沒有壞，不重開（請檢查帳號或費用）" : "控制不到 ONU 的插座，稍後再試");
+				logmessage(LOG, "%s", code == J_OK ? "已關掉 ONU，稍後由插座自己打開" :
+					code == J_SKIP ? "電信端有回應，ONU 沒有壞，不重開（請檢查帳號或費用）" : "控制不到 ONU 的插座，稍後再試");
 			} else if (k == K_ONUTEST) {
 				get_file(F_ONU, b, sizeof(b));
 				R.onu_testing = 0;
-				nvram_set("tw_bk_onu_test", code != X_OK ? "fail" : strcmp(b, "nolink") ? "ok" : "nolink");
-				nvram_set("tw_bk_onu_ok", code == X_OK ? "1" : "0");
-				nvram_set("tw_bk_sw_onu", code == X_OK ? "1" : "0");
-				if (code == X_OK) {
+				nvram_set("tw_bk_onu_test", code != J_OK ? "fail" : strcmp(b, "nolink") ? "ok" : "nolink");
+				nvram_set("tw_bk_onu_ok", code == J_OK ? "1" : "0");
+				nvram_set("tw_bk_sw_onu", code == J_OK ? "1" : "0");
+				if (code == J_OK) {
 					snprintf(b, sizeof(b), "%ld", (long)time(NULL));
 					nvram_set("tw_bk_onu_ts", b);
 				} else
@@ -985,25 +985,25 @@ main_loop(void)
 		if ((k = job_poll(&JP, &code)) != 0) {
 			int idx = -1, band = 0, rssi = 0;
 
-			if (code == X_FAIL)	/* 逾時被停掉 */
+			if (code == J_FAIL)	/* 逾時被停掉 */
 				phone_off(0);
 			get_file(F_PHONE, b, sizeof(b));
 			sscanf(b, "%d %d %d", &idx, &band, &rssi);
 			if (idx < 0 || idx >= MAXP || (band != 2 && band != 5))
-				code = code == X_OK ? X_FAIL : code;
+				code = code == J_OK ? J_FAIL : code;
 			if (k == K_TEST) {
 				R.testing = 0;
-				nv_set_i("tw_bk_test", JP.arg, code == X_OK ? "ok" : code == X_JOIN ? "join" : "none");
+				nv_set_i("tw_bk_test", JP.arg, code == J_OK ? "ok" : code == J_JOIN ? "join" : "none");
 				nvram_commit();
-				if (code == X_OK)
+				if (code == J_OK)
 					tw_apcli_stop(band == 5);
-			} else if (code == X_OK) {
+			} else if (code == J_OK) {
 				in.phone_ready = 1;
 				R.cur = idx;
 				R.band = band;
 				R.rssi = rssi;
 				snprintf(R.ssid, sizeof(R.ssid), "%s", nv_i("tw_bk_ssid", idx));
-			} else if (code == X_JOIN && idx >= 0 && idx < MAXP) {
+			} else if (code == J_JOIN && idx >= 0 && idx < MAXP) {
 				logmessage(LOG, "找到「%s」但接不上，多半是密碼不對", nv_i("tw_bk_ssid", idx));
 				nv_set_i("tw_bk_test", idx, "join");
 				skip_until[idx] = in.now + 120;
