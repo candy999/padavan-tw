@@ -851,8 +851,8 @@ gen_ralink_config(int is_soc_ap, int is_aband, int disable_autoscan)
 		sprintf(list, "%d;%d;%d;%d;%d", 52, 56, 60, 64, 165);
 	else
 		sprintf(list, "%d;%d;%d;%d", 52, 56, 60, 64);
-	if (is_aband && (i_mode_x == 3 || i_mode_x == 4) &&
-	    strcasecmp(nvram_wlan_get(1, "country_code"), "TW") == 0)
+	/* padavan-tw：中繼（Region 13）與搜尋 Wi-Fi 時（httpd 暫時換成 Region 13）頻道表會有 100-144，自動選頻一律不選 */
+	if (is_aband && strcasecmp(nvram_wlan_get(1, "country_code"), "TW") == 0)
 		strcat(list, ";100;104;108;112;116;120;124;128;132;136;140;144");
 	fprintf(fp, "AutoChannelSkipList=%s\n", list);
 

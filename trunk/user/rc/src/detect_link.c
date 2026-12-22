@@ -179,7 +179,12 @@ dl_handle_link_wisp(void)
 
 	if (dl_status_wisp_old != dl_status_wisp) {
 		dl_status_wisp_old = dl_status_wisp;
-		
+
+		/* padavan-tw：用 Wi-Fi 上網，剛接上（或換了一台 AP）就馬上要位址，
+		 * 不然要等 DHCP 用戶端下次重試，最久 30 秒 */
+		if (dl_status_wisp)
+			renew_udhcpc_wan(0);
+
 		front_led_wan = nvram_get_int("front_led_wan");
 		if (front_led_wan == 2) {
 			int dl_state = (dl_status_wisp && has_wan_gw4() && has_wan_ip4(1)) ? 1 : 0;

@@ -1902,9 +1902,29 @@ ssurv_print(webs_t wp, char *buf, int buflen)
 	return ret;
 }
 
+#if BOARD_HAS_5G_RADIO
+/*
+ * 台灣的 5G 頻道表平常沒有 144（自動選頻時連 100-144 都沒有，見 rc 的 ralink.c），
+ * 主路由器用這些頻道就搜尋不到。掃描時暫時換成 Region 13（36-64,100-144,149-165），掃完換回來。
+ * 中繼模式（mode_x 3、4）平常就是 13，不用換。tw-wifi-acs 也是這樣做。
+ */
+static int
+ssurv_region(int region)
+{
+	int i;
+
+	for (i = 0; i < 3; i++) {
+		if (doSystem("iwpriv %s set CountryRegionABand=%d >/dev/null 2>&1", IFNAME_5G_MAIN, region) == 0)
+			return 0;
+		sleep(1);
+	}
+	return -1;
+}
+#endif
+
 /* 請驅動掃描並取回結果；失敗回傳 -1 */
 static int
-ssurv_get(const char *ifname, char *data, int datalen)
+ssurv_get_raw(const char *ifname, char *data, int datalen)
 {
 	struct iwreq wrq;
 
@@ -1943,6 +1963,23 @@ ssurv_get(const char *ifname, char *data, int datalen)
 	}
 
 	return (wrq.u.data.length < datalen) ? wrq.u.data.length : datalen - 1;
+}
+
+static int
+ssurv_get(const char *ifname, char *data, int datalen)
+{
+#if BOARD_HAS_5G_RADIO
+	int m = nvram_wlan_get_int(1, "mode_x");
+
+	if (strcmp(ifname, IFNAME_5G_MAIN) == 0 && m != 3 && m != 4 &&
+	    strcmp(nvram_wlan_get(1, "country_code"), "TW") == 0 && ssurv_region(13) == 0) {
+		int len = ssurv_get_raw(ifname, data, datalen);
+
+		ssurv_region(nvram_wlan_get_int(1, "channel") == 0 ? 0 : 7);
+		return len;
+	}
+#endif
+	return ssurv_get_raw(ifname, data, datalen);
 }
 
 /* 新頁面的掃描（/tw_api.asp?q=apscan&b=5 或 2）：多了加密方式，訊號換成 dBm */
