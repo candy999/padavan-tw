@@ -119,7 +119,7 @@ function ul_draw() {
 		h += '<div class="tw-ap-scan" role="radiogroup" aria-label="附近的 Wi-Fi">' + n.map(function (a, i) {
 			var s = U.signal(a.rssi), on = UL.pick == a.ssid;
 			if (a.bad) return '<div class="tw-ap-net off"><span class="tw-ap-net-n"><b>' + U.esc(a.ssid) + '</b></span><span class="tw-ap-net-m">加密方式接不上（企業版、WEP 或只開 WPA3）</span></div>';
-			return '<button type="button" role="radio" aria-checked="' + on + '" class="tw-ap-net" onclick="ul_choose(' + i + ')"><span class="tw-ap-net-n"><b>' + U.esc(a.ssid) + '</b>' + (a.ssid == NV.wl_sta || a.ssid == NV.rt_sta ? U.chip('info', '目前') : '') + '</span>' +
+			return '<button type="button" role="radio" aria-checked="' + on + '" class="tw-ap-net" onclick="ul_choose(' + i + ')"><span class="tw-ap-net-n"><b>' + U.esc(a.ssid) + '</b>' + (a.ssid == NV.wl_sta || a.ssid == NV.rt_sta ? U.chip('info', (UL.how == 'wan' ? WW.now : NV.sw_mode == '3') ? '目前' : '上次用過') : '') + '</span>' +
 				'<span class="tw-ap-net-m">' + [a.b2 ? '2.4G' : '', a.b5 ? '5G' : ''].filter(Boolean).join('＋') + (a.aps.length > 1 ? ' · ' + a.aps.length + ' 台 AP' : ' · ' + U.esc(ul_apname(a.aps[0][0].bssid))) + (a.lock ? '' : ' · 沒有密碼') + '</span>' +
 				'<span class="tw-ap-net-s tw-v-' + s.state + '">' + s.label + '</span></button>' + (on ? '<div class="tw-ap-form">' + ul_form(a) + '</div>' : '');
 		}).join('') + '</div>';
