@@ -17,7 +17,7 @@ function bk_now() {
 	if (!bk_busy()) return '';
 	if (r.state == 'up') h = U.conclusion({ state: 'warn', title: '網路線斷了，正在用「' + r.cur + '」的網路', sub: '已經用了 ' + bk_min(r.used_s) + '。網路線恢復後會自動切回' });
 	else if (r.state == 'back') h = U.conclusion({ state: 'ok', title: '網路線好了，目前仍用「' + r.cur + '」', sub: r.back_s < 0 ? '你設定成不自動切回，準備好再按「現在就切回」' : '約 ' + Math.ceil(r.back_s / 60) + ' 分鐘後切回，切換時網路會斷一下' });
-	else h = U.conclusion({ state: 'bad', title: '網路線斷了，正在找手機熱點', sub: '打開登記過的手機熱點，通常 1～2 分鐘會接上' });
+	else h = U.conclusion({ state: 'bad', title: '網路線斷了，正在找手機熱點', sub: '會一直找到接上或網路線恢復為止。現在打開手機熱點也來得及，通常 1～2 分鐘會接上' });
 	return h + bk_steps(r);
 }
 function bk_steps(r) {
