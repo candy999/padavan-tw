@@ -1,0 +1,21 @@
+padavan-tw：difftime() 改用整數相減，避開軟體模擬浮點
+MT7621（1004Kc）沒有 FPU，工具鏈卻是硬浮點 ABI，浮點指令全部由核心的 fpu_emulator 處理。
+2026-12-23 在 CR6608（5.10、1000 MHz）實測，轉送一筆查詢的浮點模擬 129 → 3 次、延遲槽模擬 2.6 → 0 次；
+轉送給黑潮（已查過的網域）約 1,100 → 1,520 筆／秒，dnsmasq 自己回答約 4,200 → 7,250 筆／秒。
+延遲槽模擬要寫使用者記憶體、清指令快取，5.10 做這件事比 4.4 貴。
+常數比較（> 1.0、<= 0.0 等）編譯器會自動換成整數比較；用到的比較對象都是有號數。
+
+--- a/src/dnsmasq.h
++++ b/src/dnsmasq.h
+@@ -154,6 +154,11 @@
+ #elif defined(HAVE_SOLARIS_NETWORK)
+ #include <priv.h>
+ #endif
++
++/* padavan-tw：MT7621 沒有浮點硬體，difftime() 回傳 double，每個浮點指令都要進核心模擬。
++   轉送一筆查詢約 129 個。時間差用整數算就好（32 位元有號，±68 年）。 */
++#undef difftime
++#define difftime(a, b) ((long)((a) - (b)))
+ 
+ /* Backwards compat with 2.83 */
+ #if defined(HAVE_NETTLEHASH)
