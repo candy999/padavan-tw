@@ -1,0 +1,753 @@
+{
+ "mode": "steer",
+ "weak_dbm": -75,
+ "aps": [
+  {
+   "online": true,
+   "self": true,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "m",
+   "name": "NEWIFI3",
+   "model": "Newifi D3",
+   "ip": "192.168.2.1",
+   "role": "router",
+   "ch24": 6,
+   "ch5": 149,
+   "clients_24": 2,
+   "clients_5": 2,
+   "devs": [
+    {
+     "name": "爸爸的筆電",
+     "band": 5,
+     "rssi": -52
+    },
+    {
+     "name": "書房電視",
+     "band": 5,
+     "rssi": -60
+    },
+    {
+     "name": "出單機",
+     "band": 2,
+     "rssi": -64
+    },
+    {
+     "name": "掃地機器人",
+     "band": 2,
+     "rssi": -58
+    }
+   ],
+   "bssid_24": "02:11:22:A2:13:01",
+   "bssid_5": "02:11:22:A2:13:02"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:E0:00:00",
+   "name": "客廳",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.10",
+   "role": "wire",
+   "uplink": "wire",
+   "parent": "m",
+   "backup": {
+    "on": true,
+    "ready": true
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 0,
+   "clients_5": 0,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:E0:00:01",
+   "bssid_5": "02:11:22:E0:00:02"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:E0:00:04",
+   "name": "二樓走廊",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.11",
+   "role": "wire",
+   "uplink": "wire",
+   "parent": "m",
+   "backup": {
+    "on": true,
+    "ready": true
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 1,
+   "clients_5": 3,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:E0:00:05",
+   "bssid_5": "02:11:22:E0:00:06"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:E0:00:08",
+   "name": "主臥",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.12",
+   "role": "wire",
+   "uplink": "wire",
+   "parent": "m",
+   "backup": {
+    "on": true,
+    "ready": true
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 2,
+   "clients_5": 6,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:E0:00:09",
+   "bssid_5": "02:11:22:E0:00:0A"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:E0:00:0C",
+   "name": "書房",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.13",
+   "role": "wire",
+   "uplink": "wire",
+   "parent": "m",
+   "backup": {
+    "on": true,
+    "ready": true
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 3,
+   "clients_5": 2,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:E0:00:0D",
+   "bssid_5": "02:11:22:E0:00:0E"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:E0:00:10",
+   "name": "頂樓",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.14",
+   "role": "wifi",
+   "uplink": "wifi",
+   "parent": "m",
+   "backup": {
+    "on": false,
+    "ready": false
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 0,
+   "clients_5": 5,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:E0:00:11",
+   "bssid_5": "02:11:22:E0:00:12",
+   "up_band": 5,
+   "up_rssi": -61,
+   "up_bssid": "02:11:22:A2:13:02"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:E0:00:14",
+   "name": "車庫",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.15",
+   "role": "wire",
+   "uplink": "wire",
+   "parent": "m",
+   "backup": {
+    "on": true,
+    "ready": true
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 1,
+   "clients_5": 1,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:E0:00:15",
+   "bssid_5": "02:11:22:E0:00:16"
+  },
+  {
+   "online": false,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:E0:00:18",
+   "name": "倉庫",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.16",
+   "role": "wire",
+   "uplink": "wire",
+   "parent": "m",
+   "backup": {
+    "on": true,
+    "ready": true
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 2,
+   "clients_5": 4,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:E0:00:19",
+   "bssid_5": "02:11:22:E0:00:1A"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:E0:00:1C",
+   "name": "櫃台",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.17",
+   "role": "wire",
+   "uplink": "wire",
+   "parent": "m",
+   "backup": {
+    "on": true,
+    "ready": true
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 3,
+   "clients_5": 0,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:E0:00:1D",
+   "bssid_5": "02:11:22:E0:00:1E"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:E0:00:20",
+   "name": "會議室",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.18",
+   "role": "wire",
+   "uplink": "wire",
+   "parent": "m",
+   "backup": {
+    "on": true,
+    "ready": true
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 0,
+   "clients_5": 3,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:E0:00:21",
+   "bssid_5": "02:11:22:E0:00:22"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:E0:00:24",
+   "name": "員工室",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.19",
+   "role": "wire",
+   "uplink": "wire",
+   "parent": "m",
+   "backup": {
+    "on": true,
+    "ready": true
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 1,
+   "clients_5": 6,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:E0:00:25",
+   "bssid_5": "02:11:22:E0:00:26"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:E0:00:28",
+   "name": "A 區",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.20",
+   "role": "wire",
+   "uplink": "wire",
+   "parent": "m",
+   "backup": {
+    "on": true,
+    "ready": true
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 2,
+   "clients_5": 2,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:E0:00:29",
+   "bssid_5": "02:11:22:E0:00:2A"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:E0:00:2C",
+   "name": "B 區",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.21",
+   "role": "wire",
+   "uplink": "wire",
+   "parent": "m",
+   "backup": {
+    "on": true,
+    "ready": true
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 3,
+   "clients_5": 5,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:E0:00:2D",
+   "bssid_5": "02:11:22:E0:00:2E"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:E0:00:30",
+   "name": "C 區",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.22",
+   "role": "wire",
+   "uplink": "wire",
+   "parent": "m",
+   "backup": {
+    "on": true,
+    "ready": true
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 0,
+   "clients_5": 1,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:E0:00:31",
+   "bssid_5": "02:11:22:E0:00:32"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:E0:00:34",
+   "name": "門口",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.23",
+   "role": "wifi",
+   "uplink": "wifi",
+   "parent": "m",
+   "backup": {
+    "on": false,
+    "ready": false
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 1,
+   "clients_5": 4,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:E0:00:35",
+   "bssid_5": "02:11:22:E0:00:36",
+   "up_band": 5,
+   "up_rssi": -76,
+   "up_bssid": "02:11:22:A2:13:02"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:E0:00:38",
+   "name": "地下室",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.24",
+   "role": "wire",
+   "uplink": "wire",
+   "parent": "m",
+   "backup": {
+    "on": true,
+    "ready": true
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 2,
+   "clients_5": 0,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:E0:00:39",
+   "bssid_5": "02:11:22:E0:00:3A"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:E0:00:3C",
+   "name": "露台",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.25",
+   "role": "wire",
+   "uplink": "wire",
+   "parent": "m",
+   "backup": {
+    "on": true,
+    "ready": true
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 3,
+   "clients_5": 3,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:E0:00:3D",
+   "bssid_5": "02:11:22:E0:00:3E"
+  }
+ ],
+ "events": [
+  {
+   "ts": -1200,
+   "mac": "A4:83:E7:00:00:21",
+   "name": "小明的 iPhone",
+   "from": "NEWIFI3",
+   "to": "客廳 CR6608",
+   "rssi_from": -79,
+   "rssi_to": -51,
+   "type": "roam"
+  },
+  {
+   "ts": -3600,
+   "mac": "A4:83:E7:00:00:21",
+   "name": "小明的 iPhone",
+   "from": "2.4G",
+   "to": "5G",
+   "rssi_from": -56,
+   "rssi_to": -63,
+   "type": "band"
+  },
+  {
+   "ts": -50400,
+   "mac": "7C:1E:52:00:00:A4",
+   "name": "客廳電視",
+   "from": "客廳 CR6608",
+   "to": "NEWIFI3",
+   "rssi_from": -58,
+   "rssi_to": -77,
+   "type": "sticky"
+  }
+ ],
+ "advice": [
+  {
+   "level": "warn",
+   "title": "客廳電視常停在比較遠的 NEWIFI3",
+   "detail": "在客廳 CR6608 的訊號是 -58 dBm，比現在好很多。建議模式會用 11v 建議它換過去，不會強制踢除。"
+  }
+ ],
+ "mode_cfg": "steer",
+ "driver": {
+  "name": "MT7603E＋MT7612E",
+  "b24": {
+   "ask": true,
+   "report": true,
+   "steer": true,
+   "neighbor": true
+  },
+  "b5": {
+   "ask": true,
+   "report": true,
+   "steer": true,
+   "neighbor": false
+  }
+ },
+ "stats": {
+  "ask": 41,
+  "report": 37,
+  "suggest": 6,
+  "moved": 4,
+  "back5": 3,
+  "ignored": 2,
+  "rejected": 0,
+  "hour": 1,
+  "hour_max": 12
+ },
+ "clients": [
+  {
+   "mac": "A4:83:E7:00:00:21",
+   "name": "小明的 iPhone",
+   "band": 5,
+   "rssi": -58,
+   "psm": false,
+   "seen5": true,
+   "k": 1,
+   "v": 1,
+   "state": "",
+   "suggested": 2,
+   "moved": 2
+  },
+  {
+   "mac": "7C:1E:52:00:00:A4",
+   "name": "客廳電視",
+   "band": 2,
+   "rssi": -71,
+   "psm": false,
+   "seen5": true,
+   "k": 0,
+   "v": 1,
+   "state": "backoff",
+   "suggested": 1,
+   "moved": 0
+  },
+  {
+   "mac": "B8:27:EB:00:00:10",
+   "name": "出單機",
+   "band": 2,
+   "rssi": -64,
+   "psm": true,
+   "seen5": false,
+   "k": -1,
+   "v": -1,
+   "state": "",
+   "suggested": 0,
+   "moved": 0
+  }
+ ],
+ "internet": true
+}

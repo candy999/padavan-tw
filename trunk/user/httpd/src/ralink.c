@@ -44,6 +44,7 @@
 #include <iwlib.h>
 
 #include "common.h"
+#include <tw_ap.h>
 #include "httpd.h"
 
 /******************************************************************************************************************************************/
@@ -1786,6 +1787,41 @@ ssurv_is_mac(const char *s)
 	return 1;
 }
 
+/* 驅動遇到非英數的名稱（中文…）會印成 0x 開頭的十六進位；還原成原本的位元組 */
+static void
+ssurv_unhex(char *s)
+{
+	size_t i, n = strlen(s);
+
+	if (n < 4 || (n & 1) || s[0] != '0' || (s[1] != 'x' && s[1] != 'X'))
+		return;
+	for (i = 2; i < n; i++)
+		if (!isxdigit((unsigned char)s[i]))
+			return;
+	for (i = 2; i < n; i += 2) {
+		char h[3] = { s[i], s[i + 1], 0 };
+		s[i / 2 - 1] = (char)strtol(h, NULL, 16);
+	}
+	s[n / 2 - 1] = 0;
+}
+
+/* 名稱欄寬 33，十六進位的中文名（6 個字以上）會更長，把後面的欄位往右擠。
+ * 用 BSSID 找出這一行往右移了幾格；找不到 MAC 回 -1（這行不是資料） */
+static int
+ssurv_shift(const char *line, int len, int col_b)
+{
+	char b[24];
+	int k;
+
+	for (k = 0; k <= 40 && col_b + k + 17 <= len; k++) {
+		memcpy(b, line + col_b + k, 17);
+		b[17] = '\0';
+		if (ssurv_is_mac(b))
+			return k;
+	}
+	return -1;
+}
+
 /* 把驅動的掃描表輸出成 [["SSID","BSSID","頻道","訊號"], ...]（跟原本的格式相同） */
 static int
 ssurv_print(webs_t wp, char *buf, int buflen)
@@ -1794,8 +1830,8 @@ ssurv_print(webs_t wp, char *buf, int buflen)
 	char *line, *nl, *end;
 	char hdr[512];
 	char f_ssid[80], f_bssid[24], f_ch[8], f_sig[16], ssid_str[256];
-	int col_ch = -1, col_ssid = -1, col_ssid_end = -1, col_bssid = -1, col_bssid_end = -1;
-	int col_sig = -1, have_hdr = 0, count = 0, ret = 0, len, ch;
+	int col_ch = -1, col_ssid = -1, col_ssid_end = -1, col_bssid = -1;
+	int col_sig = -1, have_hdr = 0, count = 0, ret = 0, len, ch, sh;
 
 	if (buflen < 0)
 		buflen = 0;
@@ -1821,25 +1857,25 @@ ssurv_print(webs_t wp, char *buf, int buflen)
 			if (col_bssid < 0 || col_ssid < 0 || col_ch < 0)
 				continue;
 			col_ssid_end = ssurv_next_col(hdr, col_ssid);
-			col_bssid_end = ssurv_next_col(hdr, col_bssid);
 			have_hdr = 1;
 			continue;
 		}
 
 		/* BSSID 一定是 17 個字元的 MAC；不是就跳過這行（避免錯位的資料進到頁面） */
-		ssurv_field(line, len, col_bssid, col_bssid_end, f_bssid, sizeof(f_bssid));
-		if (!ssurv_is_mac(f_bssid))
+		sh = ssurv_shift(line, len, col_bssid);
+		if (sh < 0)
 			continue;
+		ssurv_field(line, len, col_bssid + sh, col_bssid + sh + 17, f_bssid, sizeof(f_bssid));
 		ssurv_field(line, len, col_ch, col_ssid, f_ch, sizeof(f_ch));
 		ch = atoi(f_ch);
 		if (ch <= 0 || ch > 233)
 			continue;
 		/* SSID 欄寬固定（33），可能含空白；只去掉尾端空白 */
-		ssurv_field(line, len, col_ssid, col_ssid_end, f_ssid, sizeof(f_ssid));
+		ssurv_field(line, len, col_ssid, sh ? col_bssid + sh : col_ssid_end, f_ssid, sizeof(f_ssid));
 		/* 訊號只取數字：表頭的「Signal(%)」與下一欄「W-Mode」之間沒有空白，不能用欄界切 */
 		f_sig[0] = '\0';
-		if (col_sig >= 0 && col_sig < len) {
-			int i = col_sig, j = 0;
+		if (col_sig >= 0 && col_sig + sh < len) {
+			int i = col_sig + sh, j = 0;
 			while (i < len && line[i] == ' ')
 				i++;
 			if (i < len && line[i] == '-')
@@ -1850,9 +1886,10 @@ ssurv_print(webs_t wp, char *buf, int buflen)
 		}
 
 		memset(ssid_str, 0, sizeof(ssid_str));
+		ssurv_unhex(f_ssid);	/* padavan-tw：中文等名稱 */
 		char_to_ascii(ssid_str, f_ssid);
 		if (!ssid_str[0])
-			strcpy(ssid_str, "???");
+			strcpy(ssid_str, "%28hidden%29");	/* padavan-tw：隱藏名稱（原本顯示 ???） */
 
 		ret += websWrite(wp, "%s[\"%s\", \"%s\", \"%d\", \"%s\"]",
 			count ? ", " : "", ssid_str, f_bssid, ch, f_sig);
@@ -1906,6 +1943,113 @@ ssurv_get(const char *ifname, char *data, int datalen)
 	}
 
 	return (wrq.u.data.length < datalen) ? wrq.u.data.length : datalen - 1;
+}
+
+/* 新頁面的掃描（/tw_api.asp?q=apscan&b=5 或 2）：多了加密方式，訊號換成 dBm */
+int
+tw_api_apscan(webs_t wp, int is_aband)
+{
+	char *data, *line, *nl, *end, hdr[512];
+	int col_ch = -1, col_ssid = -1, e_ssid = -1, col_b = -1, col_sec = -1, col_sig = -1, e_sec = -1;
+	int len, n = 0, have = 0;
+	const int cap = 16384;
+
+#if !BOARD_HAS_5G_RADIO
+	is_aband = 0;
+#endif
+	data = malloc(cap);
+	len = data ? ssurv_get(is_aband ? IFNAME_5G_MAIN : IFNAME_2G_MAIN, data, cap) : -1;
+	if (len < 0) {
+		free(data);
+		websWrite(wp, "{\"ok\":false,\"error\":\"scan\",\"list\":[]}");
+		return 0;
+	}
+	data[len] = 0;
+	end = data + len;
+	websWrite(wp, "{\"ok\":true,\"available\":true,\"region\":\"%.2s\",\"list\":[", nvram_wlan_get(is_aband, "country_code"));
+	for (line = data; line < end && *line; line = nl ? nl + 1 : end) {
+		char ssid[80], b[24], sch[8], sec[40], js[480], *p;
+		int l, ch, pct, dbm, wpa, bad, k, sh;
+
+		nl = strchr(line, '\n');
+		l = nl ? (int)(nl - line) : (int)strlen(line);
+		if (l <= 0)
+			continue;
+		if (!have) {
+			if (l >= (int)sizeof(hdr))
+				continue;
+			memcpy(hdr, line, l);
+			hdr[l] = 0;
+			col_b = ssurv_col(hdr, "BSSID", 0);
+			col_ssid = ssurv_col(hdr, "SSID", 0);
+			col_ch = ssurv_col(hdr, "Ch", 0);
+			col_sec = ssurv_col(hdr, "Security", 0);
+			col_sig = ssurv_col(hdr, "Sig", 1);
+			if (col_b < 0 || col_ssid < 0 || col_ch < 0 || col_sec < 0 || col_sig < 0)
+				continue;
+			e_ssid = ssurv_next_col(hdr, col_ssid);
+			e_sec = ssurv_next_col(hdr, col_sec);
+			have = 1;
+			continue;
+		}
+		sh = ssurv_shift(line, l, col_b);
+		if (sh < 0)
+			continue;
+		ssurv_field(line, l, col_b + sh, col_b + sh + 17, b, sizeof(b));
+		ssurv_field(line, l, col_ch, col_ssid, sch, sizeof(sch));
+		ch = atoi(sch);
+		if (ch <= 0 || ch > 233)
+			continue;
+		ssurv_field(line, l, col_ssid, sh ? col_b + sh : e_ssid, ssid, sizeof(ssid));
+		ssurv_unhex(ssid);
+		ssurv_field(line, l, col_sec + sh, e_sec + sh, sec, sizeof(sec));
+		pct = col_sig + sh < l ? atoi(line + col_sig + sh) : 0;
+		/* 驅動的百分比換回 dBm（RTMPCommSiteSurveyData 的反函數；100 % 是 -50 dBm 以上） */
+		dbm = pct >= 100 ? -50 : pct >= 24 ? -80 + (pct - 24) * 10 / 26 : -90 + pct * 10 / 26;
+		wpa = strstr(sec, "WPA2PSK") ? 2 : strstr(sec, "WPAPSK") ? 1 : 0;
+		/* 中繼只支援 WPA／WPA2 密碼與沒有密碼：企業版、純 WPA3、WEP 接不上 */
+		bad = !wpa && strncmp(sec, "NONE", 4) != 0 && strncmp(sec, "OPEN/NONE", 9) != 0;
+
+		for (p = ssid, k = 0; *p && k < (int)sizeof(js) - 8; p++) {
+			unsigned char u = (unsigned char)*p;
+			if (u == '"' || u == '\\') {
+				js[k++] = '\\';
+				js[k++] = u;
+			} else if (u < 0x20 || u == '<')
+				k += sprintf(js + k, "\\u%04x", u);
+			else
+				js[k++] = u;
+		}
+		js[k] = 0;
+		for (k = 0; b[k]; k++)
+			b[k] = toupper((unsigned char)b[k]);
+		websWrite(wp, "%s{\"ssid\":\"%s\",\"bssid\":\"%s\",\"band\":%d,\"ch\":%d,\"rssi\":%d,\"wpa\":%d,\"enc\":\"%s\",\"lock\":%s,\"bad\":%s}",
+			n++ ? "," : "", js, b, is_aband ? 5 : 2, ch, dbm, wpa, strstr(sec, "AES") ? "aes" : "tkip",
+			(wpa || bad) ? "true" : "false", bad ? "true" : "false");
+	}
+	websWrite(wp, "]}");
+	free(data);
+	return 0;
+}
+
+/* 切換 AP 角色前先存一份，連不到主路由器時 rc 會還原（tw_aplink.c 的 tw_ap_try_check()） */
+void
+tw_ap_save_prev(int reboot)
+{
+	static const char *keys[] = { TW_AP_TRY_KEYS, NULL };
+	char name[64];
+	int i;
+
+	/* 上一次還沒確認成功：保留更早那份，才回得到真的能用的設定 */
+	if (!nvram_match("tw_ap_try", "1"))
+		for (i = 0; keys[i]; i++) {
+			snprintf(name, sizeof(name), "twp_%s", keys[i]);
+			nvram_set(name, nvram_safe_get(keys[i]));
+		}
+	nvram_set("tw_ap_try", "1");
+	nvram_set("tw_ap_reverted", "0");
+	nvram_set_int_temp("tw_ap_try_boot", reboot);
+	nvram_set_int_temp("tw_ap_try_until", (int)uptime() + 300);
 }
 
 #if BOARD_HAS_5G_RADIO
