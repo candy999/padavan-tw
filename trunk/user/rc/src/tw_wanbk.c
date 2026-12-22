@@ -877,9 +877,21 @@ on_term(int sig)
 	g_quit = 1;
 }
 
+/* 放掉手機。0＝找到一半，不知道停在哪個頻段，兩個都放掉 */
+static void
+phone_off(int band)
+{
+	if (band != 5 && (band || band_usable(2)))
+		tw_apcli_stop(0);
+	if (band != 2 && (band || band_usable(5)))
+		tw_apcli_stop(1);
+}
+
 static void
 finish(void)
 {
+	int finding = JP.pid > 0;
+
 	job_kill(&JW);
 	job_kill(&JP);
 	if (*nvram_safe_get("tw_bk_if"))
@@ -887,7 +899,8 @@ finish(void)
 	if (R.band) {
 		tw_apcli_stop(R.band == 5);
 		R.band = 0;
-	}
+	} else if (finding)
+		phone_off(0);
 }
 
 static void
@@ -972,6 +985,8 @@ main_loop(void)
 		if ((k = job_poll(&JP, &code)) != 0) {
 			int idx = -1, band = 0, rssi = 0;
 
+			if (code == X_FAIL)	/* 逾時被停掉 */
+				phone_off(0);
 			get_file(F_PHONE, b, sizeof(b));
 			sscanf(b, "%d %d %d", &idx, &band, &rssi);
 			if (idx < 0 || idx >= MAXP || (band != 2 && band != 5))
@@ -1049,6 +1064,7 @@ main_loop(void)
 				in.go_back = 1;
 			else if (strncmp(b, "test ", 5) == 0 && st0 == WB_READY && !JP.pid) {
 				R.testing = atoi(b + 5) + 1;
+				unlink(F_PHONE);
 				job_start(&JP, K_TEST, atoi(b + 5), 0, 75);
 			} else if (strncmp(b, "onutest", 7) == 0 && !JW.pid) {
 				R.onu_testing = 1;
@@ -1065,6 +1081,11 @@ main_loop(void)
 			logmessage(LOG, "確認斷線（%s），開始處理", in.link ? R.has_ip ? "有 IP 但連不出去" : "沒有拿到 IP" : "網路孔沒有訊號");
 			R.probe[0] = 0;
 			R.onu_skip = 0;
+			next_chk = in.now + 5;
+		}
+		if (in.phone_ready && !(act & (WB_DO_PHONE | WB_DO_CLEAN))) {	/* 剛接上就被關掉 */
+			phone_off(R.band);
+			R.band = 0;
 		}
 		if (act & (WB_DO_WIRE | WB_DO_PHONE | WB_DO_CLEAN)) {
 			if (JW.kind == K_PROBE)
@@ -1097,11 +1118,8 @@ main_loop(void)
 
 			if (JP.pid && JP.kind == K_FIND) {
 				job_kill(&JP);
-				if (!band) {	/* 找到一半：不知道停在哪個頻段，兩個都放掉 */
-					tw_apcli_stop(0);
-					if (band_usable(5))
-						tw_apcli_stop(1);
-				}
+				if (!band)
+					phone_off(0);
 			}
 			if (band)
 				tw_apcli_stop(band == 5);
