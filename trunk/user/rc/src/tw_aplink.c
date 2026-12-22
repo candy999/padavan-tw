@@ -385,7 +385,7 @@ tw_ap_lean(void)
 void
 tw_apcli_keep(void)
 {
-	static int down[2], next[2], tries[2];
+	static int down[2], next[2], tries[2], hold;
 	const char *ifn[2] = { IFNAME_2G_APCLI, NULL };
 	int i, on[2] = { 0, 0 }, conn[2] = { 0, 0 };
 
@@ -403,7 +403,13 @@ tw_apcli_keep(void)
 		on[i] = 1;
 		conn[i] = get_apcli_connected(ifn[i]);
 	}
-	for (i = 0; i < 2; i++) {
+	/*
+	 * 一次只找一個頻段，5G 先：兩個頻段同一顆晶片，一邊重新搜尋會把另一邊剛連好的打斷。
+	 * 5G 掃完全部頻道（含要先聽的 DFS）約 25 秒，所以每次間隔至少 40 秒，不然會打斷自己（CR6608 實測 2026-12-22）
+	 */
+	if (hold > 0)
+		hold--;
+	for (i = 1; i >= 0; i--) {
 		int other;
 
 		if (!on[i])
@@ -416,7 +422,7 @@ tw_apcli_keep(void)
 		}
 		if (!next[i])
 			next[i] = 2;
-		if (++down[i] < next[i])
+		if (++down[i] < next[i] || hold > 0)
 			continue;
 		other = conn[!i];
 		if (!other && get_ap_mode() && nvram_match("tw_uplink", "both")) {
@@ -427,7 +433,8 @@ tw_apcli_keep(void)
 				other = 1;
 		}
 		tries[i]++;
-		next[i] = down[i] + ((other && tries[i] > 2) || tries[i] > 15 ? 30 : tries[i] > 5 ? 6 : 3);
+		next[i] = down[i] + ((other && tries[i] > 2) || tries[i] > 15 ? 30 : tries[i] > 5 ? 6 : 4);
+		hold = 4;
 		if (tries[i] == 1)
 			logmessage("Uplink", "%s: lost %s, searching all channels", i ? "5G" : "2.4G", nvram_wlan_get(i, "sta_ssid"));
 		reconnect_apcli(ifn[i], 0);

@@ -5,7 +5,7 @@
  *  - 同名的 AP 用「名字＋MAC 後六碼」分辨，預設接訊號最好的，也可以指定一台
  *  - 連不到主路由器 5 分鐘後自動還原（tw_ap_try_check()）
  */
-var UL = { how: 'both', list: [], nets: [], hidden: 0, scanning: 0, err: 0, region: '', pick: null, pin: '', manual: false, psk: '', same: true, name: '', tw: false, roam: null };
+var UL = { how: 'both', list: [], nets: [], hidden: 0, scanning: 0, idle: false, err: 0, region: '', pick: null, pin: '', manual: false, psk: '', same: true, name: '', tw: false, roam: null };
 
 function ul_tail(b) { return (b || '').slice(-8); }
 function ul_num(b) { return parseInt(b.replace(/:/g, '').slice(6), 16); }
@@ -46,7 +46,7 @@ function ul_now() {
 
 /* ---------- 搜尋 ---------- */
 function ul_scan() {
-	UL.list = []; UL.err = 0; UL.scanning = 2;
+	UL.list = []; UL.err = 0; UL.scanning = 2; UL.idle = false;
 	ul_keep(); ul_nets(); ul_draw();
 	/* 一次一個頻段（約 6 秒）：2.4G 先回來就先顯示 */
 	ul_scan1(2).then(function () { return ul_scan1(5); });
@@ -124,9 +124,10 @@ function ul_draw() {
 				'<span class="tw-ap-net-s tw-v-' + s.state + '">' + s.label + '</span></button>' + (on ? '<div class="tw-ap-form">' + ul_form(a) + '</div>' : '');
 		}).join('') + '</div>';
 		if (busy) h += U.stateBox('loading', n.length ? '還在搜尋 5G…' : '搜尋附近的 Wi-Fi，約 15 秒');
+		else if (UL.idle) h += '<p>目前設定的是 <b>' + U.esc(UL.pick) + '</b>。要換別的 Wi-Fi 再搜尋；搜尋時網路會頓幾秒。</p>';
 		else if (!n.length) h += U.stateBox('error', UL.err > 1 ? '搜尋失敗，請再試一次' : '附近沒有找到 Wi-Fi');
 	}
-	h += '<div class="tw-actions">' + (UL.manual ? U.button('回到清單', { small: true, onclick: 'ul_man(false)' }) : U.button('重新搜尋', { small: true, icon: 'restart', disabled: busy, onclick: 'ul_scan()' }) + U.button('手動輸入名稱', { small: true, onclick: 'ul_man(true)' })) +
+	h += '<div class="tw-actions">' + (UL.manual ? U.button('回到清單', { small: true, onclick: 'ul_man(false)' }) : U.button(UL.idle ? '搜尋附近的 Wi-Fi' : '重新搜尋', { small: true, icon: 'restart', disabled: busy, onclick: 'ul_scan()' }) + U.button('手動輸入名稱', { small: true, onclick: 'ul_man(true)' })) +
 		(!UL.manual && !busy && UL.hidden ? '<span class="tw-small tw-muted">另有 ' + UL.hidden + ' 個隱藏名稱的網路沒列出</span>' : '') + '</div>';
 	U.set('ul-pick', h);
 }
