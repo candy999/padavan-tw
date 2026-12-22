@@ -328,6 +328,57 @@ KURO_DATA = ''
 FILTER_RUN = {'runId': None, 'startedAt': None, 'finishedAt': None}
 
 
+KURO_MARKS, KURO_KEYS = [], []
+
+
+def kuroshio_debug_mock(path, arg, now, post):
+    """黑潮 3.6.8 的查詢紀錄、「出問題了」標記、除錯網址（記在記憶體，重開預覽就清空）；不是這幾個路徑回 None"""
+    names = [('www.google.com', 1, 'hit', 0, ['142.250.196.196'], 'cache'), ('ads.doubleclick.net', 1, 'blocked', 0, [], '廣告：||doubleclick.net^'),
+             ('api.example-app.com', 28, 'miss', 2, [], 'https://dns.example.net/dns-query'), ('cdn.example-video.com', 1, 'miss', 0, ['203.0.113.10', '203.0.113.11', '203.0.113.12', '203.0.113.13'], 'https://dns.example.net/dns-query'),
+             ('<b>怪網域</b>.example', 65, 'stale', 3, [], 'cache')]
+    rows = []
+    for i in range(60):
+        n = names[i % 5]
+        e = {'at': now - i * 47000, 'name': n[0], 'type': n[1], 'client': '192.168.2.%d' % (100 + i % 3), 'result': n[2], 'rcode': n[3], 'ms': (i * 7) % 90, 'source': n[5], 'answers': n[4], 'answerCount': len(n[4]) + (2 if i % 5 == 3 else 0), 'ttl': 60, 'cname': i % 5 == 3}
+        if i % 5 == 3:
+            e['original'] = '198.51.100.7'
+        if i % 5 == 1:
+            e.update(count=3, last=e['at'] + 1500)
+        rows.append(e)
+    if path in ('/api/querylog', '/api/querylog/mark') and not post:
+        r = arg('result')
+        ok = lambda e: arg('name') in e['name'] and (not arg('client') or e['client'] == arg('client')) and (not arg('since') or e['at'] >= int(arg('since'))) and (not arg('until') or e['at'] <= int(arg('until'))) and (not r or (r == 'fail' and e['rcode']) or (r == 'swap' and 'original' in e) or e['result'] == r)
+        hit = [e for e in rows if ok(e)]
+        return {'enabled': True, 'permanent': True, 'keepMinutes': 120, 'until': None, 'capacity': 15000, 'configuredCapacity': 30000, 'shrunk': True, 'size': 8123, 'oldest': rows[-1]['at'], 'dropped': 0, 'bytes': 2193210, 'marks': len(KURO_MARKS), 'total': len(hit), 'entries': hit[:int(arg('limit') or 200)]}
+    if path == '/api/querylog/marks':
+        return {'marks': KURO_MARKS, 'max': 3, 'recordsMax': 5000}
+    if path == '/api/querylog/mark/add':
+        if len(KURO_MARKS) >= 3:
+            return {'ok': False, 'error': '標記最多 3 個，請先刪除不用的'}
+        m = {'id': now, 'at': now, 'note': arg('note').strip(), 'before': 30, 'after': 30, 'expires': now + 48 * 3600000, 'from': now - 1800000, 'to': now, 'size': 412, 'bytes': 111240, 'active': True, 'cutByCap': bool(KURO_MARKS), 'cutByMemory': False}
+        KURO_MARKS.insert(0, m)
+        return dict(m, ok=True)
+    if path in ('/api/querylog/mark/update', '/api/querylog/mark/delete'):
+        for m in list(KURO_MARKS):
+            if str(m['id']) == arg('id'):
+                if path.endswith('delete'):
+                    KURO_MARKS.remove(m)
+                else:
+                    m.update(before=int(arg('before')), after=int(arg('after')), expires=m['at'] + int(arg('keep')) * 3600000, note=arg('note').strip())
+        return {'ok': True}
+    if path == '/api/debug/keys':
+        return {'keys': KURO_KEYS}
+    if path == '/api/debug/keys/add':
+        d = arg('days')
+        k = {'id': 'k%d' % now, 'name': arg('name'), 'created': now, 'expires': int(arg('until')) if arg('until') else now + int(d) * 86400000 if d else None, 'act': arg('act') == '1', 'expired': False, 'lastUsed': None, 'lastIp': None}
+        KURO_KEYS.append(k)
+        return dict(k, ok=True, key='EXAMPLE', path='/debug/EXAMPLE/', url='https://home.example.net/debug/EXAMPLE/', qr='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#fff"/><path d="M1 1h3v3h-3zM6 1h3v3h-3zM1 6h3v3h-3zM5 5h1v1h-1zM7 7h2v2h-2z"/></svg>')
+    if path == '/api/debug/keys/revoke':
+        KURO_KEYS[:] = [k for k in KURO_KEYS if k['id'] != arg('id')]
+        return {'ok': True}
+    return None
+
+
 def kuroshio_api(query, post):
     """/kuroshio_api.cgi 的模擬：查看類讀 mock/kuroshio/（從實機抓的回應，已遮掉個人資料），動作類回成功"""
     qv = urllib.parse.parse_qs(query, keep_blank_values=True)
@@ -340,6 +391,10 @@ def kuroshio_api(query, post):
     def load(name):
         f = os.path.join(MOCK_KURO, name)
         return open(f, encoding='utf-8').read() if os.path.isfile(f) else None
+    if op in ('api', 'action'):
+        r = kuroshio_debug_mock(path, arg, now, op == 'action')
+        if r is not None:
+            return json.dumps({'ok': True, 'result': r}, ensure_ascii=False)
     if op in ('status', 'defaults', 'about', 'dnr', 'log'):
         return load('op_%s.json' % op) or '{"ok":false,"error":"預覽沒有這個模擬資料"}'
     if op == 'api':

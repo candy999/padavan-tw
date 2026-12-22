@@ -974,6 +974,12 @@ textarea.kr-mono, textarea.kr-rules { width: 100%; max-width: none; box-sizing: 
 .kr-out:empty { display: none; }
 .kr-out { margin-top: 10px; }
 .kr-empty { margin: 4px 0; }
+.kr-qlog .kr-table td:nth-child(4), .kr-qlog .kr-table td:nth-child(8) { min-width: 11em; }
+.kr-qlog .tw-table-wrap { max-height: 65vh; overflow: auto; }
+@media (max-width: 640px) { .kr-qlog .kr-table tr { padding: 8px 10px; } }
+.kr-qlog .kr-table td:nth-child(9) { min-width: 9em; }
+.kr-qlog .kr-table td:nth-child(1), .kr-qlog .kr-table td:nth-child(3), .kr-qlog .kr-table td:nth-child(7) { white-space: nowrap; }
+#tw-dialog textarea { width: 100%; max-width: none; box-sizing: border-box; font-size: 12px; }
 .kr-pre { white-space: pre-wrap; word-break: break-all; max-height: 30em; overflow: auto; font-size: 12px; line-height: 1.5; margin: 8px 0 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); color: var(--text); border: 0; }
 #kr-log { max-height: 70vh; }
 .kr-tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr)); }
