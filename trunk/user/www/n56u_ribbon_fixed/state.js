@@ -251,6 +251,7 @@ function tw_icon(name, size){
 		save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7"/><path d="M8 20v-6h8v6"/>',
 		wifi: '<path d="M4 14a8 8 0 0 1 16 0"/><path d="M8 14a4 4 0 0 1 8 0"/><circle cx="12" cy="14" r="1"/><path d="M5 19h14"/>',
 		devices: '<rect x="3" y="4" width="13" height="10" rx="2"/><rect x="15" y="9" width="6" height="11" rx="1"/><path d="M7 18h5"/>',
+		router: '<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01"/><path d="M12 13V8"/><path d="M8.5 6a5 5 0 0 1 7 0"/>',
 		gauge: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/>',
 		search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
 		sliders: '<path d="M4 6h10"/><path d="M18 6h2"/><circle cx="16" cy="6" r="2"/><path d="M4 12h4"/><path d="M12 12h8"/><circle cx="10" cy="12" r="2"/><path d="M4 18h12"/><circle cx="18" cy="18" r="2"/>',
@@ -731,6 +732,7 @@ var tw_nav_items = [
 	['home', 'index.asp', '總覽', 'home'],
 	['devices', 'tw_devices.asp', '裝置', 'devices'],
 	['wifi', 'tw_wifi.asp', 'Wi-Fi', 'wifi'],
+	['ap', 'tw_ap.asp', '多台 AP', 'router'],
 	['internet', 'tw_internet.asp', '網際網路', 'globe'],
 	['remote', 'tw_remote.asp', '遠端與分享', 'vpn'],
 	['diag', 'tw_diag.asp', '診斷', 'search'],
@@ -739,7 +741,11 @@ var tw_nav_items = [
 ];
 /* 有編 SQM 時，「流量管理」放在「遠端與分享」後面（原規劃頻寬管理的位置） */
 if (typeof found_app_sqm == 'function' && found_app_sqm())
-	tw_nav_items.splice(5, 0, ['sqm', 'tw_sqm.asp', '流量管理', 'gauge']);
+	tw_nav_items.splice(6, 0, ['sqm', 'tw_sqm.asp', '流量管理', 'gauge']);
+
+/* AP 模式：上網、分享、流量、裝置都由主路由器負責，選單只留用得到的；首頁就是「這台 AP」 */
+if (sw_mode == '3')
+	tw_nav_items = [['ap', 'tw_ap.asp', '這台 AP', 'router'], ['wifi', 'tw_wifi.asp', 'Wi-Fi', 'wifi'], ['system', 'tw_system.asp', '系統', 'gear'], ['adv', 'tw_advanced.asp', '進階設定', 'sliders']];
 
 function tw_nav_code(active){
 	var h = '';
@@ -1715,6 +1721,8 @@ function tw_tabbar(){
 		['tw_wifi.asp', 'wifi', 'Wi-Fi'],
 		['tw_diag.asp', 'search', '診斷']
 	];
+	if (sw_mode == '3')
+		tabs = [['tw_ap.asp', 'router', '這台 AP'], ['tw_wifi.asp', 'wifi', 'Wi-Fi'], ['tw_system.asp', 'gear', '系統']];
 	var h = '', inTabs = false;
 	for (var i = 0; i < tabs.length; i++) {
 		var on = (here == tabs[i][0]);
@@ -1723,7 +1731,7 @@ function tw_tabbar(){
 	}
 	h += '<button type="button" onclick="tw_nav(true);" aria-controls="tw-side"'+(inTabs ? '' : ' aria-current="page"')+'>'+tw_icon('more', 22)+'<span>更多</span></button>';
 	var bar = document.createElement('nav');
-	bar.className = 'tw-tabbar';
+	bar.className = 'tw-tabbar' + (sw_mode == '3' ? ' tw-tabbar-ap' : '');
 	bar.setAttribute('aria-label', '主要分頁');
 	bar.innerHTML = h;
 	document.body.appendChild(bar);

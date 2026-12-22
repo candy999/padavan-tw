@@ -23,6 +23,8 @@
 var flag = '<% get_parameter("flag"); %>';
 if (flag != '')
 	location.replace('Main_NetMap.asp?flag=' + encodeURIComponent(flag));
+else if ('<% nvram_get_x("", "sw_mode"); %>' == '3')
+	location.replace('tw_ap.asp');	/* AP 模式的首頁 */
 
 <% login_state_hook(); %>
 var NV = {
@@ -40,6 +42,7 @@ var NV = {
 	wgs_on: "<% nvram_get_x("", "wgs_enable"); %>"
 };
 </script>
+<script type="text/javascript" src="/tw_apmap.js"></script>
 <script type="text/javascript" src="/tw_p_home.js"></script>
 </head>
 
