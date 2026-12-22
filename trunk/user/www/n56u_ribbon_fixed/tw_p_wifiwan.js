@@ -24,8 +24,10 @@ function page_init() {
 		U.set('ul-body', U.stateBox('error', '這台目前是 AP，網路由主路由器負責。要在外面用這台上網，先把它改回主路由器。') + '<div class="tw-actions">' + U.button('這台 AP 的設定', { href: 'tw_ap.asp' }) + '</div>');
 		return;
 	}
+	/* 正在用 Wi-Fi 上網就不自動搜尋：搜尋會讓目前的連線頓幾秒，還沒接上時也會打斷驅動自己的搜尋 */
+	UL.idle = !!WW.now;
 	ww_render();
-	if (WW.how == 'wifi') ul_scan();
+	if (WW.how == 'wifi' && !UL.idle) ul_scan();
 	U.poll(function () { return U.api('wan').then(function (r) { WW.wan = r; ww_status(); }); }, 5000);
 }
 /* 這頁不用 AP 名單 */
@@ -54,7 +56,7 @@ function ww_render() {
 	U.set('ul-body', h);
 	ul_draw();
 }
-function ww_how(v) { ul_keep(); WW.how = v; ww_render(); if (v == 'wifi' && !UL.list.length && UL.scanning <= 0) ul_scan(); }
+function ww_how(v) { ul_keep(); WW.how = v; ww_render(); if (v == 'wifi' && !UL.idle && !UL.list.length && UL.scanning <= 0) ul_scan(); }
 function ww_wire() { return WW.now ? NV.wire_proto || NV.wan_proto || 'dhcp' : NV.wan_proto; }
 function ul_saved() { return UL.pick && (UL.pick == NV.wl_sta || UL.pick == NV.rt_sta); }
 
@@ -85,7 +87,8 @@ function ww_apply() {
 	psk = UL.psk || (ul_saved() ? null : '');
 	lock = a ? a.lock : psk !== '';
 	band = a && !a.b5 ? 2 : a && !a.b2 ? 5 : parseInt(U.$('ww-band') && U.$('ww-band').value || ww_best(a), 10);
-	if (!ssid) e = UL.manual ? '請輸入 Wi-Fi 名稱' : '請先選一個 Wi-Fi';
+	if (UL.idle && !UL.manual) e = '目前已經設定用「' + U.esc(ssid) + '」上網。要換別的，先按「搜尋附近的 Wi-Fi」';
+	else if (!ssid) e = UL.manual ? '請輸入 Wi-Fi 名稱' : '請先選一個 Wi-Fi';
 	else if (ul_bytes(ssid) > 32) e = 'Wi-Fi 名稱太長';
 	else if (lock && psk !== null && (psk.length < 8 || psk.length > 63)) e = 'Wi-Fi 密碼要 8 到 63 個字';
 	else if (psk && /[^\x20-\x7e]/.test(psk)) e = '密碼只能用英文字母、數字與一般符號';

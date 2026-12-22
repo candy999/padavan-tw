@@ -858,6 +858,17 @@ one_word(char *dst, size_t len, const char *src)
 #define TWR_HAS_APCLI	1
 #endif
 
+/* 這台的名字：在後台改了不用重開就生效 */
+static void
+load_name(void)
+{
+	snprintf(g_name, sizeof(g_name), "%s", nvram_safe_get("tw_ap_name"));
+	if (!g_name[0])
+		snprintf(g_name, sizeof(g_name), "%s", nvram_safe_get("computer_name"));
+	if (!g_name[0])
+		snprintf(g_name, sizeof(g_name), "%s", BOARD_NAME);
+}
+
 static void
 update_info(long now)
 {
@@ -865,6 +876,7 @@ update_info(long now)
 	const char *up = nvram_safe_get("tw_uplink");
 	const char *inet = nvram_safe_get("link_internet");
 
+	load_name();
 	memset(&n, 0, sizeof(n));
 	n.ok = 1;
 	n.ap = nvram_get_int("sw_mode") == 3;
@@ -2816,11 +2828,7 @@ tw_roamd_main(int argc, char **argv)
 	}
 	br_addr(g_ip, g_bcast);
 	/* 名稱：「多台 AP」頁取的名字（可用中文）優先；computer_name 會拿去當主機名稱，只能用英文 */
-	snprintf(g_name, sizeof(g_name), "%s", nvram_safe_get("tw_ap_name"));
-	if (!g_name[0])
-		snprintf(g_name, sizeof(g_name), "%s", nvram_safe_get("computer_name"));
-	if (!g_name[0])
-		snprintf(g_name, sizeof(g_name), "%s", BOARD_NAME);
+	load_name();
 	i = nvram_get_int("tw_roam_weak");
 	if (i <= -50 && i >= -95)
 		g_weak_dbm = i;
