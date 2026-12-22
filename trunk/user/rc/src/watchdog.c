@@ -666,6 +666,7 @@ watchdog_on_timer(void)
 	tw_igmpproxy_check();
 	tw_nat66_check();
 	tw_wifi_bpdu_check();
+	tw_apcli_check();
 	tw_mod_check();
 	tw_pause_check();
 	tw_wdt_check();
