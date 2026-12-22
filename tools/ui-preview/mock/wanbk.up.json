@@ -24,8 +24,40 @@
  "rssi": -61,
  "used_s": 760,
  "wire": {
-  "why": "背景撥號沒有成功，已斷線 15 分鐘",
-  "next_s": 20
+  "why": "背景檢查中，20 分鐘後再重開一次 ONU（第 2 次，最多 3 次）",
+  "down_s": 1500,
+  "next_s": 0,
+  "steps": [
+   [
+    "redial",
+    "fail"
+   ],
+   [
+    "port",
+    "fail"
+   ],
+   [
+    "onu",
+    "fail"
+   ]
+  ]
  },
- "hold_min": 5
+ "hold_min": 5,
+ "sw": {
+  "wire": true,
+  "phone": true,
+  "onu": true,
+  "reboot": false
+ },
+ "phone_min": 1,
+ "onu": {
+  "kind": "shelly",
+  "host": "192.168.2.50",
+  "ok": true,
+  "after": 5,
+  "off": 30,
+  "wait": 10,
+  "max": 3,
+  "last_ts": -172800
+ }
 }

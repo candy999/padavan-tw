@@ -19,10 +19,42 @@
    "last_ts": 0
   }
  ],
- "tries": 4,
+ "tries": 9,
  "wire": {
-  "why": "背景撥號沒有成功，已斷線 3 分鐘",
-  "next_s": 20
+  "why": "正在等 ONU 開機，已等 1 分鐘（最多 10 分鐘）",
+  "down_s": 420,
+  "next_s": 20,
+  "steps": [
+   [
+    "redial",
+    "fail"
+   ],
+   [
+    "port",
+    "fail"
+   ],
+   [
+    "onu",
+    "run"
+   ]
+  ]
  },
- "hold_min": 5
+ "hold_min": 5,
+ "sw": {
+  "wire": true,
+  "phone": true,
+  "onu": true,
+  "reboot": false
+ },
+ "phone_min": 1,
+ "onu": {
+  "kind": "shelly",
+  "host": "192.168.2.50",
+  "ok": true,
+  "after": 5,
+  "off": 30,
+  "wait": 10,
+  "max": 3,
+  "last_ts": -172800
+ }
 }

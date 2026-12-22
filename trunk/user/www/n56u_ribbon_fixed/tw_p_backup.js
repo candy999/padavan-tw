@@ -1,5 +1,5 @@
 /*
- * padavan-tw：斷線備援（docs/WAN-BACKUP.md）：網路線斷了，自動改用登記過的手機熱點，網路線恢復再切回
+ * padavan-tw：斷線自動處理（docs/WAN-BACKUP.md）：網路線這邊依序修（重新連線、重開 ONU、重開路由器），手機熱點同時找
  * 放在「怎麼上網」頁。接手機的方法跟 Wi-Fi 上網一樣（mode_x=4、sta_wisp=1），差別是由 rc 自動切換。
  * 狀態與名單都從 /tw_api.asp?q=wanbk 來；密碼只寫不讀，頁面拿不到已存的密碼。
  */
@@ -17,42 +17,104 @@ function bk_now() {
 	if (!bk_busy()) return '';
 	if (r.state == 'up') h = U.conclusion({ state: 'warn', title: '網路線斷了，正在用「' + r.cur + '」的網路', sub: '已經用了 ' + bk_min(r.used_s) + '。網路線恢復後會自動切回' });
 	else if (r.state == 'back') h = U.conclusion({ state: 'ok', title: '網路線好了，目前仍用「' + r.cur + '」', sub: r.back_s < 0 ? '你設定成不自動切回，準備好再按「現在就切回」' : '約 ' + Math.ceil(r.back_s / 60) + ' 分鐘後切回，切換時網路會斷一下' });
-	else h = U.conclusion({ state: 'bad', title: '網路線斷了，正在找手機熱點', sub: '會一直找到接上或網路線恢復為止。現在打開手機熱點也來得及，通常 1～2 分鐘會接上' });
+	else if (!r.sw.phone) h = U.conclusion({ state: 'bad', title: '網路線斷了，正在自動處理', sub: '沒有開手機備援，要等網路線恢復' });
+	else h = U.conclusion({ state: 'bad', title: '網路線斷了，正在搶修，也在找手機熱點', sub: '會一直找到接上或網路線恢復為止。現在打開手機熱點也來得及，通常 1～2 分鐘會接上' });
 	return h + bk_steps(r);
 }
+var BK_STEP = { redial: '重新連線', port: '重開網路孔', onu: '重開 ONU', reboot: '重開路由器' };
+/* 兩條線同時進行：網路線一次做一件，手機一直找 */
 function bk_steps(r) {
 	var U = TW, up = r.state == 'up' || r.state == 'back', s = [
-		[r.state == 'back' ? 'ok' : 'bad', '網路線', r.state == 'back' ? '背景測試過，可以上網' : r.wire.why, r.state == 'back' ? '' : r.wire.next_s + ' 秒後再檢查'],
-		[up ? 'ok' : 'run', '手機熱點', up ? '接上「' + r.cur + '」，' + (r.band == 5 ? '5G' : '2.4G') + '，訊號' + U.signal(r.rssi).label : '還沒看到：' + r.list.map(function (a) { return a.ssid; }).join('、'), up ? '' : '第 ' + r.tries + ' 次尋找'],
-		[up ? 'ok' : 'wait', '連著的設備', up ? '可以上網' : '等接上手機', '']];
-	return '<ol class="tw-bk-steps">' + s.map(function (x) {
-		return '<li class="tw-bk-' + x[0] + '"><span class="tw-bk-ico">' + U.icon({ ok: 'check', bad: 'x', run: 'search', wait: 'clock' }[x[0]], 16) + '</span><div><b>' + x[1] + '</b><span>' + U.esc(x[2]) + '</span></div><small>' + U.esc(x[3]) + '</small></li>'; }).join('') + '</ol>' +
+		[r.state == 'back' ? 'ok' : 'bad', '網路線', r.state == 'back' ? '背景測試過，可以上網' : r.wire.why, r.state == 'back' ? '' : '斷線 ' + bk_min(r.wire.down_s),
+			(r.wire.steps || []).map(function (x) { return U.chip({ fail: 'off', run: 'info', ok: 'ok' }[x[1]], BK_STEP[x[0]] + { fail: '：沒用', run: '：進行中', ok: '：有效' }[x[1]]); }).join('')]];
+	if (r.sw.phone) s.push([up ? 'ok' : 'run', '手機熱點', up ? '接上「' + r.cur + '」，' + (r.band == 5 ? '5G' : '2.4G') + '，訊號' + U.signal(r.rssi).label : '還沒看到：' + r.list.map(function (a) { return a.ssid; }).join('、'), up ? '' : '第 ' + r.tries + ' 次尋找', '']);
+	s.push([up ? 'ok' : 'wait', '連著的設備', up ? '可以上網' : '等網路線或手機，哪個先通就用哪個', '', '']);
+	return '<ul class="tw-bk-steps">' + s.map(function (x) {
+		return '<li class="tw-bk-' + x[0] + '"><span class="tw-bk-ico">' + U.icon({ ok: 'check', bad: 'x', run: 'search', wait: 'clock' }[x[0]], 16) + '</span><div><b>' + x[1] + '</b><span>' + U.esc(x[2]) + '</span>' + (x[4] ? '<p>' + x[4] + '</p>' : '') + '</div><small>' + U.esc(x[3]) + '</small></li>'; }).join('') + '</ul>' +
 		(r.state == 'back' ? '<div class="tw-actions">' + U.button('現在就切回', { small: true, icon: 'link', onclick: "bk_do('wire')" }) + '</div>' : '');
 }
 
 function bk_card() {
 	return TW.card({ title: '網路線斷了怎麼辦', bodyId: 'bk-body', body: '' });
 }
+function bk_sel(id, v, l, js) {
+	return '<select id="' + id + '"' + (js ? ' onchange="' + js + '"' : '') + '>' + l.map(function (o) { return '<option value="' + o[0] + '"' + (v == o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>';
+}
+/* 一個可以單獨開關的步驟 */
+function bk_sec(k, title, when, desc, more) {
+	var r = BK.r;
+	return '<li><div class="tw-bk-h"><label class="tw-switch"><input type="checkbox"' + (r.sw[k] ? ' checked' : '') + ' onchange="bk_sw(\'' + k + '\',this.checked)"><span class="tw-track"></span>' + title + '</label><small>' + when + '</small></div><p>' + desc + '</p>' + (r.sw[k] && more ? more : '') + '</li>';
+}
+function bk_phones(r) {
+	var U = TW, n = r.list.length, h;
+	h = '<ul class="tw-bk-list">' + r.list.map(function (a, i) {
+		var cur = (r.state == 'up' || r.state == 'back') && r.cur == a.ssid;
+		return '<li' + (cur ? ' class="on"' : '') + '><span class="tw-bk-phone">' + U.icon('phone', 20) + '</span><div class="tw-bk-n"><b>' + U.esc(a.ssid) + '</b>' + (cur ? U.chip('info', '使用中') : a.test == 'psk' ? U.chip('bad', '密碼不對') : '') +
+			'<span>' + (a.test == 'psk' ? '試連失敗，請重新輸入密碼' : a.test == 'ok' ? '試連成功過' + (a.last_ts ? ' · 上次備援 ' + U.fmtTime(a.last_ts, true) : '') : '還沒試連過，建議先試一次') + '</span></div>' +
+			'<div class="tw-bk-act">' + (i && !bk_busy() ? '<button type="button" class="tw-btn tw-btn-sm tw-btn-ghost" onclick="bk_up(' + i + ')" title="往前移，先找這一支">優先</button>' : '') +
+			(bk_busy() ? '' : U.button('試連', { small: true, onclick: 'bk_test(' + i + ')' })) + U.button('修改', { small: true, onclick: 'bk_edit(' + i + ')' }) + '</div></li>'; }).join('') + '</ul>' +
+		'<div class="tw-actions">' + U.button('新增手機熱點', { icon: 'plus', small: true, disabled: n >= BK_MAX, onclick: 'bk_edit(-1)' }) + (n > 1 ? '<span class="tw-small tw-muted">同時找到好幾支時，先用排在前面的</span>' : '') + '</div>' +
+		'<div class="tw-field"><label for="bk-hold">接上手機後，至少用多久才切回網路線</label>' + bk_sel('bk-hold', r.hold_min, [[5, '5 分鐘（建議）'], [10, '10 分鐘'], [30, '30 分鐘'], [60, '1 小時'], [0, '不自動切回，我自己按']], "BK.r.hold_min=+this.value;bk_do('hold',{min:this.value})") + '<div class="tw-help">讓門鎖這類設備有時間連上。手機離開時，網路線好了就馬上切回</div></div>' +
+		'<div class="tw-note tw-s-info"><b>斷線時你只要做一件事：打開手機熱點。</b><br>iPhone 要先打開「最大化相容性」，並停在個人熱點的畫面等它接上。在門外能不能接上，先站在那裡按「試連」確認。</div>';
+	return h;
+}
+var BK_PLUG = { shelly: 'Shelly', tasmota: 'Tasmota', ha: 'Home Assistant' };
+function bk_plug(r) {
+	var U = TW, o = r.onu;
+	return '<ul class="tw-bk-list"><li><span class="tw-bk-phone">' + U.icon('power', 20) + '</span><div class="tw-bk-n"><b>' + (BK_PLUG[o.kind] || '') + '</b><span>' + U.esc(o.host) + ' · 測試成功過' + (o.last_ts ? ' · 上次重開 ' + U.fmtTime(o.last_ts, true) : '') + '</span></div><div class="tw-bk-act">' +
+		(bk_busy() ? '' : U.button('測試', { small: true, onclick: 'bk_onutest()' })) + U.button('修改', { small: true, onclick: 'bk_onu()' }) + '</div></li></ul>';
+}
 function bk_draw() {
-	var U = TW, r = BK.r, h, n;
+	var U = TW, r = BK.r, h, o;
 	if (!U.$('bk-body')) return;
-	if ((h = U.guard(r, { unavailable: '這版韌體還沒有斷線備援' }))) return U.set('bk-body', h);
-	n = r.list.length;
-	h = '<label class="tw-switch"><input type="checkbox" id="bk-on"' + (r.on ? ' checked' : '') + ' onchange="bk_toggle(this.checked)"><span class="tw-track"></span>自動改用手機熱點</label>' +
-		'<p class="tw-lead">網路線斷線又救不回來時，路由器會自己去連登記過的手機，網路線恢復再自動切回。平常有網路時不會搜尋，不影響 Wi-Fi。</p>';
-	if (r.on) {
-		if (n) h += '<ul class="tw-bk-list">' + r.list.map(function (a, i) {
-			var cur = (r.state == 'up' || r.state == 'back') && r.cur == a.ssid;
-			return '<li' + (cur ? ' class="on"' : '') + '><span class="tw-bk-phone">' + U.icon('phone', 20) + '</span><div class="tw-bk-n"><b>' + U.esc(a.ssid) + '</b>' + (cur ? U.chip('info', '使用中') : a.test == 'psk' ? U.chip('bad', '密碼不對') : '') +
-				'<span>' + (a.test == 'psk' ? '試連失敗，請重新輸入密碼' : a.test == 'ok' ? '試連成功過' + (a.last_ts ? ' · 上次備援 ' + U.fmtTime(a.last_ts, true) : '') : '還沒試連過，建議先試一次') + '</span></div>' +
-				'<div class="tw-bk-act">' + (i && !bk_busy() ? '<button type="button" class="tw-btn tw-btn-sm tw-btn-ghost" onclick="bk_up(' + i + ')" title="往前移，先找這一支">優先</button>' : '') +
-				(bk_busy() ? '' : U.button('試連', { small: true, onclick: 'bk_test(' + i + ')' })) + U.button('修改', { small: true, onclick: 'bk_edit(' + i + ')' }) + '</div></li>'; }).join('') + '</ul>';
-		else h += U.stateBox('empty', '還沒登記手機。先加一支，斷線時才接得上');
-		h += '<div class="tw-actions">' + U.button('新增手機熱點', { icon: 'plus', small: true, primary: !n, disabled: n >= BK_MAX, onclick: 'bk_edit(-1)' }) + (n > 1 ? '<span class="tw-small tw-muted">同時找到好幾支時，先用排在前面的</span>' : '') + '</div>';
-		h += '<div class="tw-field"><label for="bk-hold">接上手機後，至少用多久才切回網路線</label><select id="bk-hold" onchange="BK.r.hold_min=+this.value;bk_do(\'hold\',{min:this.value})">' + [[5, '5 分鐘（建議）'], [10, '10 分鐘'], [30, '30 分鐘'], [60, '1 小時'], [0, '不自動切回，我自己按']].map(function (o) { return '<option value="' + o[0] + '"' + (r.hold_min == o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select><div class="tw-help">這段時間網路不會切換，讓門鎖這類設備有時間連上。手機離開時，網路線好了就會馬上切回</div></div>';
-		h += '<div class="tw-note tw-s-info"><b>斷線時你只要做一件事：打開手機熱點。</b><br>iPhone 要先打開「最大化相容性」，並停在個人熱點的畫面等它接上。在門外能不能接上，先站在那裡按「試連」確認。</div>';
-	}
+	if ((h = U.guard(r, { unavailable: '這版韌體還沒有斷線自動處理' }))) return U.set('bk-body', h);
+	o = r.onu;
+	h = '<label class="tw-switch"><input type="checkbox" id="bk-on"' + (r.on ? ' checked' : '') + ' onchange="bk_toggle(this.checked)"><span class="tw-track"></span>斷線自動處理</label>' +
+		'<p class="tw-lead">確認斷線後，路由器一邊修網路線、一邊找手機，哪個先通就用哪個。平常有網路時不動作，也不搜尋 Wi-Fi。</p>';
+	if (r.on) h += '<h4 class="tw-bk-t">修網路線<small>一次做一件，沒好才換下一個</small></h4><ul class="tw-bk-sec">' +
+		bk_sec('wire', '重新連線', '馬上', '先掛斷重撥，1 分鐘沒好再把網路孔關掉重開。') +
+		bk_sec('onu', '重開 ONU', o.after + ' 分鐘後', o.ok ? '用智慧插座關 ' + o.off + ' 秒再打開，最多等 ' + o.wait + ' 分鐘開機。一次斷線最多 ' + o.max + ' 次。' : '要有 Shelly、Tasmota 插座或 Home Assistant，讓 ONU 接在上面。打開後先設定。', o.ok ? bk_plug(r) : '') +
+		bk_sec('reboot', '重開路由器', '最後才用', '一次斷線只做 1 次。店裡 Wi-Fi 會斷 1～2 分鐘，已接上手機就不做。') +
+		'</ul><h4 class="tw-bk-t">同時找手機<small>不管網路線修到哪一步都一直找</small></h4><ul class="tw-bk-sec">' +
+		bk_sec('phone', '改用手機熱點', r.phone_min + ' 分鐘後', r.list.length ? '約每 40 秒找一次，直到接上或網路線恢復。' : '先登記一支手機，斷線時打開熱點就會接上。', r.list.length ? bk_phones(r) : '') + '</ul>';
 	U.set('bk-body', h);
+}
+function bk_sw(k, on) {
+	var r = BK.r;
+	if (on && k == 'phone' && !r.list.length) { bk_draw(); return bk_edit(-1); }
+	if (on && k == 'onu' && !r.onu.ok) { bk_draw(); return bk_onu(); }
+	r.sw[k] = on; bk_draw(); bk_do('sw', { k: k, on: on ? 1 : 0 });
+}
+
+/* ---------- ONU 的插座 ---------- */
+var BK_HA = 'reboot_onu:\n  sequence:\n    - service: switch.turn_off\n      target:\n        entity_id: switch.你的插座\n    - delay: "00:00:30"\n    - service: switch.turn_on\n      target:\n        entity_id: switch.你的插座';
+function bk_onu() {
+	var U = TW, o = BK.r.onu;
+	U.dialog({ title: '重開 ONU 的插座', ok: '儲存並測試', body:
+		'<div class="tw-field"><label for="bk-kind">用什麼控制</label>' + bk_sel('bk-kind', o.kind || 'shelly', [['shelly', 'Shelly 插座'], ['tasmota', 'Tasmota 插座'], ['ha', 'Home Assistant（塗鴉、Matter 也走這裡）']], 'bk_kind()') + '</div><div id="bk-kf"></div>' +
+		'<div class="tw-field"><label for="bk-after">斷線多久後重開</label>' + bk_sel('bk-after', o.after, [[3, '3 分鐘'], [5, '5 分鐘（建議）'], [10, '10 分鐘'], [30, '30 分鐘']]) + '</div>' +
+		'<div class="tw-field"><label for="bk-max">一次斷線最多重開幾次</label>' + bk_sel('bk-max', o.max, [[1, '1 次'], [2, '2 次'], [3, '3 次（建議）']]) + '</div>' +
+		'<div class="tw-note tw-s-warn"><b>只有 ONU 接這顆插座。</b>路由器和 Home Assistant 主機不能接，不然會把自己關掉。</div><div id="bk-err" role="alert"></div>',
+		onOk: function () { return bk_onusave(); } });
+	bk_kind();
+}
+function bk_kind() {
+	var U = TW, o = BK.r.onu, k = U.$('bk-kind').value, ha = k == 'ha', same = k == o.kind;
+	U.set('bk-kf', '<div class="tw-field"><label for="bk-host">' + (ha ? 'Home Assistant 網址' : '插座 IP') + '</label><input type="text" id="bk-host" maxlength="63" value="' + U.esc(same ? o.host : '') + '" placeholder="' + (ha ? '例如：http://192.168.2.60:8123' : '例如：192.168.2.50') + '"><div class="tw-help">先到「裝置」把它設成固定 IP</div></div>' +
+		(ha ? '<div class="tw-field"><label for="bk-script">腳本名稱</label><input type="text" id="bk-script" maxlength="63" value="' + U.esc(o.script || 'script.reboot_onu') + '"><details class="tw-help"><summary>沒有腳本？貼這段到 scripts.yaml</summary><pre class="tw-bk-pre">' + U.esc(BK_HA) + '</pre></details></div>' : '') +
+		'<div class="tw-field"><label for="bk-key">' + (ha ? '長期存取權杖' : '插座密碼（沒有就留空白）') + '</label><div class="tw-pwd"><input type="password" id="bk-key" maxlength="255" autocomplete="new-password"' + (same && o.ok ? ' placeholder="不改就留空白"' : '') + '><button type="button" class="tw-btn tw-btn-sm" onclick="TW.reveal(\'bk-key\',this)">顯示</button></div></div>');
+}
+function bk_onusave() {
+	var U = TW, o = BK.r.onu, k = U.$('bk-kind').value, h = U.$('bk-host').value.replace(/^\s+|\s+$/g, ''), key = U.$('bk-key').value, sc = U.$('bk-script') ? U.$('bk-script').value : '', e = '';
+	if (k == 'ha' ? !/^https?:\/\/[\w.-]+(:\d+)?\/?$/.test(h) : !/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) e = k == 'ha' ? '網址要像 http://192.168.2.60:8123' : '請輸入插座的 IP';
+	else if (k == 'ha' && !/^script\.[a-z0-9_]+$/.test(sc)) e = '腳本名稱要像 script.reboot_onu';
+	else if (k == 'ha' && !key && !(k == o.kind && o.ok)) e = '請貼上存取權杖';
+	U.set('bk-err', e ? '<div class="tw-note tw-s-bad">' + e + '</div>' : '');
+	if (e) return false;
+	bk_do('onu', { kind: k, host: h, key: key, script: sc, after: U.$('bk-after').value, max: U.$('bk-max').value }).then(function () { if (BK.r && BK.r.onu && BK.r.onu.host == h) setTimeout(bk_onutest, 300); });
+}
+function bk_onutest() {
+	TW.dialog({ title: '現在重開 ONU 測試？', body: '<p>會真的關掉 ONU 30 秒再打開，確認插座控制得到。測試成功才會打開這個步驟。</p>', impacts: ['網路會斷幾分鐘，等 ONU 開機完成', 'ONU 上接的電話、電視盒也會一起斷'], ok: '開始測試', onOk: function () { bk_do('onutest'); } });
 }
 
 /* ---------- 名單 ---------- */

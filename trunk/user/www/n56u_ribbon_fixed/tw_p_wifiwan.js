@@ -43,7 +43,7 @@ function ww_status() {
 		if (r.connected && r.internet != 'bad') h = U.conclusion({ state: 'ok', title: '正在用 Wi-Fi 上網：' + w.ssid, sub: (w.band == 5 ? '5G' : '2.4G') + (r.ip4 ? ' · 拿到的位址 ' + U.esc(r.ip4) : '') });
 		else if (r.connected) h = U.conclusion({ state: 'warn', title: '已接上 ' + w.ssid + '，但連不到外面', sub: '用手機連這台的 Wi-Fi 打開任一個網頁，看看是不是要先登入' });
 		else h = U.conclusion({ state: 'bad', title: '還沒接上 ' + w.ssid, sub: '正在自動搜尋所有頻道。一直接不上時，檢查密碼或移近一點' }) + (r.last_error ? '<div class="tw-note tw-s-bad">' + U.esc(r.last_error) + '</div>' : '');
-	} else h = U.conclusion({ state: r.connected ? 'ok' : 'bad', title: r.connected ? '正在用網路線上網' : '網路線目前沒有網路', sub: U.esc(WW_PROTO[NV.wan_proto] || NV.wan_proto) + (BK.r && BK.r.on && BK.r.list.length ? ' · 斷線備援待命中' : '') });
+	} else h = U.conclusion({ state: r.connected ? 'ok' : 'bad', title: r.connected ? '正在用網路線上網' : '網路線目前沒有網路', sub: U.esc(WW_PROTO[NV.wan_proto] || NV.wan_proto) + (BK.r && BK.r.on ? ' · 斷線自動處理待命中' : '') });
 	U.set('ww-now', h);
 }
 

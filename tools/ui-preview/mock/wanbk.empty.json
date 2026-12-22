@@ -1,7 +1,24 @@
 {
  "available": true,
- "on": true,
+ "on": false,
  "state": "ready",
  "list": [],
- "hold_min": 5
+ "hold_min": 5,
+ "sw": {
+  "wire": true,
+  "phone": false,
+  "onu": false,
+  "reboot": false
+ },
+ "phone_min": 1,
+ "onu": {
+  "kind": "",
+  "host": "",
+  "ok": false,
+  "after": 5,
+  "off": 30,
+  "wait": 10,
+  "max": 3,
+  "last_ts": 0
+ }
 }

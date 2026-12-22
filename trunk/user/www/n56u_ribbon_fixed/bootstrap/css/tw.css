@@ -1284,3 +1284,14 @@ div.main_itoggle label.disabled span { background: var(--surface-2) !important; 
 .tw-bk-bad .tw-bk-ico { color: var(--bad); }
 .tw-bk-near { display: flex; flex-wrap: wrap; gap: 6px; }
 #bk-near { margin-top: 8px; }
+.tw-bk-steps p { flex-basis: 100%; margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.tw-bk-t { margin: 20px 0 8px; font-size: 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.tw-bk-t small { font-weight: 400; color: var(--muted); font-size: 12.5px; }
+.tw-bk-sec { list-style: none; margin: 0; padding: 0 16px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.tw-bk-sec > li { padding: 12px 0; border-top: 1px solid var(--line); }
+.tw-bk-sec > li:first-child { border-top: 0; }
+.tw-bk-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tw-bk-h small { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.tw-bk-sec > li > p { margin: 4px 0 0; font-size: 13px; color: var(--muted); line-height: 1.6; }
+.tw-bk-sec .tw-field { margin-top: 16px; }
+.tw-bk-pre { margin: 8px 0 0; padding: 10px; overflow-x: auto; font-size: 12px; background: var(--surface-2); border-radius: var(--r-md); }
