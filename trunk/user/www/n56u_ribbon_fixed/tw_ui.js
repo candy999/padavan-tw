@@ -353,6 +353,12 @@ var TW = (function () {
 	function reveal(id, btn) {
 		var el = $id(id);
 		if (!el) return;
+		/* 密碼輸入框：切換 type，不能動 textContent（畫面上看不出變化） */
+		if (el.tagName == 'INPUT') {
+			el.type = el.type == 'password' ? 'text' : 'password';
+			btn.textContent = el.type == 'password' ? '顯示' : '隱藏';
+			return;
+		}
 		var on = el.getAttribute('data-shown') == '1';
 		el.textContent = on ? '••••••••' : el.getAttribute('data-value');
 		el.setAttribute('data-shown', on ? '0' : '1');
