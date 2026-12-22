@@ -113,7 +113,7 @@ function ul_saved() { return UL.pick && (UL.pick == NV.wl_sta || UL.pick == NV.r
 function ul_draw() {
 	var U = TW, n = UL.nets, busy = UL.scanning > 0, h = '';
 	if (!U.$('ul-pick')) return;
-	h += '<p class="tw-lead">' + (UL.how == 'wire' ? '用來統一名稱，手機走動時才會自動換到比較近的 AP。這台原本的名稱就好的話，可以不選。' : '只要選名稱。頻道會自動找，主路由器換頻道也會自動跟上。') + '</p>';
+	h += '<p class="tw-lead">' + (UL.how == 'wan' ? '選飯店、店家或手機分享的 Wi-Fi。頻道會自動找。' : UL.how == 'wire' ? '用來統一名稱，手機走動時才會自動換到比較近的 AP。這台原本的名稱就好的話，可以不選。' : '只要選名稱。頻道會自動找，主路由器換頻道也會自動跟上。') + '</p>';
 	if (UL.manual) h += '<div class="tw-ap-form"><div class="tw-field"><label for="ul-ssid">Wi-Fi 名稱（大小寫要一樣）</label><input type="text" id="ul-ssid" maxlength="32" value="' + U.esc(UL.pick || '') + '"></div>' + ul_form(null) + '</div>';
 	else {
 		h += '<div class="tw-ap-scan" role="radiogroup" aria-label="附近的 Wi-Fi">' + n.map(function (a, i) {
@@ -132,12 +132,13 @@ function ul_draw() {
 }
 /* 選了一個之後：密碼、指定哪一台、名稱 */
 function ul_form(a) {
-	var U = TW, h = '', bk = UL.how != 'wire';
+	var U = TW, h = '', bk = UL.how != 'wire', wan = UL.how == 'wan';
 	if (!a || a.lock) h += '<div class="tw-field"><label for="ul-psk">Wi-Fi 密碼</label><div class="tw-pwd"><input type="password" id="ul-psk" maxlength="63" autocomplete="new-password" value="' + U.esc(UL.psk) + '"' + (ul_saved() ? ' placeholder="沿用已存的密碼"' : a ? '' : ' placeholder="沒有密碼就留空白"') + '><button type="button" class="tw-btn tw-btn-sm" onclick="TW.reveal(\'ul-psk\', this)">顯示</button></div></div>';
 	if (a && bk && UL.scanning <= 0) {
 		if (!a.b5 && UL.region && UL.region != 'TW') h += '<div class="tw-note tw-s-warn">只找到 2.4G。這台的地區是 ' + U.esc(UL.region) + '，5G 有些頻道不會搜尋。<br><label class="tw-switch"><input type="checkbox" id="ul-tw"' + (UL.tw ? ' checked' : '') + '><span class="tw-track"></span>地區改成台灣（你在台灣才開）</label></div>';
-		else if (!a.b5) h += '<div class="tw-note tw-s-info">這次只找到 2.4G。套用後會繼續找同名的 5G，找到就優先用。</div>';
+		else if (!a.b5 && !wan) h += '<div class="tw-note tw-s-info">這次只找到 2.4G。套用後會繼續找同名的 5G，找到就優先用。</div>';
 	}
+	if (wan) return h + ww_band(a);
 	if (a && bk && a.aps.length > 1) h += '<div class="tw-field"><label for="ul-pin">接哪一台</label><select id="ul-pin" onchange="UL.pin=this.value"><option value="">自動，接訊號最好的（建議）</option>' + a.aps.map(function (x) {
 		var b = x.slice().sort(function (p, q) { return q.band - p.band; }), v = b.map(function (y) { return y.band + '=' + y.bssid; }).join(',');
 		return '<option value="' + v + '"' + (UL.pin == v ? ' selected' : '') + '>' + U.esc(ul_apname(b[0].bssid)) + '（' + b.map(function (y) { return (y.band == 5 ? '5G ' : '2.4G ') + U.signal(y.rssi).label; }).join('、') + '）</option>'; }).join('') + '</select><div class="tw-help">名稱都一樣，用 MAC 後六碼分辨。指定之後，那台關機時不會改接別台。</div></div>';

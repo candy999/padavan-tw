@@ -368,6 +368,7 @@
 
 	struct variable variables_Layer3Forwarding[] = {
 			{"x_DHCPClient", "", NULL, EVM_RESTART_WAN},
+			{"tw_wire_proto", "", NULL, FALSE},
 			{"wan_proto", "", NULL, EVM_RESTART_WAN},
 			{"wan_stb_x", "", NULL, EVM_RESTART_SWITCH_VLAN},
 			{"wan_src_phy", "", NULL, FALSE},

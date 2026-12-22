@@ -15,6 +15,7 @@ function page_init() {
 	var h = U.pageHead({ title: '網際網路', sub: '<span id="in-sub">讀取中…</span>', actions: U.button('重新連線', { icon: 'restart', onclick: 'TW.wanReconnect()' }) + U.button('原始 WAN 設定', { href: 'Advanced_WAN_Content.asp', icon: 'sliders' }) });
 	if (NV.sw_mode == '3') h += '<div class="tw-note tw-s-warn"><b>這台路由器目前是 AP 模式</b>，網際網路由前面的路由器負責，這頁的設定不會生效。</div>';
 	h += '<section class="tw-card" id="in-status">' + U.stateBox('loading') + '</section>';
+	h += '<div id="in-src">' + in_src() + '</div>';
 	h += U.card({ id: 'cgnat', title: '外面連得進來嗎？', bodyId: 'in-cgnat', body: U.stateBox('loading') });
 	h += U.card({ id: 'isp', title: '連線方式', lead: '選你的業者，只會顯示需要填的欄位', body: in_isp_body() });
 	h += U.card({ id: 'mod', title: 'MOD／IPTV 接法', lead: '中華電信 MOD 機上盒接在這台路由器後面時，指定它用哪個 LAN 孔', body: in_mod_body() });
@@ -25,6 +26,16 @@ function page_init() {
 	in_mod_link();
 	U.api('cgnat').then(in_cgnat);
 	U.poll(function () { return Promise.all([U.api('wan').then(in_status), U.api('dns').then(in_dns)]); }, 10000);
+}
+
+/* ---------- 網路線或 Wi-Fi（tw_wifiwan.asp） ---------- */
+function in_wisp() {
+	return NV.sw_mode == '3' ? '' : /^[34]$/.test(NV.rt_mode) && NV.rt_wisp == '1' && NV.rt_sta ? NV.rt_sta : /^[34]$/.test(NV.wl_mode) && NV.wl_wisp == '1' && NV.wl_sta ? NV.wl_sta : '';
+}
+function in_src() {
+	var U = TW, w = in_wisp();
+	if (NV.sw_mode == '3') return '';
+	return U.card({ title: '網路從哪裡來', extra: '<a href="tw_wifiwan.asp">更換</a>', body: '<div class="tw-inline">' + U.icon(w ? 'wifi' : 'link', 18) + '<b>' + (w ? 'Wi-Fi：' + U.esc(w) : '網路線') + '</b></div><div class="tw-help">' + (w ? '下面的連線方式是給網路線用的，現在不用改' : '出門在外可以改用旅館、店家或手機分享的 Wi-Fi') + '</div>' });
 }
 
 /* ---------- 連線狀態（白話） ---------- */
@@ -46,6 +57,7 @@ function in_status(r) {
 	if (r.dns && r.dns.length) sub.push('業者 DNS ' + r.dns.join('、'));
 	var h = U.conclusion({ state: st, title: t, sub: U.esc(sub.join(' · ')) });
 	if (!r.connected && r.last_error) h += '<div class="tw-note tw-s-bad"><b>原因：</b>' + U.esc(r.last_error) + '<br>檢查下面的帳號密碼；如果剛改過，按「重新連線」。</div>';
+	else if (!r.connected && in_wisp()) h += '<div class="tw-note tw-s-bad">還沒接上 Wi-Fi「' + U.esc(in_wisp()) + '」。<a href="tw_wifiwan.asp">檢查密碼或換一個</a></div>';
 	else if (!r.connected) h += '<div class="tw-note tw-s-bad">先確認網路線接在路由器的 WAN 孔、數據機燈號正常；PPPoE 請檢查帳號密碼。</div>';
 	if (r.man_conflict) h += '<div class="tw-note tw-s-warn"><b>數據機給的位址跟家裡區網同一段：</b>數據機發給這台 ' + U.esc(r.man_conflict.ip) + '，區網也是 ' + U.esc(r.man_conflict.lan) + '，所以這個位址沒有套用。' +
 		'<br>撥號上網不受影響；受影響的是：從家裡連不到數據機的管理頁；數據機那一側的群播（IGMP 代理）也不會啟動（中華電信 MOD 不受影響，它不經過這裡）。' +

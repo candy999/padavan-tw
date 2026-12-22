@@ -60,6 +60,12 @@ var NV = {
 	mod_auto_last: "<% nvram_get_x("", "tw_mod_auto_last"); %>",
 	mod_mac: "<% nvram_get_x("", "tw_mod_mac"); %>",
 	wan_mac: "<% nvram_get_x("", "wan_hwaddr"); %>",
+	rt_mode: "<% nvram_get_x("", "rt_mode_x"); %>",
+	wl_mode: "<% nvram_get_x("", "wl_mode_x"); %>",
+	rt_wisp: "<% nvram_get_x("", "rt_sta_wisp"); %>",
+	wl_wisp: "<% nvram_get_x("", "wl_sta_wisp"); %>",
+	rt_sta: decodeURIComponent("<% nvram_char_to_ascii("", "rt_sta_ssid"); %>"),
+	wl_sta: decodeURIComponent("<% nvram_char_to_ascii("", "wl_sta_ssid"); %>"),
 	wan_mac_x: "<% nvram_get_x("", "wan_hwaddr_x"); %>",
 	lan_ip: "<% nvram_get_x("", "lan_ipaddr"); %>"
 };
