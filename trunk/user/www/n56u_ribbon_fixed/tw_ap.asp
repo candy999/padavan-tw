@@ -22,13 +22,14 @@
 <% login_state_hook(); %>
 var NV = {
 	sw_mode: "<% nvram_get_x("", "sw_mode"); %>",
+	uplink: "<% nvram_get_x("", "tw_uplink"); %>",
+	reverted: "<% nvram_get_x("", "tw_ap_reverted"); %>",
 	wl_mode: "<% nvram_get_x("", "wl_mode_x"); %>",
 	rt_mode: "<% nvram_get_x("", "rt_mode_x"); %>",
-	roam_on: "<% nvram_get_x("", "tw_roam_enable"); %>",
 	lan_ip: "<% nvram_get_x("", "lan_ipaddr"); %>",
 	name: "<% nvram_get_x("", "computer_name"); %>",
-	rt_ssid: decodeURIComponent("<% nvram_char_to_ascii("", "rt_ssid"); %>"),
-	rt_psk: decodeURIComponent("<% nvram_char_to_ascii("", "rt_wpa_psk"); %>")
+	ap_name: decodeURIComponent("<% nvram_char_to_ascii("", "tw_ap_name"); %>"),
+	rt_ssid: decodeURIComponent("<% nvram_char_to_ascii("", "rt_ssid"); %>")
 };
 </script>
 <script type="text/javascript" src="/tw_apmap.js"></script>

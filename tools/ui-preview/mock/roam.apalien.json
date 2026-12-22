@@ -9,16 +9,15 @@
    "ft": true,
    "same_ssid": true,
    "fw": "2026.12.29",
-   "id": "a",
+   "id": "02:11:22:B7:40:0F",
    "name": "CR6608",
    "model": "Xiaomi CR6608",
    "ip": "10.0.0.178",
    "role": "wire",
    "uplink": "wire",
-   "parent": "_gw",
    "backup": {
     "on": true,
-    "to": "m"
+    "ready": true
    },
    "ch24": 1,
    "ch5": 44,
@@ -45,7 +44,86 @@
      "band": 2,
      "rssi": -55
     }
-   ]
+   ],
+   "bssid_24": "02:11:22:B7:40:10",
+   "bssid_5": "02:11:22:B7:40:11",
+   "up_band": 5,
+   "up_rssi": -58,
+   "up_bssid": "02:11:22:A2:13:02"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:C9:5E:20",
+   "name": "CR6608",
+   "model": "Xiaomi CR6608",
+   "ip": "10.0.0.179",
+   "role": "wire",
+   "uplink": "wire",
+   "backup": {
+    "on": true,
+    "ready": true
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 0,
+   "clients_5": 2,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    }
+   ],
+   "bssid_24": "02:11:22:C9:5E:21",
+   "bssid_5": "02:11:22:C9:5E:22",
+   "up_band": 5,
+   "up_rssi": -58,
+   "up_bssid": "02:11:22:A2:13:02"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "02:11:22:D4:81:30",
+   "name": "CR6608",
+   "model": "Xiaomi CR6608",
+   "ip": "10.0.0.180",
+   "role": "wifi",
+   "uplink": "wifi",
+   "backup": {
+    "on": false,
+    "ready": false
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 1,
+   "clients_5": 0,
+   "devs": [
+    {
+     "name": "空氣清淨機",
+     "band": 2,
+     "rssi": -55
+    }
+   ],
+   "bssid_24": "02:11:22:D4:81:31",
+   "bssid_5": "02:11:22:D4:81:32",
+   "up_band": 5,
+   "up_rssi": -61,
+   "up_bssid": "02:11:22:C9:5E:22",
+   "parent": "02:11:22:C9:5E:20"
   }
  ],
  "events": [],

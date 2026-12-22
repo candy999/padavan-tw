@@ -1246,6 +1246,10 @@ update_variables_ex(int eid, webs_t wp, int argc, char **argv)
 	script = websGetVar(wp, "action_script", "");
 	sid_list = websGetVar(wp, "sid_list", "");
 
+	/* padavan-tw：切換 AP 角色／換上層 Wi-Fi，先存一份現在的設定，連不上時自動還原 */
+	if (!strcmp(action_mode, " Apply ") && !strcmp(websGetVar(wp, "tw_ap_try", ""), "1"))
+		tw_ap_save_prev(strcmp(websGetVar(wp, "sw_mode", nvram_safe_get("sw_mode")), nvram_safe_get("sw_mode")) != 0);
+
 	while ((serviceId = svc_pop_list(sid_list, ';')) != NULL) {
 		sid = 0;
 		while (GetServiceId(sid) != NULL) {
@@ -4926,6 +4930,9 @@ ej_tw_api(int eid, webs_t wp, int argc, char **argv)
 		websWrite(wp, "{\"ok\":true,\"available\":true,\"warming_up\":true}");
 		return 0;
 	}
+	/* 多台 AP：掃描附近的 Wi-Fi，一次一個頻段（約 6 秒） */
+	if (strcmp(q, "apscan") == 0)
+		return tw_api_apscan(wp, atoi(websGetVar(wp, "b", "2")) == 5);
 	/* WireGuard 伺服器的裝置連線狀態（J4，tw_api_vpn.c） */
 	if (strcmp(q, "vpn") == 0)
 		return tw_api_vpn(wp);

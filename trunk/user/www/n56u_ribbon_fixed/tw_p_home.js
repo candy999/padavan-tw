@@ -29,7 +29,7 @@ function page_init() {
 		var slow = (HM.tick++ % 6) == 0;	/* 每 30 秒更新一次的區塊 */
 		var lat = slow ? U.api('latency').then(hm_latency) : Promise.resolve();
 		var jobs = [U.api('health').then(hm_health), lat.then(function () { return U.api('wan'); }).then(hm_wan_now), U.api('router').then(hm_router),
-			U.api('roam').then(function (r) { AP.r = r; hm_ap(); })];
+			U.api('roam').then(function (r) { AP.r = r; if (!AP.drag) hm_ap(); })];
 		if (slow) jobs.push(U.api('wifi').then(hm_wifi), U.api('devices').then(hm_devices), U.api('dns').then(hm_dns));
 		if (slow && hm_vpn_on()) jobs.push(U.api('vpn').then(hm_vpn));
 		return Promise.all(jobs);

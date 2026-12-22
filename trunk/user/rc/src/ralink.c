@@ -644,8 +644,16 @@ gen_ralink_config(int is_soc_ap, int is_aband, int disable_autoscan)
 	i_val = get_country_region(p_str, 1);
 	/* padavan-tw：台灣 5G 自動選頻時改用 Region 0（36-64,149-165），再由 AutoChannelSkipList 跳過 52-64，
 	 * 自動只會選到台灣免雷達偵測的 36-48、149-165；手動指定頻道時才用完整頻道表 */
-	if (strcasecmp(p_str, "TW") == 0 && nvram_wlan_get_int(1, "channel") == 0)
-		i_val = 0;
+	if (strcasecmp(p_str, "TW") == 0) {
+		int m = nvram_wlan_get_int(1, "mode_x");
+
+		/* 接上層 Wi-Fi（中繼）時頻道跟著上層：上層可能用 100-144，表裡沒有就掃不到、也跟不過去。
+		 * Region 13＝36-64,100-144,149-165；自己選頻時由下面的 AutoChannelSkipList 跳過雷達頻道 */
+		if (m == 3 || m == 4)
+			i_val = 13;
+		else if (nvram_wlan_get_int(1, "channel") == 0)
+			i_val = 0;
+	}
 	fprintf(fp, "CountryRegionABand=%d\n", i_val);
 
 	if (is_aband)
@@ -843,6 +851,9 @@ gen_ralink_config(int is_soc_ap, int is_aband, int disable_autoscan)
 		sprintf(list, "%d;%d;%d;%d;%d", 52, 56, 60, 64, 165);
 	else
 		sprintf(list, "%d;%d;%d;%d", 52, 56, 60, 64);
+	if (is_aband && (i_mode_x == 3 || i_mode_x == 4) &&
+	    strcasecmp(nvram_wlan_get(1, "country_code"), "TW") == 0)
+		strcat(list, ";100;104;108;112;116;120;124;128;132;136;140;144");
 	fprintf(fp, "AutoChannelSkipList=%s\n", list);
 
 	//BasicRate
@@ -1609,7 +1620,11 @@ gen_ralink_config(int is_soc_ap, int is_aband, int disable_autoscan)
 
 	fprintf(fp, "ApCliEnable=%d\n", i_val);
 	fprintf(fp, "ApCliSsid=%s\n", p_str);
-	fprintf(fp, "ApCliBssid=\n");
+	/* padavan-tw：同名的 AP 有好幾台時可以指定只接哪一台（空白＝接訊號最好的） */
+	{
+		const char *b = nvram_wlan_get(is_aband, "sta_bssid");
+		fprintf(fp, "ApCliBssid=%s\n", strlen(b) == 17 ? b : "");
+	}
 
 	p_str = nvram_wlan_get(is_aband, "sta_auth_mode");
 	if (!strcmp(p_str, "psk"))

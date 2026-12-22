@@ -240,8 +240,21 @@ dl_on_timer(void)
 		if (phy_status_port_link_lan_all(&phy_link) == 0)
 			dl_status_lan = phy_link;
 		
-		if (is_ap_mode)
+		if (is_ap_mode) {
+			static int up_old = -1;
+			int p, up = 0;
+
 			dl_status_lan |= dl_status_wan;
+			/* padavan-tw：有孔剛接上線（接著的孔變多）→ 先把無線中繼移出 br0（tw_aplink.c） */
+			for (p = 0; p < 5; p++) {
+				unsigned int on = 0;
+				if (phy_status_port_link(p, &on) == 0 && on)
+					up++;
+			}
+			if (up_old >= 0 && up > up_old)
+				tw_apcli_cable_up();
+			up_old = up;
+		}
 		
 		if (!dl_initialized)
 			dl_initialized = 1;

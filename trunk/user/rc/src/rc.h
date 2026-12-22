@@ -202,6 +202,9 @@ void tw_wifi_bpdu_check(void);
 /* tw_aplink.c */
 int  tw_apcli_bridge_now(int is_wisp);
 void tw_apcli_check(void);
+void tw_apcli_keep(void);
+void tw_apcli_cable_up(void);
+void tw_ap_try_check(void);
 
 /* tw_mod.c */
 void tw_mod_check(void);

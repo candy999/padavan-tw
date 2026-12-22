@@ -22,7 +22,7 @@ function sy_fw_card() {
 	var U = TW;
 	return U.card({ id: 'firmware', title: '韌體更新', body: '<dl class="tw-kv"><dt>目前版本</dt><dd>' + U.esc(U.unent(NV.firmver)) + '</dd><dt>已運作</dt><dd id="sy-uptime">--</dd></dl>' +
 		'<div id="sy-fw"></div><div class="tw-actions">' + U.button('檢查更新', { icon: 'search', id: 'sy-fw-btn', onclick: 'sy_fw_check()' }) +
-		U.button('上傳韌體', { icon: 'upload', href: 'Advanced_FirmwareUpgrade_Content.asp' }) + '</div>' +
+		U.button('選擇檔案更新', { icon: 'upload', href: 'tw_firmware.asp' }) + '</div>' +
 		'<div class="tw-small tw-muted">「檢查更新」由這個瀏覽器向 GitHub 查詢，路由器本身不需要連外。更新前請先備份設定。</div>' });
 }
 function sy_fw_show(r) {

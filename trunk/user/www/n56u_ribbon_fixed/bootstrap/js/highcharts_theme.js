@@ -17,14 +17,14 @@
 	// 頁面寫死的舊顏色換成設計色：下行（橘）→ --down、上行（深藍）→ --up；系統資訊的 CPU／記憶體也用同一組
 	var remap = {
 		'#ff9000': down, '#003eba': up,
-		'#058dc7': down, '#50b432': v('--good', '#17734F'), '#ed561b': up, '#dddf00': v('--warn', '#96500A')
+		'#058dc7': down, '#50b432': v('--good', '#0A7480'), '#ed561b': up, '#dddf00': v('--warn', '#96500A')
 	};
 	window.tw_chart_color = function(c){
 		return (c && remap[String(c).toLowerCase()]) || c;
 	};
 
 	Highcharts.theme = {
-		colors: [down, up, v('--good', '#17734F'), v('--warn', '#96500A'), v('--bad', '#B42318'), muted],
+		colors: [down, up, v('--good', '#0A7480'), v('--warn', '#96500A'), v('--bad', '#B42318'), muted],
 		chart: {
 			backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0,
 			plotBackgroundColor: 'transparent', plotShadow: false, plotBorderWidth: 0,
