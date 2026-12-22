@@ -2,5 +2,6 @@
  "available": true,
  "on": true,
  "state": "ready",
- "list": []
+ "list": [],
+ "hold_min": 5
 }

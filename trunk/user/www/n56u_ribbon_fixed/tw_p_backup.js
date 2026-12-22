@@ -9,25 +9,25 @@ var BK_MAX = 8;
 function bk_min(s) { return s < 60 ? '不到 1 分鐘' : Math.floor(s / 60) + ' 分鐘'; }
 function bk_busy() { return BK.r && BK.r.on && /^(search|up|back)$/.test(BK.r.state); }
 
-function bk_load() { return TW.api('wanbk').then(function (r) { var b = bk_busy(); BK.r = r; if (bk_busy() != b && WW.how == 'wire') ww_render(); else bk_draw(); ww_status(); }); }
+function bk_load() { return TW.api('wanbk').then(function (r) { var b = BK.r && BK.r.state; BK.r = r; if (r && r.state != b && WW.how == 'wire') ww_render(); else bk_draw(); ww_status(); }); }
 
 /* 頁面最上面的結論：備援動作中才蓋過原本的「正在用網路線上網」 */
 function bk_now() {
 	var U = TW, r = BK.r, h;
 	if (!bk_busy()) return '';
 	if (r.state == 'up') h = U.conclusion({ state: 'warn', title: '網路線斷了，正在用「' + r.cur + '」的網路', sub: '已經用了 ' + bk_min(r.used_s) + '。網路線恢復後會自動切回' });
-	else if (r.state == 'back') h = U.conclusion({ state: 'ok', title: '網路線恢復了，馬上切回', sub: '再確認 ' + r.back_s + ' 秒，穩定才切回，避免一直來回切' });
+	else if (r.state == 'back') h = U.conclusion({ state: 'ok', title: '網路線好了，目前仍用「' + r.cur + '」', sub: r.back_s < 0 ? '你設定成不自動切回，準備好再按「現在就切回」' : '約 ' + Math.ceil(r.back_s / 60) + ' 分鐘後切回，切換時網路會斷一下' });
 	else h = U.conclusion({ state: 'bad', title: '網路線斷了，正在找手機熱點', sub: '打開登記過的手機熱點，通常 1～2 分鐘會接上' });
 	return h + bk_steps(r);
 }
 function bk_steps(r) {
 	var U = TW, up = r.state == 'up' || r.state == 'back', s = [
-		[r.state == 'back' ? 'ok' : 'bad', '網路線', r.state == 'back' ? '有網路了' : r.wire.why, r.state == 'back' ? '' : r.wire.next_s + ' 秒後再檢查'],
+		[r.state == 'back' ? 'ok' : 'bad', '網路線', r.state == 'back' ? '背景測試過，可以上網' : r.wire.why, r.state == 'back' ? '' : r.wire.next_s + ' 秒後再檢查'],
 		[up ? 'ok' : 'run', '手機熱點', up ? '接上「' + r.cur + '」，' + (r.band == 5 ? '5G' : '2.4G') + '，訊號' + U.signal(r.rssi).label : '還沒看到：' + r.list.map(function (a) { return a.ssid; }).join('、'), up ? '' : '第 ' + r.tries + ' 次尋找'],
 		[up ? 'ok' : 'wait', '連著的設備', up ? '可以上網' : '等接上手機', '']];
 	return '<ol class="tw-bk-steps">' + s.map(function (x) {
 		return '<li class="tw-bk-' + x[0] + '"><span class="tw-bk-ico">' + U.icon({ ok: 'check', bad: 'x', run: 'search', wait: 'clock' }[x[0]], 16) + '</span><div><b>' + x[1] + '</b><span>' + U.esc(x[2]) + '</span></div><small>' + U.esc(x[3]) + '</small></li>'; }).join('') + '</ol>' +
-		(r.state == 'up' ? '<div class="tw-actions">' + U.button('現在就試網路線', { small: true, icon: 'restart', onclick: "bk_do('wire')" }) + '</div>' : '');
+		(r.state == 'back' ? '<div class="tw-actions">' + U.button('現在就切回', { small: true, icon: 'link', onclick: "bk_do('wire')" }) + '</div>' : '');
 }
 
 function bk_card() {
@@ -49,6 +49,7 @@ function bk_draw() {
 				(bk_busy() ? '' : U.button('試連', { small: true, onclick: 'bk_test(' + i + ')' })) + U.button('修改', { small: true, onclick: 'bk_edit(' + i + ')' }) + '</div></li>'; }).join('') + '</ul>';
 		else h += U.stateBox('empty', '還沒登記手機。先加一支，斷線時才接得上');
 		h += '<div class="tw-actions">' + U.button('新增手機熱點', { icon: 'plus', small: true, primary: !n, disabled: n >= BK_MAX, onclick: 'bk_edit(-1)' }) + (n > 1 ? '<span class="tw-small tw-muted">同時找到好幾支時，先用排在前面的</span>' : '') + '</div>';
+		h += '<div class="tw-field"><label for="bk-hold">接上手機後，至少用多久才切回網路線</label><select id="bk-hold" onchange="BK.r.hold_min=+this.value;bk_do(\'hold\',{min:this.value})">' + [[5, '5 分鐘（建議）'], [10, '10 分鐘'], [30, '30 分鐘'], [60, '1 小時'], [0, '不自動切回，我自己按']].map(function (o) { return '<option value="' + o[0] + '"' + (r.hold_min == o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select><div class="tw-help">這段時間網路不會切換，讓門鎖這類設備有時間連上。手機離開時，網路線好了就會馬上切回</div></div>';
 		h += '<div class="tw-note tw-s-info"><b>斷線時你只要做一件事：打開手機熱點。</b><br>iPhone 要先打開「最大化相容性」，並停在個人熱點的畫面等它接上。在門外能不能接上，先站在那裡按「試連」確認。</div>';
 	}
 	U.set('bk-body', h);

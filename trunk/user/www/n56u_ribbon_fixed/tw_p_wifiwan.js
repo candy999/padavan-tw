@@ -50,7 +50,7 @@ function ww_status() {
 function ww_render() {
 	var U = TW, how = [['wire', 'link', '網路線', '家裡平常用這個：數據機或牆上的網路孔'], ['wifi', 'wifi', 'Wi-Fi', '旅館、店家或手機分享。你的裝置都連這台，外面只看得到這台']];
 	var h = U.card({ title: '1. 網路從哪裡來', body: '<div class="tw-options" role="group" aria-label="網路從哪裡來">' + how.map(function (o) {
-		return '<button type="button" class="tw-option" aria-pressed="' + (WW.how == o[0]) + '" onclick="ww_how(\'' + o[0] + '\')"><span class="tw-option-title"><span class="tw-inline">' + U.icon(o[1], 18) + o[2] + '</span>' + ((WW.now ? 'wifi' : 'wire') == o[0] ? bk_busy() ? U.chip('bad', '斷線') : U.chip('info', '目前') : '') + '</span><span class="tw-option-desc">' + o[3] + '</span></button>'; }).join('') + '</div>' });
+		return '<button type="button" class="tw-option" aria-pressed="' + (WW.how == o[0]) + '" onclick="ww_how(\'' + o[0] + '\')"><span class="tw-option-title"><span class="tw-inline">' + U.icon(o[1], 18) + o[2] + '</span>' + ((WW.now ? 'wifi' : 'wire') == o[0] ? bk_busy() ? BK.r.state == 'back' ? U.chip('ok', '已恢復') : U.chip('bad', '斷線') : U.chip('info', '目前') : '') + '</span><span class="tw-option-desc">' + o[3] + '</span></button>'; }).join('') + '</div>' });
 	if (WW.how == 'wifi') h += U.card({ title: '2. 選 Wi-Fi', bodyId: 'ul-pick', body: '' });
 	else if (WW.now) h += U.card({ title: '2. 改回網路線', body: '<p>會用原本的連線方式：<b>' + U.esc(WW_PROTO[ww_wire()] || ww_wire()) + '</b>，帳號密碼都還在。先把網路線接到 WAN 孔。</p>' });
 	else h += (bk_busy() ? '' : '<div class="tw-note tw-s-info">已經是網路線。要改撥號帳號或固定 IP，到<a href="tw_internet.asp#isp">連線方式</a>。</div>') + bk_card();
