@@ -60,7 +60,7 @@
 #define TWR_ROAM_WINDOW		30	/* 裝置在別台消失後幾秒內出現在這台，算漫遊 */
 #define TWR_GONE_POLLS		2	/* 連續幾次讀不到才算離開 */
 #define TWR_MAX_LOCAL		128
-#define TWR_MAX_PEERS		8
+#define TWR_MAX_PEERS		32
 #define TWR_MAX_PEER_CLI	96
 #define TWR_MAX_EVENTS		100
 #ifndef TWR_TEST
@@ -70,6 +70,7 @@
 #define TWR_EVAC_DONE		"/tmp/tw-roamd.evacuated"	/* 結果：done 送出 N 不支援 N 未送 N */
 #define TWR_RETURN_REQ		"/tmp/tw-roamd.return"	/* tw-wifi-acs 換好頻道後寫：內容「5」，把剛才請走的裝置請回 5G */
 #define TWR_SCAN5_REQ		"/tmp/tw-roamd.scan5"	/* tw-wifi-acs 開始掃描 5G 前寫：掃描期間掉到 2.4G 的裝置記下來，之後一起請回 5G */
+#define TWR_FORGET_REQ		"/tmp/tw-roamd.forget"	/* 後台「從圖上移除」：內容是那台的 MAC（httpd 寫） */
 #define TWR_PID_FILE		"/var/run/tw-roamd.pid"
 #else
 #define TWR_STATUS_FILE		"tw-roamd.status"	/* 測試：寫在目前目錄 */
@@ -78,6 +79,7 @@
 #define TWR_EVAC_DONE		"tw-roamd.evacuated"
 #define TWR_RETURN_REQ		"tw-roamd.return"
 #define TWR_SCAN5_REQ		"tw-roamd.scan5"
+#define TWR_FORGET_REQ		"tw-roamd.forget"
 #define TWR_PID_FILE		"tw-roamd.pid"
 #endif
 
@@ -179,6 +181,8 @@ static struct { unsigned char mac[6]; long at; } g_seen5[TWR_SEEN5_MAX];
 static struct twr_info g_info;		/* 這台自己的 */
 static long g_failover_at;
 static char g_bcast[16];
+static unsigned char g_forget[6];	/* 剛被移除的 AP：接下來一分鐘用 X 行通知其他台一起忘掉 */
+static long g_forget_until;
 static struct twr_radio g_radio[2];	/* 這台自己的頻段 */
 static int g_nradio;
 static char g_events[TWR_MAX_EVENTS][192];
@@ -919,6 +923,40 @@ update_info(long now)
 	g_info = n;
 }
 
+/* 忘掉一台離線的 AP。還在線上的不動（下一次報告又會出現，沒有意義） */
+static int
+forget_peer(const unsigned char *mac, long now)
+{
+	int i;
+
+	for (i = 0; i < TWR_MAX_PEERS; i++)
+		if (g_peer[i].used && memcmp(g_peer[i].node, mac, 6) == 0 && now - g_peer[i].last_seen > TWR_PEER_EXPIRE) {
+			event(1, "已移除離線的 AP：%s", g_peer[i].name);
+			memset(&g_peer[i], 0, sizeof(g_peer[i]));
+			return 1;
+		}
+	return 0;
+}
+
+static int
+forget_step(long now)
+{
+	char m[24] = "";
+	FILE *fp = fopen(TWR_FORGET_REQ, "r");
+	int ok;
+
+	if (!fp)
+		return 0;
+	ok = fgets(m, sizeof(m), fp) != NULL;
+	fclose(fp);
+	unlink(TWR_FORGET_REQ);
+	m[strcspn(m, "\r\n")] = 0;
+	if (!ok || str2mac(m, g_forget) != 0)
+		return 0;
+	g_forget_until = now + 60;
+	return forget_peer(g_forget, now);
+}
+
 static int
 make_socket(void)
 {
@@ -996,6 +1034,10 @@ send_report(int s, long now)
 	len += snprintf(buf + len, sizeof(buf) - len, "I %s %s %s %d %d %d %d %s %s\n", g_info.ap ? "ap" : "main",
 			g_info.wifi ? "wifi" : "wire", m, g_info.band, g_info.rssi, g_info.inet, g_info.flags,
 			g_info.model, g_info.fw);
+	if (now < g_forget_until) {
+		mac2str(g_forget, m);
+		len += snprintf(buf + len, sizeof(buf) - len, "X %s\n", m);
+	}
 	for (i = 0; i < g_nradio; i++) {
 		mac2str(g_radio[i].bssid, m);
 		len += snprintf(buf + len, sizeof(buf) - len, "R %d %s %d %d %d %08x %s\n", g_radio[i].band, m,
@@ -1051,7 +1093,12 @@ recv_report(int s, long now)
 			p = &g_peer[i];
 			break;
 		}
-		if ((!g_peer[i].used || now - g_peer[i].last_seen > 300) && free_i < 0)
+		/* 離線的一直留著（圖上看得到壞掉的那台），要空位時先用沒用過的，再用離線最久的 */
+		if (!g_peer[i].used) {
+			if (free_i < 0 || g_peer[free_i].used)
+				free_i = i;
+		} else if (now - g_peer[i].last_seen > 300 && (free_i < 0 ||
+			   (g_peer[free_i].used && g_peer[i].last_seen < g_peer[free_i].last_seen)))
 			free_i = i;
 	}
 	if (!p) {
@@ -1084,6 +1131,10 @@ recv_report(int s, long now)
 
 		if (line[0] == 'N' && line[1] == ' ') {
 			snprintf(p->name, sizeof(p->name), "%s", line + 2);
+		} else if (line[0] == 'X' && line[1] == ' ') {
+			unsigned char x[6];
+			if (str2mac(line + 2, x) == 0 && memcmp(x, node, 6) != 0)
+				forget_peer(x, now);
 		} else if (line[0] == 'I' && line[1] == ' ') {
 			struct twr_info v;
 			char role[8], up[8];
@@ -2402,7 +2453,7 @@ write_json(long now)
 	for (i = 0; i < TWR_MAX_PEERS; i++) {
 		const struct twr_peer *p = &g_peer[i];
 		int c24 = 0, c5 = 0, v = 0, ft = 0;
-		if (!p->used || now - p->last_seen > 300)
+		if (!p->used)
 			continue;
 		for (j = 0; j < p->ncli; j++) {
 			if (p->cli[j].band == 5)
@@ -2806,6 +2857,8 @@ tw_roamd_main(int argc, char **argv)
 			for (i = 0; i < TWR_MAX_LOCAL; i++)
 				before[i] = g_local[i].used;
 			scan5_step(now);
+			if (forget_step(now))
+				write_json(now);
 			poll_local(now);
 			for (i = 0; i < TWR_MAX_LOCAL; i++)
 				if (before[i] && !g_local[i].used) {

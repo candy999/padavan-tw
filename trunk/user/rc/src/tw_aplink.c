@@ -363,6 +363,17 @@ tw_apcli_check(void)
 }
 
 /*
+ * AP 模式精簡（docs/MULTI-AP.md 第 6 節）：AP 只負責有線交換與 Wi-Fi，上網、DNS、統計、分享都交給主路由器。
+ * 回傳 1＝非必要的背景程式一律不啟動（設定保留，改回主路由器就恢復）。
+ * 要在 AP 模式用 USB 硬碟、印表機或自己裝的服務：nvram set tw_ap_lean=0; nvram commit; reboot
+ */
+int
+tw_ap_lean(void)
+{
+	return get_ap_mode() && !nvram_match("tw_ap_lean", "0");
+}
+
+/*
  * 上層 Wi-Fi 斷了就自己重新搜尋（watchdog 每輪約 10 秒呼叫，主路由器與 AP 模式都要）
  *
  * 上層換頻道（自動選頻、避讓雷達）或重開時，中繼會斷線。驅動裡「斷線後重新掃描」的程式只有開 MAC Repeater

@@ -571,6 +571,8 @@ alive() {
 start() {
 	local mode sdir
 	[ "$(nv kuroshio_enable)" = "1" ] || return 0
+	# padavan-tw：AP 模式精簡，DNS 由主路由器負責（rc 的 tw_ap_lean()）
+	[ "$(nv sw_mode)" = "3" ] && [ "$(nv tw_ap_lean)" != "0" ] && return 0
 	[ "$(nv wan_route_x)" = "IP_Bridged" ] && return 0	# AP 模式不接管 DNS
 	[ -x "$BIN" ] || { log "找不到 $BIN"; return 1; }
 	if [ -f "$RUN/enabled" ] && main_pid >/dev/null; then

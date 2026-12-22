@@ -88,3 +88,42 @@ kill $PID; wait $PID 2>/dev/null || true; PID=
 echo "---- 事件（掃描） ----"; cat tw-roamd.events
 grep -q "5G 掃描時.*掉到 2.4G" tw-roamd.events || { echo "失敗：掃描期間掉到 2.4G 沒有記下來"; cat run2.log; exit 1; }
 echo "通過：5G 掃描期間掉到 2.4G 的裝置有記下來（掃完會請回 5G）；沒有掃描通知的不算"
+
+# 多台 AP（docs/MULTI-AP.md）：假裝有第二台 AP（名稱跟這台一樣、用 Wi-Fi 接到這台），檢查交換、離線保留、移除
+kill $PID 2>/dev/null || true; wait $PID 2>/dev/null || true; PID=
+rm -f tw-roamd.events tw-roamd.json
+step "" "$M -40 0 3600
+" 0
+NV_sw_mode=1 NV_tw_ap_name='客廳 "A"' ./tw-roamd > run3.log 2>&1 &
+PID=$!
+sleep 4
+cat > peer.py <<'PY'
+import json, socket, sys, time
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+def send(extra=''):
+    s.sendto(('TWR2 02:00:00:00:00:02 127.0.0.2 6 149\nN 二樓\nI ap wifi 02:00:00:00:00:99 5 -61 1 0 CR660x v1\n'
+              'R 5 02:00:00:00:00:22 149 80 1 00000000 kv\n' + extra + 'C 02:AA:BB:CC:DD:EE 5 -50\n').encode(), ('127.0.0.1', 27330))
+def load():
+    return json.load(open('tw-roamd.json', encoding='utf-8'))
+def peer(d):
+    return [a for a in d['aps'] if a['id'] == '02:00:00:00:00:02']
+def check(ok, what):
+    print(('通過：' if ok else '失敗：') + what)
+    if not ok:
+        print(open('tw-roamd.json', encoding='utf-8').read()); sys.exit(1)
+for i in range(4):
+    send(); time.sleep(2)
+d = load(); me = [a for a in d['aps'] if a['self']][0]; p = peer(d)
+check(me['name'] == '客廳 "A"' and me['role'] == 'router', '這台的名稱（中文、引號）與角色')
+check(len(p) == 1 and p[0]['online'] and p[0]['role'] == 'wifi' and p[0]['uplink'] == 'wifi' and p[0]['up_rssi'] == -61
+      and p[0]['name'] == '二樓' and p[0]['model'] == 'CR660x' and len(p[0]['devs']) == 1, '收到另一台的角色、接回方式、機型、裝置')
+open('tw-roamd.forget', 'w').write('02:00:00:00:00:02'); time.sleep(4); send(); time.sleep(6)
+check(len(peer(load())) == 1, '還在線上的不會被移除')
+time.sleep(22)
+p = peer(load()); check(len(p) == 1 and not p[0]['online'], '離線後留在圖上')
+open('tw-roamd.forget', 'w').write('02:00:00:00:00:02'); time.sleep(8)
+check(not peer(load()), '離線的可以移除')
+send(); time.sleep(6); check(len(peer(load())) == 1, '再接上來會自動出現')
+PY
+python3 peer.py || { cat run3.log; exit 1; }
+kill $PID; wait $PID 2>/dev/null || true; PID=

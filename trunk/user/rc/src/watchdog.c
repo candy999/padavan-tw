@@ -286,7 +286,7 @@ tw_igmpproxy_check(void)
 static void
 tw_stats_check(void)
 {
-	int on = !nvram_match("tw_stats_enable", "0");
+	int on = !nvram_match("tw_stats_enable", "0") && !tw_ap_lean();
 	int running = pids("tw-stats");
 
 	if (on && !running)

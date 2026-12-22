@@ -88,7 +88,7 @@ stop_infosvr(void)
 int
 start_infosvr(void)
 {
-	if (nvram_invmatch("adsc_enable", "1"))
+	if (nvram_invmatch("adsc_enable", "1") || tw_ap_lean())
 		return 1;
 
 	return eval("/usr/sbin/infosvr", IFNAME_BR);
@@ -120,6 +120,10 @@ start_crond(void)
 	if (nvram_invmatch("crond_enable", "1"))
 		return 1;
 
+	/* padavan-tw：AP 模式沒有排程就不用開（定時重開、無線排程由 watchdog 負責） */
+	if (tw_ap_lean() && system("cat /etc/storage/cron/crontabs/* 2>/dev/null | grep -qv '^[[:space:]]*\\(#\\|$\\)'") != 0)
+		return 1;
+
 	if (nvram_match("crond_log", "0"))
 		crond_argv[1] = "-d8";
 
@@ -138,6 +142,9 @@ restart_crond(void)
 int
 start_networkmap(int first_call)
 {
+	if (tw_ap_lean())
+		return 0;	/* 裝置清單看主路由器 */
+
 	if (first_call && pids("networkmap"))
 		return 0;
 
@@ -534,7 +541,7 @@ void stop_kuroshio(void){
 }
 
 void start_kuroshio(void){
-	if (nvram_get_int("kuroshio_enable") == 1)
+	if (nvram_get_int("kuroshio_enable") == 1 && !tw_ap_lean())
 		eval("/usr/bin/kuroshio.sh","start");
 }
 
@@ -690,7 +697,7 @@ stop_rstats(void)
 int
 start_rstats(void)
 {
-	if (nvram_invmatch("rstats_enable", "1"))
+	if (nvram_invmatch("rstats_enable", "1") || tw_ap_lean())
 		return 1;
 
 	return eval("/sbin/rstats");
@@ -706,7 +713,7 @@ restart_rstats(void)
 int
 start_lltd(void)
 {
-	if (nvram_invmatch("lltd_enable", "1"))
+	if (nvram_invmatch("lltd_enable", "1") || tw_ap_lean())
 		return 1;
 
 	return eval("/bin/lld2d", IFNAME_BR);
@@ -793,38 +800,42 @@ start_services_once(int is_ap_mode)
 			br_set_stp(IFNAME_BR, 1);
 			tw_stp_timers();	/* padavan-tw：8 秒計時＋急速連線（tw_wifibpdu.c） */
 		}
-	} else {
+	} else if (!tw_ap_lean()) {
 		start_udpxy(IFNAME_BR);
 #if defined(APP_XUPNPD)
 		start_xupnpd(IFNAME_BR);
 #endif
 	}
-doSystem("/usr/sbin/skipd -d /etc/storage/db");
+	if (!tw_ap_lean()) {	/* padavan-tw：AP 模式精簡，這些都不啟動（tw_aplink.c） */
+		doSystem("/usr/sbin/skipd -d /etc/storage/db");
 #if defined(APP_SCUT)
-	start_scutclient();
+		start_scutclient();
 #endif
 #if defined(APP_DNSFORWARDER)
-	start_dnsforwarder();
+		start_dnsforwarder();
 #endif
 #if defined(APP_TTYD)
-	start_ttyd();
+		start_ttyd();
 #endif
 #if defined(APP_VLMCSD)
-	start_vlmcsd();
+		start_vlmcsd();
 #endif
 #if defined(APP_IPERF3)
-	start_iperf3();
+		start_iperf3();
 #endif
+	}
 	start_lltd();
 	start_watchdog_cpu();
 	start_crond();
 	start_networkmap(1);
 	start_rstats();
 #if defined(APP_MENTOHUST)
-	start_mentohust();
+	if (!tw_ap_lean())
+		start_mentohust();
 #endif
 	system("/usr/bin/iappd.sh restart");
-	system("modprobe xt_TPROXY");
+	if (!tw_ap_lean())
+		system("modprobe xt_TPROXY");
 	system("/usr/bin/iappd.sh test");
 	return 0;
 }

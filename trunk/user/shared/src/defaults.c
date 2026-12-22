@@ -61,6 +61,7 @@ struct nvram_pair router_defaults[] = {
 	{ "lan_stp", "1" },				/* LAN spanning tree protocol */
 	{ "tw_wifi_bpdu", "2" },			/* padavan-tw：Wi-Fi BPDU 擋法 0＝不擋 1＝只擋收進來的 2＝收送都擋（收進來的都記錄） */
 	{ "tw_uplink", "" },				/* padavan-tw：AP 模式怎麼接回主路由器 both／wire／wifi（tw_aplink.c） */
+	{ "tw_ap_lean", "1" },				/* padavan-tw：AP 模式只留有線、Wi-Fi 與後台（0＝照舊啟動其他服務） */
 	{ "tw_ap_name", "" },				/* padavan-tw：這台在「多台 AP」的名字（空白＝用 computer_name） */
 	{ "wl_sta_bssid", "" },				/* padavan-tw：同名 AP 有好幾台時指定接哪一台（空白＝自動） */
 	{ "rt_sta_bssid", "" },
