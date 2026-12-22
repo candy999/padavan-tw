@@ -1,5 +1,5 @@
 /*
- * padavan-tw：斷線自動處理（docs/WAN-BACKUP.md）：網路線這邊依序修（重新連線、重開 ONU、重開路由器），手機熱點同時找
+ * padavan-tw：斷線自動處理（docs/WAN-BACKUP.md）：依序修網路線（重新連線、重開 ONU、重開路由器），背後一直監控網路線恢復了沒、一直找手機熱點
  * 放在「怎麼上網」頁。接手機的方法跟 Wi-Fi 上網一樣（mode_x=4、sta_wisp=1），差別是由 rc 自動切換。
  * 狀態與名單都從 /tw_api.asp?q=wanbk 來；密碼只寫不讀，頁面拿不到已存的密碼。
  */
@@ -22,12 +22,13 @@ function bk_now() {
 	return h + bk_steps(r);
 }
 var BK_STEP = { redial: '重新連線', port: '重開網路孔', onu: '重開 ONU', reboot: '重開路由器' };
-/* 兩條線同時進行：網路線一次做一件，手機一直找 */
+/* 三件事同時進行：修一次做一件；監控、找手機一直不停 */
 function bk_steps(r) {
 	var U = TW, up = r.state == 'up' || r.state == 'back', s = [
-		[r.state == 'back' ? 'ok' : 'bad', '網路線', r.state == 'back' ? '背景測試過，可以上網' : r.wire.why, r.state == 'back' ? '' : '斷線 ' + bk_min(r.wire.down_s),
-			(r.wire.steps || []).map(function (x) { return U.chip({ fail: 'off', run: 'info', ok: 'ok' }[x[1]], BK_STEP[x[0]] + { fail: '：沒用', run: '：進行中', ok: '：有效' }[x[1]]); }).join('')]];
-	if (r.sw.phone) s.push([up ? 'ok' : 'run', '手機熱點', up ? '接上「' + r.cur + '」，' + (r.band == 5 ? '5G' : '2.4G') + '，訊號' + U.signal(r.rssi).label : '還沒看到：' + r.list.map(function (a) { return a.ssid; }).join('、'), up ? '' : '第 ' + r.tries + ' 次尋找', '']);
+		[r.state == 'back' ? 'ok' : 'bad', '修網路線', r.state == 'back' ? '修好了' : r.wire.why, r.state == 'back' ? '' : '斷線 ' + bk_min(r.wire.down_s),
+			(r.wire.steps || []).map(function (x) { return U.chip({ fail: 'off', run: 'info', ok: 'ok' }[x[1]], BK_STEP[x[0]] + { fail: '：沒用', run: '：進行中', ok: '：有效' }[x[1]]); }).join('')],
+		[r.state == 'back' ? 'ok' : 'run', '監控恢復', r.state == 'back' ? '背景測試過，可以上網' : r.wire.probe, r.state == 'back' ? '' : r.wire.next_s + ' 秒後再看', '']];
+	if (r.sw.phone) s.push([up ? 'ok' : 'run', '找手機', up ? '接上「' + r.cur + '」，' + (r.band == 5 ? '5G' : '2.4G') + '，訊號' + U.signal(r.rssi).label : '還沒看到：' + r.list.map(function (a) { return a.ssid; }).join('、'), up ? '' : '第 ' + r.tries + ' 次尋找', '']);
 	s.push([up ? 'ok' : 'wait', '連著的設備', up ? '可以上網' : '等網路線或手機，哪個先通就用哪個', '', '']);
 	return '<ul class="tw-bk-steps">' + s.map(function (x) {
 		return '<li class="tw-bk-' + x[0] + '"><span class="tw-bk-ico">' + U.icon({ ok: 'check', bad: 'x', run: 'search', wait: 'clock' }[x[0]], 16) + '</span><div><b>' + x[1] + '</b><span>' + U.esc(x[2]) + '</span>' + (x[4] ? '<p>' + x[4] + '</p>' : '') + '</div><small>' + U.esc(x[3]) + '</small></li>'; }).join('') + '</ul>' +
@@ -70,12 +71,13 @@ function bk_draw() {
 	if ((h = U.guard(r, { unavailable: '這版韌體還沒有斷線自動處理' }))) return U.set('bk-body', h);
 	o = r.onu;
 	h = '<label class="tw-switch"><input type="checkbox" id="bk-on"' + (r.on ? ' checked' : '') + ' onchange="bk_toggle(this.checked)"><span class="tw-track"></span>斷線自動處理</label>' +
-		'<p class="tw-lead">確認斷線後，路由器一邊修網路線、一邊找手機，哪個先通就用哪個。平常有網路時不動作，也不搜尋 Wi-Fi。</p>';
+		'<p class="tw-lead">確認斷線後，路由器依序修網路線，背後同時監控恢復了沒、也找手機，哪個先通就用哪個。平常有網路時不動作，也不搜尋 Wi-Fi。</p>';
 	if (r.on) h += '<h4 class="tw-bk-t">修網路線<small>一次做一件，沒好才換下一個</small></h4><ul class="tw-bk-sec">' +
 		bk_sec('wire', '重新連線', '馬上', '先掛斷重撥，1 分鐘沒好再把網路孔關掉重開。') +
 		bk_sec('onu', '重開 ONU', o.after + ' 分鐘後', o.ok ? '用智慧插座關 ' + o.off + ' 秒再打開，最多等 ' + o.wait + ' 分鐘開機。一次斷線最多 ' + o.max + ' 次。' : '要有 Shelly、Tasmota 插座或 Home Assistant，讓 ONU 接在上面。打開後先設定。', o.ok ? bk_plug(r) : '') +
 		bk_sec('reboot', '重開路由器', '最後才用', '一次斷線只做 1 次。店裡 Wi-Fi 會斷 1～2 分鐘，已接上手機就不做。') +
-		'</ul><h4 class="tw-bk-t">同時找手機<small>不管網路線修到哪一步都一直找</small></h4><ul class="tw-bk-sec">' +
+		'</ul><h4 class="tw-bk-t">背後一直做<small>不管修到哪一步都不停</small></h4><ul class="tw-bk-sec">' +
+		'<li><div class="tw-bk-h"><b>監控網路線恢復了沒</b><small>每 30 秒</small></div><p>PPPoE、自動取得 IP 都在背景測，不影響手機的網路。一恢復就停止後面的修復。</p></li>' +
 		bk_sec('phone', '改用手機熱點', r.phone_min + ' 分鐘後', r.list.length ? '約每 40 秒找一次，直到接上或網路線恢復。' : '先登記一支手機，斷線時打開熱點就會接上。', r.list.length ? bk_phones(r) : '') + '</ul>';
 	U.set('bk-body', h);
 }
