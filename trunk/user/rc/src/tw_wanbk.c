@@ -41,6 +41,7 @@
 #define PID_FILE	"/var/run/tw-wanbk.pid"
 #define F_STATE		"/tmp/tw-wanbk.st"
 #define F_REQ		"/tmp/tw-wanbk.req"
+#define F_REQ2		"/tmp/tw-wanbk.req2"
 #define F_PHONE		"/tmp/tw-wanbk.phone"
 #define F_PROBE		"/tmp/tw-wanbk.probe"
 #define F_ONU		"/tmp/tw-wanbk.onu"
@@ -54,9 +55,10 @@
 #define MAXP		8
 #define NHOST		6
 #define PROBE_METRIC	100
+#define PHONE_METRIC	101
 
 enum { K_NONE, K_FIND, K_TEST, K_PORT, K_PROBE, K_ONU, K_ONUTEST };
-enum { J_OK, J_NONE = 10, J_JOIN, J_FAIL, J_SKIP };
+enum { J_OK, J_NONE = 10, J_JOIN, J_FAIL, J_SKIP, J_NET, J_SUBNET };
 
 /* 給頁面看的即時狀態：背景程式每秒寫一次 F_STATE，status-json 讀 */
 struct rt {
@@ -258,6 +260,53 @@ if_inet_ok(const char *ifname)
 	return 1;
 }
 
+static void
+probe_if_clean(const char *ifn, int metric)
+{
+	doSystem("ip route del default dev %s metric %d 2>/dev/null", ifn, metric);
+	ifconfig(ifn, IFUP, "0.0.0.0", NULL);
+}
+
+enum { T_OK, T_NOIP, T_SUBNET, T_NOINET };
+
+/* 在背景要一個 IP（固定 IP 就用設定的），只從這個介面試能不能上網，再把位址拿掉。目前的上網與 DNS 不受影響。
+ * 網路線與手機可能同時在試，暫存檔依 metric 分開 */
+static int
+ipoe_try(const char *ifn, const char *proto, int metric)
+{
+	char sh[48], res[48], script[256];
+	char *av[] = { "/bin/busybox", "udhcpc", "-i", (char *)ifn, "-f", "-n", "-q", "-t", "4", "-T", "3", "-s", sh, NULL };
+	char b[160], ip[32] = "", nm[32] = "", gw[32] = "", out[256];
+	int ok;
+
+	if (strcmp(proto, "static") == 0) {
+		snprintf(ip, sizeof(ip), "%s", nvram_safe_get("wan_ipaddr"));
+		snprintf(nm, sizeof(nm), "%s", nvram_safe_get("wan_netmask"));
+		snprintf(gw, sizeof(gw), "%s", nvram_safe_get("wan_gateway"));
+	} else {
+		snprintf(sh, sizeof(sh), F_DHCPS "%d", metric);
+		snprintf(res, sizeof(res), F_DHCP "%d", metric);
+		snprintf(script, sizeof(script), "#!/bin/sh\n[ \"$1\" = bound ] && echo \"$ip $subnet $router\" > %s\nexit 0\n", res);
+		unlink(res);
+		put_file(sh, script, 0700);
+		run_io(av, NULL, out, sizeof(out), 20);
+		if (get_file(res, b, sizeof(b)) <= 0 || sscanf(b, "%31s %31s %31s", ip, nm, gw) != 3)
+			return T_NOIP;
+	}
+	if (!is_valid_ipv4(ip) || !is_valid_ipv4(nm) || !is_valid_ipv4(gw))
+		return T_NOIP;
+	if (is_same_subnet2(ip, nvram_safe_get("lan_ipaddr"), nm, nvram_safe_get("lan_netmask")))
+		return T_SUBNET;
+	if (strcmp(proto, "dhcp") != 0 && strcmp(proto, "static") != 0)
+		return T_OK;	/* PPTP、L2TP：線路通了，切回去才撥 */
+	set_interface_conf_int("ipv4", ifn, "rp_filter", 0);
+	ifconfig(ifn, IFUP, ip, nm);
+	doSystem("ip route add default via %s dev %s metric %d", gw, ifn, metric);
+	ok = if_inet_ok(ifn);
+	probe_if_clean(ifn, metric);
+	return ok ? T_OK : T_NOINET;
+}
+
 /* 網路孔的介面名稱（上網走手機時 wan0_ifname 是中繼介面，原本的名稱由 config_apcli_wisp() 另外記著） */
 static const char *
 wire_if(void)
@@ -388,7 +437,7 @@ static int
 do_find(int only, unsigned int skip, int with5)
 {
 	struct seen v[MAXP];
-	int i, tried = 0;
+	int i, tried = 0, res = J_NONE;
 	char b[64];
 
 	memset(v, 0, sizeof(v));
@@ -413,11 +462,24 @@ do_find(int only, unsigned int skip, int with5)
 		}
 		snprintf(b, sizeof(b), "%d %d %d", i, v[i].band, v[i].rssi);
 		put_file(F_PHONE, b, 0600);
-		if (ok >= 3)
-			return J_OK;
+		/* 驅動在密碼驗證完之前就說已連線（CR6608 實測：密碼錯時每 6 秒斷一次又重連），所以要真的拿到 IP、
+		 * 真的能上網才算數，這時才去改上網的介面 */
+		res = J_JOIN;
+		if (ok >= 3) {
+			switch (ipoe_try(apcli_if(v[i].band), "dhcp", PHONE_METRIC)) {
+			case T_OK:
+				return J_OK;
+			case T_SUBNET:
+				res = J_SUBNET;
+				break;
+			case T_NOINET:
+				res = J_NET;
+				break;
+			}
+		}
 		tw_apcli_stop(v[i].band == 5);
 	}
-	return tried ? J_JOIN : J_NONE;
+	return res;
 }
 
 /* ---------- 網路孔 ---------- */
@@ -541,52 +603,23 @@ probe_pppoe(const char *ifn, int force)
 	return ok ? J_OK : J_SKIP;	/* 電信端有回應但不能上網：下次隔久一點，不要一直撥 */
 }
 
-static void
-probe_if_clean(const char *ifn)
-{
-	doSystem("ip route del default dev %s metric %d 2>/dev/null", ifn, PROBE_METRIC);
-	ifconfig(ifn, IFUP, "0.0.0.0", NULL);
-}
-
 static int
 probe_ipoe(const char *ifn, const char *proto)
 {
-	char *av[] = { "/bin/busybox", "udhcpc", "-i", (char *)ifn, "-f", "-n", "-q", "-t", "4", "-T", "3", "-s", F_DHCPS, NULL };
-	char b[160], ip[32] = "", nm[32] = "", gw[32] = "", out[256];
-	int ok;
-
-	if (strcmp(proto, "static") == 0) {
-		snprintf(ip, sizeof(ip), "%s", nvram_safe_get("wan_ipaddr"));
-		snprintf(nm, sizeof(nm), "%s", nvram_safe_get("wan_netmask"));
-		snprintf(gw, sizeof(gw), "%s", nvram_safe_get("wan_gateway"));
-	} else {
-		unlink(F_DHCP);
-		put_file(F_DHCPS, "#!/bin/sh\n[ \"$1\" = bound ] && echo \"$ip $subnet $router\" > " F_DHCP "\nexit 0\n", 0700);
-		run_io(av, NULL, out, sizeof(out), 20);
-		if (get_file(F_DHCP, b, sizeof(b)) <= 0 || sscanf(b, "%31s %31s %31s", ip, nm, gw) != 3) {
-			probe_say("還要不到 IP");
-			return J_FAIL;
-		}
-	}
-	if (!is_valid_ipv4(ip) || !is_valid_ipv4(nm) || !is_valid_ipv4(gw)) {
-		probe_say("拿到的 IP 不完整");
-		return J_FAIL;
-	}
-	if (is_same_subnet2(ip, nvram_safe_get("lan_ipaddr"), nm, nvram_safe_get("lan_netmask"))) {
-		probe_say("拿到的 IP 跟區網同一段，不能用");
-		return J_FAIL;
-	}
-	if (strcmp(proto, "dhcp") != 0 && strcmp(proto, "static") != 0) {
-		probe_say("拿到 IP");	/* PPTP、L2TP：線路通了，切回去才撥 */
+	switch (ipoe_try(ifn, proto, PROBE_METRIC)) {
+	case T_OK:
+		probe_say(strcmp(proto, "dhcp") && strcmp(proto, "static") ? "拿到 IP" : "拿到 IP，可以上網");
 		return J_OK;
+	case T_NOIP:
+		probe_say("還要不到 IP");
+		break;
+	case T_SUBNET:
+		probe_say("拿到的 IP 跟區網同一段，不能用");
+		break;
+	default:
+		probe_say("拿到 IP，但還不能上網");
 	}
-	set_interface_conf_int("ipv4", ifn, "rp_filter", 0);
-	ifconfig(ifn, IFUP, ip, nm);
-	doSystem("ip route add default via %s dev %s metric %d", gw, ifn, PROBE_METRIC);
-	ok = if_inet_ok(ifn);
-	probe_if_clean(ifn);
-	probe_say(ok ? "拿到 IP，可以上網" : "拿到 IP，但還不能上網");
-	return ok ? J_OK : J_FAIL;
+	return J_FAIL;
 }
 
 static int
@@ -781,7 +814,7 @@ job_kill(struct job *j)
 	waitpid(j->pid, NULL, 0);
 	if (j->kind == K_PROBE) {
 		if (is_man_wisp(get_man_ifname(0)))
-			probe_if_clean(wire_if());
+			probe_if_clean(wire_if(), PROBE_METRIC);
 	} else if (j->kind == K_PORT)
 		phy_ports_wan_power(1);
 	j->pid = 0;
@@ -903,6 +936,12 @@ finish(void)
 		phone_off(0);
 }
 
+static const char *
+find_res(int code)
+{
+	return code == J_OK ? "ok" : code == J_JOIN ? "join" : code == J_NET ? "noinet" : code == J_SUBNET ? "subnet" : "none";
+}
+
 static void
 main_loop(void)
 {
@@ -993,7 +1032,7 @@ main_loop(void)
 				code = code == J_OK ? J_FAIL : code;
 			if (k == K_TEST) {
 				R.testing = 0;
-				nv_set_i("tw_bk_test", JP.arg, code == J_OK ? "ok" : code == J_JOIN ? "join" : "none");
+				nv_set_i("tw_bk_test", JP.arg, find_res(code));
 				nvram_commit();
 				if (code == J_OK)
 					tw_apcli_stop(band == 5);
@@ -1003,9 +1042,10 @@ main_loop(void)
 				R.band = band;
 				R.rssi = rssi;
 				snprintf(R.ssid, sizeof(R.ssid), "%s", nv_i("tw_bk_ssid", idx));
-			} else if (code == J_JOIN && idx >= 0 && idx < MAXP) {
-				logmessage(LOG, "找到「%s」但接不上，多半是密碼不對", nv_i("tw_bk_ssid", idx));
-				nv_set_i("tw_bk_test", idx, "join");
+			} else if ((code == J_JOIN || code == J_NET || code == J_SUBNET) && idx >= 0 && idx < MAXP) {
+				logmessage(LOG, "找到「%s」但不能用：%s", nv_i("tw_bk_ssid", idx), code == J_JOIN ? "接不上，多半是密碼不對" :
+					code == J_NET ? "接得上，但手機沒有網路" : "手機的網段跟區網一樣");
+				nv_set_i("tw_bk_test", idx, find_res(code));
 				skip_until[idx] = in.now + 120;
 			}
 		}
@@ -1058,14 +1098,14 @@ main_loop(void)
 		}
 
 		/* 頁面的要求 */
-		if (get_file(F_REQ, b, sizeof(b)) > 0) {
-			unlink(F_REQ);
+		if (get_file(F_REQ, b, sizeof(b)) > 0 || get_file(F_REQ2, b, sizeof(b)) > 0) {	/* 一次處理一個，另一個下一秒做 */
+			unlink(strncmp(b, "onutest", 7) ? F_REQ : F_REQ2);
 			if (strncmp(b, "back", 4) == 0)
 				in.go_back = 1;
 			else if (strncmp(b, "test ", 5) == 0 && st0 == WB_READY && !JP.pid) {
 				R.testing = atoi(b + 5) + 1;
 				unlink(F_PHONE);
-				job_start(&JP, K_TEST, atoi(b + 5), 0, 75);
+				job_start(&JP, K_TEST, atoi(b + 5), 0, 100);
 			} else if (strncmp(b, "onutest", 7) == 0 && !JW.pid) {
 				R.onu_testing = 1;
 				quiet_until = in.now + C.onu_len;
@@ -1144,7 +1184,7 @@ main_loop(void)
 			job_start(&JW, K_PROBE, 0, 0, 90);
 		if (act & WB_DO_SCAN) {
 			unlink(F_PHONE);
-			job_start(&JP, K_FIND, !!(act & WB_DO_SCAN5), skip, 80);
+			job_start(&JP, K_FIND, !!(act & WB_DO_SCAN5), skip, 150);
 		}
 		if (act & WB_DO_BOOT) {
 			logmessage(LOG, "其他方法都沒有用，重開路由器（這次斷線只做一次）");
@@ -1248,9 +1288,9 @@ wire_text(char *w, int cap)
 	else if (R.onu_skip == 2)
 		snprintf(w, cap, "控制不到 ONU 的插座，請檢查插座");
 	else if (next && s->cur == WB_IDLE)
-		snprintf(w, cap, "%s 後%s", m, next);
+		snprintf(w, cap, "%s後%s", m, next);
 	else if (next && left > 0 && strcmp(next, "再修一次"))
-		snprintf(w, cap, "%s 後%s", m, next);
+		snprintf(w, cap, "%s後%s", m, next);
 	else if (s->cur == WB_END)
 		snprintf(w, cap, "能做的都試過了，繼續監控");
 	else
@@ -1305,9 +1345,9 @@ status_json(void)
 		if (left < R.wb.block_until - R.now)
 			left = R.wb.block_until - R.now;
 		putchar(',');
-		js("cur", R.ssid);
+		js("cur", R.wb.state != WB_SEARCH ? R.ssid : "");
 		printf(",\"band\":%d,\"rssi\":%d,\"used_s\":%ld,\"tries\":%d,\"back_s\":%ld,\"wire\":{", R.band, R.rssi,
-			R.wb.used_at ? R.now - R.wb.used_at : 0, R.wb.scans, C.hold < 0 ? -1 : left > 0 ? left : 0);
+			R.wb.state != WB_SEARCH ? R.now - R.wb.used_at : 0, R.wb.scans, C.hold < 0 ? -1 : left > 0 ? left : 0);
 		wire_text(w, sizeof(w));
 		js("why", w);
 		putchar(',');
@@ -1546,7 +1586,7 @@ api_set(const char *file)
 			snprintf(b, sizeof(b), "test %d", i);
 			put_file(F_REQ, b, 0600);
 		} else
-			put_file(F_REQ, act[0] == 'w' ? "back" : "onutest", 0600);
+			put_file(act[0] == 'w' ? F_REQ : F_REQ2, act[0] == 'w' ? "back" : "onutest", 0600);
 	}
 	printf("{\"ok\":1}\n");
 	return 0;

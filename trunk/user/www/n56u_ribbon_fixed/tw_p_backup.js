@@ -51,8 +51,8 @@ function bk_phones(r) {
 	var U = TW, n = r.list.length, h;
 	h = '<ul class="tw-bk-list">' + r.list.map(function (a, i) {
 		var cur = (r.state == 'up' || r.state == 'back') && r.cur == a.ssid;
-		return '<li' + (cur ? ' class="on"' : '') + '><span class="tw-bk-phone">' + U.icon('phone', 20) + '</span><div class="tw-bk-n"><b>' + U.esc(a.ssid) + '</b>' + (cur ? U.chip('info', '使用中') : r.testing == i + 1 ? U.chip('info', '試連中') : a.test == 'join' ? U.chip('bad', '接不上') : '') +
-			'<span>' + (r.testing == i + 1 ? '約 30 秒，先別關熱點' : a.test == 'join' ? '找得到但接不上，多半是密碼不對' : a.test == 'none' ? '剛才沒找到，確認熱點有打開、名稱一樣' : a.test == 'ok' ? '試連成功過' + (a.last_ts ? ' · 上次備援 ' + U.fmtTime(a.last_ts, true) : '') : '還沒試連過，建議先試一次') + '</span></div>' +
+		return '<li' + (cur ? ' class="on"' : '') + '><span class="tw-bk-phone">' + U.icon('phone', 20) + '</span><div class="tw-bk-n"><b>' + U.esc(a.ssid) + '</b>' + (cur ? U.chip('info', '使用中') : r.testing == i + 1 ? U.chip('info', '試連中') : /^(join|noinet|subnet)$/.test(a.test) ? U.chip('bad', '不能用') : '') +
+			'<span>' + (r.testing == i + 1 ? '約 40 秒，先別關熱點' : a.test == 'join' ? '找得到但接不上，多半是密碼不對' : a.test == 'noinet' ? '接得上，但手機沒有網路' : a.test == 'subnet' ? '手機的網段跟這台路由器一樣，請換一支或改區網 IP' : a.test == 'none' ? '剛才沒找到，確認熱點有打開、名稱一樣' : a.test == 'ok' ? '試連成功過' + (a.last_ts ? ' · 上次備援 ' + U.fmtTime(a.last_ts, true) : '') : '還沒試連過，建議先試一次') + '</span></div>' +
 			'<div class="tw-bk-act">' + (i && !bk_busy() ? '<button type="button" class="tw-btn tw-btn-sm tw-btn-ghost" onclick="bk_up(' + i + ')" title="往前移，先找這一支">優先</button>' : '') +
 			(bk_busy() ? '' : U.button('試連', { small: true, disabled: !!r.testing, onclick: 'bk_test(' + i + ')' })) + U.button('修改', { small: true, onclick: 'bk_edit(' + i + ')' }) + '</div></li>'; }).join('') + '</ul>' +
 		'<div class="tw-actions">' + U.button('新增手機熱點', { icon: 'plus', small: true, disabled: n >= BK_MAX, onclick: 'bk_edit(-1)' }) + (n > 1 ? '<span class="tw-small tw-muted">同時找到好幾支時，先用排在前面的</span>' : '') + '</div>' +
@@ -135,7 +135,7 @@ function bk_toggle(on) { BK.r.on = on; bk_draw(); bk_do(on ? 'on' : 'off'); }
 function bk_up(i) { var l = BK.r.list; l.splice(i - 1, 0, l.splice(i, 1)[0]); bk_draw(); bk_do('up', { i: i }); }
 function bk_test(i) {
 	var a = BK.r.list[i];
-	TW.dialog({ title: '試連「' + a.ssid + '」？', body: '<p>先打開這支手機的熱點。只確認名稱和密碼對不對，不會動到現在的網路線。</p>', impacts: ['2.4G Wi-Fi 會斷一下，約 30 秒內自動恢復', '用掉手機一點點流量'], ok: '開始試連', onOk: function () { bk_do('test', { i: i }); } });
+	TW.dialog({ title: '試連「' + a.ssid + '」？', body: '<p>先打開這支手機的熱點。確認名稱、密碼和手機的網路，不會動到現在的網路線。</p>', impacts: ['2.4G Wi-Fi 會斷一下，約 40 秒內自動恢復', '用掉手機一點點流量'], ok: '開始試連', onOk: function () { bk_do('test', { i: i }); } });
 }
 function bk_edit(i) {
 	var U = TW, a = i < 0 ? { ssid: '' } : BK.r.list[i];
