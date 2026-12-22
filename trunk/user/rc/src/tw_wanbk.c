@@ -948,7 +948,7 @@ main_loop(void)
 	long next_chk = 0, ready_at = uptime(), ph_end = 0, assoc_at = 0, redial_until = 0, nolink_at = 0, quiet_until = 0;
 	unsigned int skip = 0;
 	long skip_until[MAXP];
-	int dial_gap = WB_T_PROBE, fails = 0, main_ok = 0, ph_good = 0, seen_ok = 0, host = 0, i;
+	int dial_gap = WB_T_PROBE, fails = 0, oks = 0, main_ok = 0, ph_good = 0, seen_ok = 0, host = 0, i;
 
 	memset(skip_until, 0, sizeof(skip_until));
 	memset(&R, 0, sizeof(R));
@@ -1063,16 +1063,19 @@ main_loop(void)
 			main_ok = ok;
 			if (ok) {
 				fails = 0;
+				oks++;
 				seen_ok = 1;
 				if (on_phone)
 					ph_good = 1;
-			} else
+			} else {
 				fails++;
-			next_chk = uptime() + (ok ? WB_T_PROBE : 5);
+				oks = 0;
+			}
+			next_chk = uptime() + (!ok ? 5 : oks < 2 ? 3 : WB_T_PROBE);
 			if (ok && quiet_until && in.now > quiet_until - C.onu_len + 45)
 				quiet_until = 0;
 		}
-		in.main_ok = main_ok;
+		in.main_ok = main_ok && oks >= 2;	/* 連續兩次都通才算恢復：斷斷續續時不要白切 */
 		if (in.link || st0 != WB_READY)
 			nolink_at = 0;
 		else if (!nolink_at)
@@ -1121,6 +1124,7 @@ main_loop(void)
 			logmessage(LOG, "確認斷線（%s），開始處理", in.link ? R.has_ip ? "有 IP 但連不出去" : "沒有拿到 IP" : "網路孔沒有訊號");
 			R.probe[0] = 0;
 			R.onu_skip = 0;
+			oks = 0;
 			next_chk = in.now + 5;
 		}
 		if (in.phone_ready && !(act & (WB_DO_PHONE | WB_DO_CLEAN))) {	/* 剛接上就被關掉 */
@@ -1130,7 +1134,7 @@ main_loop(void)
 		if (act & (WB_DO_WIRE | WB_DO_PHONE | WB_DO_CLEAN)) {
 			if (JW.kind == K_PROBE)
 				job_kill(&JW);
-			fails = ph_good = 0;
+			fails = oks = ph_good = 0;
 			if (!(act & WB_DO_CLEAN))
 				main_ok = 0;
 			next_chk = in.now + 5;
