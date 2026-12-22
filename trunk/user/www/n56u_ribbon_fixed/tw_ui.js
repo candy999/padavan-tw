@@ -155,7 +155,7 @@ var TW = (function () {
 		return '<span class="tw-dot tw-s-' + s + '" role="img" aria-label="' + esc(label || STATE_LABEL[s]) + '"></span>';
 	}
 	function chip(state, text) {
-		var s = STATE_LABEL[state] ? state : 'unknown';
+		var s = STATE_LABEL[state] || state == 'info' ? state : 'unknown';
 		return '<span class="tw-chip tw-s-' + s + '">' + esc(text || STATE_LABEL[s]) + '</span>';
 	}
 	function worst(states) {

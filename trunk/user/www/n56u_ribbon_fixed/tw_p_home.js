@@ -8,7 +8,7 @@ function page_init() {
 		U.button('重開機', { icon: 'power', onclick: 'TW.rebootRouter()' });
 	var h = U.pageHead({ title: '總覽', sub: '<span id="hm-sub">' + U.esc(U.unent(NV.productid)) + '</span>', actions: actions });
 	h += '<section class="tw-card" id="hm-health" aria-label="網路健康狀態">' + U.stateBox('loading') + '</section>';
-	h += '<div id="hm-notices"></div>';
+	h += '<div id="hm-notices"></div><div id="hm-ap" hidden></div>';
 	h += '<div class="tw-grid-2">' +
 		U.card({ title: '網際網路', extra: '<a href="tw_internet.asp">設定</a>', bodyId: 'hm-wan', body: U.stateBox('loading') }) +
 		U.card({ id: 'hm-router-card', title: '路由器', extra: '<a href="tw_system.asp">系統</a>', bodyId: 'hm-router', body: U.stateBox('loading') }) +
@@ -23,15 +23,25 @@ function page_init() {
 		U.card({ title: '外出連回家', extra: '<a href="tw_remote.asp#vpn">管理</a>', bodyId: 'hm-vpn', body: U.stateBox('loading') }) + '</div>';
 	else h += dnsCard;
 	U.mount(h);
+	AP.draw = hm_ap;
 
 	U.poll(function () {
 		var slow = (HM.tick++ % 6) == 0;	/* 每 30 秒更新一次的區塊 */
 		var lat = slow ? U.api('latency').then(hm_latency) : Promise.resolve();
-		var jobs = [U.api('health').then(hm_health), lat.then(function () { return U.api('wan'); }).then(hm_wan_now), U.api('router').then(hm_router)];
+		var jobs = [U.api('health').then(hm_health), lat.then(function () { return U.api('wan'); }).then(hm_wan_now), U.api('router').then(hm_router),
+			U.api('roam').then(function (r) { AP.r = r; hm_ap(); })];
 		if (slow) jobs.push(U.api('wifi').then(hm_wifi), U.api('devices').then(hm_devices), U.api('dns').then(hm_dns));
 		if (slow && hm_vpn_on()) jobs.push(U.api('vpn').then(hm_vpn));
 		return Promise.all(jobs);
 	}, 5000);
+}
+
+/* ---------- AP 拓樸圖：找到兩台以上才顯示 ---------- */
+function hm_ap() {
+	var U = TW, e = U.$('hm-ap'), n = ap_list().length;
+	e.hidden = n < 2;
+	if (n < 2) return;
+	U.set('hm-ap', U.card({ title: '家裡的 AP', extra: '<a href="tw_ap.asp">管理</a>', cls: 'tw-ap-mapcard', body: ap_map() + '<div id="ap-detail">' + ap_detail() + '</div>' }));
 }
 
 /* ---------- 健康路徑 ---------- */

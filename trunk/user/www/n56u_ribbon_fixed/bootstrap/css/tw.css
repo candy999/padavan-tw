@@ -796,6 +796,7 @@ a.tw-metric-link .tw-metric-label svg { color: var(--muted); flex: none; }
   .tw-head h1 { font-size: 20px; }
   .tw-conclusion-title { font-size: 17px; }
   .tw-tabbar { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .tw-tabbar.tw-tabbar-ap { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .tw-toast { bottom: calc(var(--tab-h) + 16px); }
 }
 @media (max-width: 640px) {
@@ -1123,3 +1124,74 @@ div.main_itoggle label.disabled span { background: var(--surface-2) !important; 
 .tw-tier-n { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--surface-2); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; }
 .tw-tier-t { font-weight: 600; }
 .tw-tier-sub { display: block; color: var(--muted); font-size: 13px; font-weight: 400; margin-top: 2px; }
+
+/* ---------- 多台 AP（tw_ap.asp） ---------- */
+.tw-ap-mapcard { padding: 0; overflow: hidden; }
+.tw-ap-mapcard > .tw-card-head { padding: 20px 20px 0; margin: 0; }
+.tw-ap-form .tw-field { margin: 0 0 14px; }
+.tw-ap-form .tw-help { margin: 2px 0 0; }
+.tw-ap-scroll { overflow-x: auto; }
+.tw-ap-map { position: relative; margin: 0 12px; }
+.tw-ap-map > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tw-ap-map line { stroke: var(--good); stroke-width: 3; stroke-linecap: round; }
+.tw-ap-map line.air { stroke-dasharray: 2 8; }
+.tw-ap-map line.warn { stroke: var(--warn); }
+.tw-ap-map line.bad { stroke: var(--line-strong); }
+.tw-ap-net0 { position: absolute; top: 14px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 16px; background: var(--surface-2); font-size: 13px; white-space: nowrap; }
+.tw-ap-via { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.tw-ap-via.tw-v-warn { color: var(--warn); }
+.tw-ap-via.tw-v-bad { color: var(--bad); }
+.tw-ap-dot { position: absolute; transform: translate(-50%, -32px); display: flex; flex-direction: column; align-items: center; width: 132px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.tw-ap-dot.root { transform: translate(-50%, -38px); }
+.tw-ap-ring { position: relative; width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--surface); border: 3px solid var(--good); color: var(--good); }
+.tw-ap-dot.root .tw-ap-ring { width: 76px; height: 76px; background: var(--good); color: var(--surface); }
+.tw-ap-dot.tw-s-warn .tw-ap-ring { border-color: var(--warn); color: var(--warn); }
+.tw-ap-dot.tw-s-bad .tw-ap-ring { border-color: var(--line-strong); color: var(--muted); border-style: dashed; }
+.tw-ap-dot[aria-pressed="true"] .tw-ap-ring { outline: 3px solid var(--accent); outline-offset: 3px; }
+.tw-ap-dot:focus-visible { outline: none; }
+.tw-ap-dot:focus-visible .tw-ap-ring { outline: 3px solid var(--accent); outline-offset: 3px; }
+.tw-ap-cnt { min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px; background: var(--text); color: var(--surface); font-size: 12.5px; font-weight: 600; line-height: 24px; text-align: center; box-sizing: border-box; }
+.tw-ap-ring .tw-ap-cnt { position: absolute; right: -8px; top: -6px; }
+.tw-ap-name { margin-top: 8px; max-width: 100%; font-weight: 600; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
+.tw-ap-tag { font-size: 12.5px; color: var(--muted); }
+.tw-ap-dot.tw-s-warn .tw-ap-tag { color: var(--warn); }
+.tw-ap-dot.tw-s-bad .tw-ap-tag { color: var(--bad); }
+.tw-ap-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 0 20px 16px; font-size: 12.5px; color: var(--muted); }
+.tw-ap-legend span { display: inline-flex; align-items: center; gap: 8px; }
+.tw-ap-legend i { width: 26px; border-top: 3px solid var(--good); }
+.tw-ap-legend i.air { border-top-style: dotted; }
+.tw-ap-legend .tw-ap-cnt { display: inline-block; }
+.tw-ap-panel { padding: 18px 20px 20px; border-top: 1px solid var(--line); background: var(--bg); }
+.tw-ap-panel-h { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+.tw-ap-open { margin-left: auto; }
+.tw-ap-open .tw-btn { min-height: 44px; }
+.tw-ap-panel .tw-note { margin-bottom: 14px; }
+.tw-ap-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 18px 32px; align-items: start; }
+.tw-ap-devs { list-style: none; margin: 6px 0 0; padding: 0; font-size: 14px; }
+.tw-ap-devs li { display: grid; grid-template-columns: minmax(0, 1fr) auto 40px; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); line-height: 1.4; }
+.tw-ap-devs li:last-child { border-bottom: 0; }
+.tw-ap-devs li > :last-child { text-align: right; }
+.tw-ap-up { list-style: none; margin: 0 0 14px; padding: 0; }
+.tw-ap-up li { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.tw-ap-up-t { flex: 1; min-width: 0; }
+.tw-ap-step { margin-top: 18px; }
+.tw-ap-step p { margin: 0 0 12px; }
+.tw-ap-step .tw-note { margin: 0 0 14px; }
+.tw-ap-step .tw-impacts, .tw-ap-step .tw-impacts + .tw-note { margin: 16px 0 0; }
+.tw-ap-foot { margin-top: 20px; justify-content: space-between; }
+.tw-ap-foot .tw-btn { min-height: 44px; }
+.tw-ap-scan { display: grid; gap: 8px; margin-bottom: 14px; }
+.tw-ap-net { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 14px; min-height: 56px; border: 2px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.tw-ap-net:hover { border-color: var(--line-strong); }
+.tw-ap-net[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.tw-ap-net-n { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+.tw-ap-net-m { grid-column: 1; font-size: 12.5px; color: var(--muted); }
+.tw-ap-net-s { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 13px; }
+.tw-ap-form { padding: 8px 14px 14px; }
+.tw-ap-next { margin: 8px 0 12px 20px; }
+.tw-ap-next li { padding: 3px 0; line-height: 1.6; }
+@media (max-width: 760px) {
+  .tw-ap-dot { width: 108px; }
+  .tw-ap-open { margin-left: 0; width: 100%; }
+  .tw-ap-open .tw-btn { width: 100%; justify-content: center; }
+}
