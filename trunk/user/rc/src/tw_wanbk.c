@@ -450,11 +450,12 @@ do_find(int only, unsigned int skip, int with5)
 		scan_band(5, v);
 
 	for (i = 0; i < MAXP && tried < 2; i++) {
-		int t, ok = 0;
+		int t, ok = 0, again = 0;
 
 		if (!v[i].band || (only >= 0 ? i != only : (skip >> i) & 1))
 			continue;
 		tried++;
+retry:
 		tw_apcli_start(v[i].band == 5, nv_i("tw_bk_ssid", i), nv_i("tw_bk_psk", i));
 		for (t = 0; t < 25 && ok < 3; t++) {
 			sleep(1);
@@ -478,6 +479,12 @@ do_find(int only, unsigned int skip, int with5)
 			}
 		}
 		tw_apcli_stop(v[i].band == 5);
+		if (res == J_JOIN && !again) {	/* 密碼對時驅動的驗證握手也會偶爾失敗（CR6608 實測），整個重來一次 */
+			again = 1;
+			ok = 0;
+			sleep(2);
+			goto retry;
+		}
 	}
 	return res;
 }
@@ -518,7 +525,7 @@ probe_pppoe(const char *ifn, int force)
 {
 	char *av[] = { F_PPPD, "file", "/tmp/ppp/options.bk", NULL };
 	char tmp[256], b[128];
-	int st = 0, i, auth, ok = 0, mtu;
+	int st = 0, i, auth, ok = 0, up = 0, mtu;
 	pid_t pid;
 	FILE *fp;
 
@@ -586,6 +593,7 @@ probe_pppoe(const char *ifn, int force)
 		probe_say("電信端有回應，但撥號沒有完成");
 	else {
 		set_interface_conf_int("ipv4", PPP_IF, "rp_filter", 0);
+		up = 1;
 		ok = if_inet_ok(PPP_IF);
 		probe_say(ok ? "撥號成功，可以上網" : "撥號成功，但還不能上網");
 	}
@@ -600,7 +608,8 @@ probe_pppoe(const char *ifn, int force)
 		}
 	}
 	unlink("/tmp/ppp/options.bk");
-	return ok ? J_OK : J_SKIP;	/* 電信端有回應但不能上網：下次隔久一點，不要一直撥 */
+	/* 撥不通（多半是帳號）下次隔久一點，不要一直撥；撥得通只是還不能上網就照常檢查 */
+	return ok ? J_OK : up ? J_FAIL : J_SKIP;
 }
 
 static int
@@ -1043,7 +1052,7 @@ main_loop(void)
 				R.rssi = rssi;
 				snprintf(R.ssid, sizeof(R.ssid), "%s", nv_i("tw_bk_ssid", idx));
 			} else if ((code == J_JOIN || code == J_NET || code == J_SUBNET) && idx >= 0 && idx < MAXP) {
-				logmessage(LOG, "找到「%s」但不能用：%s", nv_i("tw_bk_ssid", idx), code == J_JOIN ? "接不上，多半是密碼不對" :
+				logmessage(LOG, "找到「%s」但不能用：%s", nv_i("tw_bk_ssid", idx), code == J_JOIN ? "接不上，密碼不對或訊號太弱" :
 					code == J_NET ? "接得上，但手機沒有網路" : "手機的網段跟區網一樣");
 				nv_set_i("tw_bk_test", idx, find_res(code));
 				skip_until[idx] = in.now + 120;
@@ -1108,7 +1117,7 @@ main_loop(void)
 			else if (strncmp(b, "test ", 5) == 0 && st0 == WB_READY && !JP.pid) {
 				R.testing = atoi(b + 5) + 1;
 				unlink(F_PHONE);
-				job_start(&JP, K_TEST, atoi(b + 5), 0, 100);
+				job_start(&JP, K_TEST, atoi(b + 5), 0, 130);
 			} else if (strncmp(b, "onutest", 7) == 0 && !JW.pid) {
 				R.onu_testing = 1;
 				quiet_until = in.now + C.onu_len;
@@ -1188,7 +1197,7 @@ main_loop(void)
 			job_start(&JW, K_PROBE, 0, 0, 90);
 		if (act & WB_DO_SCAN) {
 			unlink(F_PHONE);
-			job_start(&JP, K_FIND, !!(act & WB_DO_SCAN5), skip, 150);
+			job_start(&JP, K_FIND, !!(act & WB_DO_SCAN5), skip, 220);
 		}
 		if (act & WB_DO_BOOT) {
 			logmessage(LOG, "其他方法都沒有用，重開路由器（這次斷線只做一次）");

@@ -52,7 +52,7 @@ function bk_phones(r) {
 	h = '<ul class="tw-bk-list">' + r.list.map(function (a, i) {
 		var cur = (r.state == 'up' || r.state == 'back') && r.cur == a.ssid;
 		return '<li' + (cur ? ' class="on"' : '') + '><span class="tw-bk-phone">' + U.icon('phone', 20) + '</span><div class="tw-bk-n"><b>' + U.esc(a.ssid) + '</b>' + (cur ? U.chip('info', '使用中') : r.testing == i + 1 ? U.chip('info', '試連中') : /^(join|noinet|subnet)$/.test(a.test) ? U.chip('bad', '不能用') : '') +
-			'<span>' + (r.testing == i + 1 ? '約 40 秒，先別關熱點' : a.test == 'join' ? '找得到但接不上，多半是密碼不對' : a.test == 'noinet' ? '接得上，但手機沒有網路' : a.test == 'subnet' ? '手機的網段跟這台路由器一樣，請換一支或改區網 IP' : a.test == 'none' ? '剛才沒找到，確認熱點有打開、名稱一樣' : a.test == 'ok' ? '試連成功過' + (a.last_ts ? ' · 上次備援 ' + U.fmtTime(a.last_ts, true) : '') : '還沒試連過，建議先試一次') + '</span></div>' +
+			'<span>' + (r.testing == i + 1 ? '約 1 分鐘，先別關熱點' : a.test == 'join' ? '找得到但接不上，密碼不對或訊號太弱' : a.test == 'noinet' ? '接得上，但手機沒有網路' : a.test == 'subnet' ? '手機的網段跟這台路由器一樣，請換一支或改區網 IP' : a.test == 'none' ? '剛才沒找到，確認熱點有打開、名稱一樣' : a.test == 'ok' ? '試連成功過' + (a.last_ts ? ' · 上次備援 ' + U.fmtTime(a.last_ts, true) : '') : '還沒試連過，建議先試一次') + '</span></div>' +
 			'<div class="tw-bk-act">' + (i && !bk_busy() ? '<button type="button" class="tw-btn tw-btn-sm tw-btn-ghost" onclick="bk_up(' + i + ')" title="往前移，先找這一支">優先</button>' : '') +
 			(bk_busy() ? '' : U.button('試連', { small: true, disabled: !!r.testing, onclick: 'bk_test(' + i + ')' })) + U.button('修改', { small: true, onclick: 'bk_edit(' + i + ')' }) + '</div></li>'; }).join('') + '</ul>' +
 		'<div class="tw-actions">' + U.button('新增手機熱點', { icon: 'plus', small: true, disabled: n >= BK_MAX, onclick: 'bk_edit(-1)' }) + (n > 1 ? '<span class="tw-small tw-muted">同時找到好幾支時，先用排在前面的</span>' : '') + '</div>' +
@@ -81,7 +81,7 @@ function bk_draw() {
 		bk_sec('reboot', '重開路由器', '最後才用', '一次斷線只做 1 次。店裡 Wi-Fi 會斷 1～2 分鐘，已接上手機就不做。') +
 		'</ul><h4 class="tw-bk-t">背後一直做<small>不管修到哪一步都不停</small></h4><ul class="tw-bk-sec">' +
 		'<li><div class="tw-bk-h"><b>監控網路線恢復了沒</b><small>每 30 秒</small></div><p>PPPoE、自動取得 IP 都在背景測，不影響手機的網路。一恢復就停止後面的修復。</p></li>' +
-		bk_sec('phone', '改用手機熱點', r.phone_min + ' 分鐘後', r.list.length ? '約每 40 秒找一次，直到接上或網路線恢復。' : '先登記一支手機，斷線時打開熱點就會接上。', r.list.length ? bk_phones(r) : '') + '</ul>';
+		bk_sec('phone', '改用手機熱點', r.phone_min ? r.phone_min + ' 分鐘後' : '馬上', r.list.length ? '約每 40 秒找一次，直到接上或網路線恢復。' : '先登記一支手機，斷線時打開熱點就會接上。', r.list.length ? bk_phones(r) : '') + '</ul>';
 	U.set('bk-body', h);
 }
 function bk_sw(k, on) {
