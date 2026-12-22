@@ -5027,6 +5027,19 @@ ej_tw_api(int eid, webs_t wp, int argc, char **argv)
 		pclose(fp);
 		return 0;
 	}
+	/* 多台 AP：把離線的 AP 從圖上移除（tw-roamd 讀到檔案後忘掉它；還在線上的會自己再出現） */
+	if (strcmp(q, "apforget") == 0) {
+		char *id = websGetVar(wp, "id", "");
+		FILE *f = NULL;
+
+		if (strlen(id) == 17 && strspn(id, "0123456789ABCDEFabcdef:") == 17)
+			f = fopen("/tmp/tw-roamd.forget", "w");
+		if (f) {
+			fputs(id, f);
+			fclose(f);
+		}
+		return websWrite(wp, "{\"ok\":%s,\"available\":true}", f ? "true" : "false");
+	}
 	/* 多台 AP：掃描附近的 Wi-Fi，一次一個頻段（約 6 秒） */
 	if (strcmp(q, "apscan") == 0)
 		return tw_api_apscan(wp, atoi(websGetVar(wp, "b", "2")) == 5);

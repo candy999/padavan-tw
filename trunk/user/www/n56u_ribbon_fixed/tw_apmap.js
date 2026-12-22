@@ -3,7 +3,8 @@
  */
 var AP = { r: null, w: null, scan: null, sel: null, draw: null, v: null, drag: 0 };
 
-function ap_list() { return (AP.r && AP.r.aps) || []; }
+/* 剛按移除的：tw-roamd 幾秒後才更新，這段時間先不顯示 */
+function ap_list() { return ((AP.r && AP.r.aps) || []).filter(function (a) { return a.online || !AP.gone || !(Date.now() - AP.gone[a.id] < 15000); }); }
 function ap_self() { return ap_list().filter(function (a) { return a.self; })[0]; }
 function ap_main() { return ap_list().filter(function (a) { return a.role == 'router'; })[0]; }
 function ap_by(id) { return ap_list().filter(function (a) { return a.id == id; })[0]; }
@@ -20,7 +21,7 @@ function ap_up(a) { return ap_name(ap_by(a.parent)) || (a.up_bssid ? '主路由�
 
 /* ---------- 狀態判斷 ---------- */
 function ap_issue(a) {
-	if (!a.online) return { s: 'bad', t: '離線', d: '超過 20 秒沒有回報。檢查電源與網路線。' };
+	if (!a.online) return { s: 'bad', t: '離線', d: '超過 20 秒沒有回報。檢查電源與網路線；如果已經拆走，可以把它從圖上移除。' };
 	if (a.failover != null) return { s: 'warn', t: '改用備援', d: '網路線斷了，' + TW.fmtDur(a.failover) + '前自動改用 Wi-Fi 接到「' + ap_up(a) + '」。線接好約 30 秒後會自動換回來。' };
 	if (a.loop) return { s: 'warn', t: '已擋下迴圈', d: '網路線和 Wi-Fi 接到同一個網路，已自動停用 Wi-Fi 那條。' };
 	if (a.uplink == 'wifi' && !a.up_band) return { s: 'bad', t: '還沒接上', d: 'Wi-Fi 還沒接上主路由器，正在自動搜尋。一直接不上時，檢查密碼或移近一點。' };
@@ -171,6 +172,20 @@ function ap_sel(id) {
 	var d = TW.$('ap-detail');
 	if (AP.sel && d && d.getBoundingClientRect().bottom > window.innerHeight - 70) d.scrollIntoView({ block: 'end', behavior: 'smooth' });
 }
+/* 移除離線的 AP：其他台也會一起忘掉；那台之後再接上來會自動出現 */
+function ap_forget() {
+	var a = ap_by(AP.sel);
+	if (!a) return;
+	TW.dialog({ title: '從圖上移除「' + ap_name(a) + '」？', body: '<p>只是不再顯示，不會改到那台的設定。之後再接上來會自動出現。</p>', ok: '移除' }).then(function (y) {
+		if (!y) return;
+		TW.api('apforget', { id: a.id }).then(function (r) {
+			if (!r || !r.ok) { TW.toast('移除失敗，請再試一次', 'bad'); return; }
+			AP.r.aps = ap_list().filter(function (b) { return b.id != a.id; });
+			AP.gone = AP.gone || {}; AP.gone[a.id] = Date.now();
+			AP.sel = null; AP.draw();
+		});
+	});
+}
 function ap_detail() {
 	var U = TW, a = AP.sel && ap_by(AP.sel);
 	if (AP.sel == '_gw') return '<div class="tw-ap-panel"><h3>主路由器</h3><p class="tw-muted">' + U.esc(AP.r.gateway || '') + ' 不是 padavan-tw，看不到它的細節。AP 之間照樣會互相交換資訊。</p></div>';
@@ -181,7 +196,7 @@ function ap_detail() {
 	kv.push(['Wi-Fi 頻道', '2.4G：' + a.ch24 + '、5G：' + a.ch5], ['MAC', '<span class="tw-num">' + U.esc(a.id) + '</span>'], ['IP', '<span class="tw-num">' + U.esc(a.ip) + '</span>'], ['機型／韌體', U.esc(a.model) + (a.fw ? ' · ' + U.esc(a.fw) : '')]);
 	var devs = a.devs || [];
 	return '<div class="tw-ap-panel"><div class="tw-ap-panel-h"><h3>' + U.esc(a.name) + '</h3>' + (is ? U.chip(is.s, is.t) : U.chip('ok', '正常')) +
-		(a.self ? '' : '<span class="tw-ap-open">' + U.button('進入這台的後台', { primary: true, href: 'http://' + a.ip + '/', disabled: !a.online }) + '</span>') + '</div>' +
+		(a.self ? '' : '<span class="tw-ap-open">' + (a.online ? U.button('進入這台的後台', { primary: true, href: 'http://' + a.ip + '/' }) : U.button('從圖上移除', { onclick: 'ap_forget()' })) + '</span>') + '</div>' +
 		(is ? '<div class="tw-note tw-s-' + is.s + '">' + U.esc(is.d) + '</div>' : '') +
 		'<div class="tw-ap-cols"><dl class="tw-kv">' + kv.map(function (k) { return '<dt>' + k[0] + '</dt><dd>' + k[1] + '</dd>'; }).join('') + '</dl>' +
 		'<div><div class="tw-small tw-muted">連著的裝置（' + devs.length + '）</div>' + (devs.length ? '<ul class="tw-ap-devs">' + devs.map(function (d) { var s = U.signal(d.rssi); return '<li><span>' + U.esc(d.name) + '</span><span class="tw-muted">' + (d.band == 5 ? '5G' : '2.4G') + '</span><span class="tw-v-' + s.state + '">' + s.label + '</span></li>'; }).join('') + '</ul>' : '<p class="tw-muted">沒有裝置</p>') + '</div></div></div>';
