@@ -675,6 +675,7 @@ watchdog_on_timer(void)
 	tw_wdt_check();
 	tw_lan_wd_check();
 	tw_oc_check();
+	tw_wanbk_check();
 
 	/* update kernel timezone daylight */
 	setkernel_tz();

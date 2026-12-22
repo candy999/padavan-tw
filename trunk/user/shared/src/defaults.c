@@ -1031,6 +1031,18 @@ struct nvram_pair router_defaults[] = {
 	{ "tw_wan_watch", "1" },			/* padavan-tw：連外中斷自動重新連線 WAN（tw_stats.c） */
 	{ "tw_defaults_ver", "5" },			/* padavan-tw：出廠預設值的版本（新機器直接是最新；舊機器升級時由 tw_migrate.c 換掉舊預設值） */
 	{ "tw_pause_until", "" },			/* padavan-tw：暫停上網的定時恢復「MAC=到期 Unix 秒」（tw_pause.c） */
+	/* padavan-tw：斷線自動處理（tw_wanbk.c，docs/WAN-BACKUP.md） */
+	{ "tw_bk_enable", "0" },
+	{ "tw_bk_sw_wire", "1" },			/* 重新連線、重開網路孔 */
+	{ "tw_bk_sw_phone", "0" },
+	{ "tw_bk_sw_onu", "0" },
+	{ "tw_bk_sw_boot", "0" },
+	{ "tw_bk_phone_min", "1" },			/* 斷線幾分鐘後開始找手機 */
+	{ "tw_bk_hold", "0" },				/* 恢復後：0＝立刻切回，正數＝至少用幾分鐘，-1＝自己按 */
+	{ "tw_bk_onu_after", "5" },
+	{ "tw_bk_onu_off", "30" },			/* 斷電幾秒 */
+	{ "tw_bk_onu_wait", "10" },			/* 最多等開機幾分鐘 */
+	{ "tw_bk_onu_max", "3" },
 	{ "tw_wan_watch_sec", "30" },			/* padavan-tw：連外中斷幾秒後重新連線（30～600） */
 	/* padavan-tw：自動超頻（rc 的 tw_oc.c，docs/AUTO-OC.md 第 6 節）。只由 rc 寫，不在 variables.c 註冊（表單與 POST 改不到） */
 	{ "tw_cpu_mhz", "1000" },			/* padavan-tw：要用的 CPU 頻率（MHz）；1000 是基準也是下限 */

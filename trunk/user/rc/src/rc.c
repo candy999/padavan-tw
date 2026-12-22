@@ -959,7 +959,7 @@ handle_notifications(void)
 			restart_dhcpd();
 		}
 #endif
-		else if (!strcmp(entry->d_name, RCN_RESTART_WAN))
+		else if (!strcmp(entry->d_name, RCN_RESTART_WAN) || !strcmp(entry->d_name, "tw_wanbk_wan"))
 		{
 			full_restart_wan();
 		}
@@ -1540,6 +1540,7 @@ static const applet_rc_t applets_rc[] = {
 	{ "tw-stats",		tw_stats_main		},
 	{ "tw-wdt",		tw_wdt_main		},
 	{ "tw-oc",		tw_oc_main		},
+	{ "tw-wanbk",		tw_wanbk_main		},
 	{ "ip-down",		ipdown_main		},
 #if defined (USE_IPV6)
 	{ "ipv6-up",		ipv6up_main		},

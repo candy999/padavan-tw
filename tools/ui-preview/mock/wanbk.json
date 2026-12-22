@@ -19,7 +19,7 @@
    "last_ts": 0
   }
  ],
- "hold_min": 5,
+ "hold_min": 0,
  "sw": {
   "wire": true,
   "phone": true,
@@ -35,6 +35,7 @@
   "off": 30,
   "wait": 10,
   "max": 3,
-  "last_ts": -172800
+  "last_ts": -172800,
+  "key": true
  }
 }

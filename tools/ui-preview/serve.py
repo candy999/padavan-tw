@@ -401,6 +401,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             body = self.rfile.read(n).decode('utf-8', 'replace')
             self._send(kuroshio_api(body, True).encode('utf-8'), 'application/json')
             return
+        if url.path == '/tw_bk_api.cgi':
+            self.rfile.read(int(self.headers.get('Content-Length') or 0))
+            self._send(b'{"ok":1}', 'application/json')
+            return
         self.send_response(204)
         self.end_headers()
 

@@ -40,7 +40,7 @@
   ],
   "probe": "電信端還沒有回應"
  },
- "hold_min": 5,
+ "hold_min": 0,
  "sw": {
   "wire": true,
   "phone": true,
@@ -56,6 +56,7 @@
   "off": 30,
   "wait": 10,
   "max": 3,
-  "last_ts": -172800
+  "last_ts": -172800,
+  "key": true
  }
 }

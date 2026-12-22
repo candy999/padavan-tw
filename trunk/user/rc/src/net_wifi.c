@@ -181,6 +181,15 @@ char *
 get_apcli_wisp_ifname(void)
 {
 	int i_mode_x;
+	char *bk = nvram_safe_get("tw_bk_if");
+
+	/* 斷線備援（tw_wanbk.c）：上網暫時改走手機熱點 */
+	if (*bk)
+		return strcmp(bk, IFNAME_2G_APCLI) == 0 ? IFNAME_2G_APCLI :
+#if BOARD_HAS_5G_RADIO
+			strcmp(bk, IFNAME_5G_APCLI) == 0 ? IFNAME_5G_APCLI :
+#endif
+			NULL;
 
 #if !defined(USE_RT3352_MII)
 	i_mode_x = get_mode_radio_rt();
@@ -713,6 +722,68 @@ reconnect_apcli(const char *ifname_apcli, int force)
 		doSystem("iwpriv %s set %s=%d", ifname_apcli, "ApCliEnable", 0);
 		usleep(300000);
 		doSystem("iwpriv %s set %s=%d", ifname_apcli, "ApCliEnable", 1);
+	}
+}
+
+/*
+ * 斷線備援：不重新啟動 Wi-Fi，直接讓中繼介面接上手機熱點。使用者存的 Wi-Fi 設定不動。
+ * 接上後自己的 Wi-Fi 會跟著手機換頻道（同一顆無線晶片只能在一個頻道），tw_apcli_stop() 換回來
+ */
+static void
+apcli_set(const char *ifname, const char *key, const char *val)
+{
+	char b[128];
+
+	snprintf(b, sizeof(b), "%s=%s", key, val);
+	eval("iwpriv", (char *)ifname, "set", b);
+}
+
+void
+tw_apcli_start(int is_5g, const char *ssid, const char *psk)
+{
+	const char *ifn = IFNAME_2G_APCLI, *mode = "1";
+
+#if BOARD_HAS_5G_RADIO
+	if (is_5g)
+		ifn = IFNAME_5G_APCLI;
+#endif
+#if defined (USE_WID_5G) && (USE_WID_5G==7615 || USE_WID_5G==7915)
+	if (is_5g)
+		mode = "3";
+#endif
+#if defined (USE_WID_2G) && (USE_WID_2G==7615 || USE_WID_2G==7915)
+	if (!is_5g)
+		mode = "3";
+#endif
+	doSystem("ifconfig %s up", ifn);
+	apcli_set(ifn, "ApCliEnable", "0");
+	apcli_set(ifn, "ApCliAuthMode", "WPA2PSK");
+	apcli_set(ifn, "ApCliEncrypType", "AES");
+	apcli_set(ifn, "ApCliSsid", ssid);
+	apcli_set(ifn, "ApCliWPAPSK", psk);
+	apcli_set(ifn, "ApCliBssid", "00:00:00:00:00:00");
+	apcli_set(ifn, "ApCliAutoConnect", mode);
+}
+
+void
+tw_apcli_stop(int is_5g)
+{
+	const char *ifn = IFNAME_2G_APCLI, *main_if = IFNAME_2G_MAIN;
+	int ch;
+
+#if BOARD_HAS_5G_RADIO
+	if (is_5g) {
+		ifn = IFNAME_5G_APCLI;
+		main_if = IFNAME_5G_MAIN;
+	}
+#endif
+	apcli_set(ifn, "ApCliAutoConnect", "0");
+	apcli_set(ifn, "ApCliEnable", "0");
+	doSystem("ifconfig %s down", ifn);
+	ch = nvram_wlan_get_int(is_5g, "channel");
+	if (ch > 0 && is_interface_up(main_if)) {	/* 固定頻道才換回來；自動的留在現在的頻道 */
+		usleep(500000);
+		doSystem("iwpriv %s set %s=%d", main_if, "Channel", ch);
 	}
 }
 

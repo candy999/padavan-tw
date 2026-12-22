@@ -4659,6 +4659,51 @@ tw_oc_api_out(const char *url, FILE *stream)
 	init_cgi(NULL);
 }
 
+/*
+ * padavan-tw：斷線自動處理（rc 的 tw-wanbk，docs/WAN-BACKUP.md）的設定與操作
+ *
+ *   POST /tw_bk_api.cgi  act=…   條件同 tw_oc_api.cgi。欄位寫成暫存檔（只有 root 能讀）交給 tw-wanbk 檢查與存檔，
+ *   密碼不會出現在網址或行程列表。狀態用 /tw_api.asp?q=wanbk 讀，不含密碼
+ */
+static void
+tw_bk_api_out(const char *url, FILE *stream)
+{
+	static const char *const keys[] = { "act", "i", "ssid", "psk", "k", "on", "min", "kind", "host", "key", "script", "after", "max" };
+	char tmp[] = "/tmp/tw-bk-XXXXXX", cmd[64], buf[512];
+	int is_post = tw_oc_api_is_post, fd;
+	unsigned int i;
+	size_t len;
+	FILE *fp;
+
+	tw_oc_api_is_post = 0;
+	if (!req_tw_header || strcasecmp(req_fetch_site, "cross-site") == 0 || !tw_oc_same_origin())
+		fputs("{\"ok\":0,\"err\":\"origin\"}", stream);
+	else if (!is_post)
+		fputs("{\"ok\":0,\"err\":\"post\"}", stream);
+	else if (!get_login_safe())
+		fputs("{\"ok\":0,\"err\":\"safe\",\"msg\":\"請從家裡的網路登入再改\"}", stream);
+	else if ((fd = mkstemp(tmp)) < 0 || !(fp = fdopen(fd, "w")))
+		fputs("{\"ok\":0,\"err\":\"exec\"}", stream);
+	else {
+		for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+			const char *v = get_cgi((char *)keys[i]);
+
+			if (v && !strpbrk(v, "\r\n"))
+				fprintf(fp, "%s=%s\n", keys[i], v);
+		}
+		fclose(fp);
+		snprintf(cmd, sizeof(cmd), "/sbin/tw-wanbk api-set %s", tmp);
+		if ((fp = popen(cmd, "r")) != NULL) {
+			while ((len = fread(buf, 1, sizeof(buf), fp)) > 0)
+				fwrite(buf, 1, len, stream);
+			pclose(fp);
+		} else
+			fputs("{\"ok\":0,\"err\":\"exec\"}", stream);
+		unlink(tmp);
+	}
+	init_cgi(NULL);
+}
+
 struct mime_handler mime_handlers[] = {
 	/* cached javascript files w/o translations */
 	{ "jquery.js", "text/javascript", NULL, NULL, do_file, 0 }, // 2012.06 Eagle23
@@ -4691,6 +4736,8 @@ struct mime_handler mime_handlers[] = {
 
 	/* padavan-tw：自動超頻的開始／取消 */
 	{ "tw_oc_api.cgi*", "application/json", no_cache_IE, tw_oc_api_post, tw_oc_api_out, 1 },
+	/* padavan-tw：斷線自動處理的設定 */
+	{ "tw_bk_api.cgi*", "application/json", no_cache_IE, tw_oc_api_post, tw_bk_api_out, 1 },
 
 #if defined(APP_KUROSHIO)
 	/* padavan-tw：黑潮 DNS 管理 API 轉接與學習資料下載 */
@@ -5016,8 +5063,8 @@ ej_tw_api(int eid, webs_t wp, int argc, char **argv)
 		return 0;
 	}
 	/* 系統頁的 CPU 頻率卡片：自動超頻的狀態（rc 的 tw-oc 組 JSON） */
-	if (strcmp(q, "cpuoc") == 0) {
-		fp = popen("/sbin/tw-oc status-json", "r");
+	if (strcmp(q, "cpuoc") == 0 || strcmp(q, "wanbk") == 0) {	/* wanbk：斷線自動處理 */
+		fp = popen(q[0] == 'w' ? "/sbin/tw-wanbk status-json" : "/sbin/tw-oc status-json", "r");
 		if (!fp) {
 			websWrite(wp, "{\"ok\":0}");
 			return 0;

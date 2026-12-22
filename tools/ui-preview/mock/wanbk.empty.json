@@ -3,7 +3,7 @@
  "on": false,
  "state": "ready",
  "list": [],
- "hold_min": 5,
+ "hold_min": 0,
  "sw": {
   "wire": true,
   "phone": false,
@@ -19,6 +19,7 @@
   "off": 30,
   "wait": 10,
   "max": 3,
-  "last_ts": 0
+  "last_ts": 0,
+  "key": false
  }
 }
