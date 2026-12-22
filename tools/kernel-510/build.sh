@@ -159,6 +159,7 @@ python3 "$T/mt7621-oc.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks
 python3 "$T/mt7620-cpu620.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
 python3 "$T/mt7621-er35.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
 python3 "$T/wext-olddrv.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
+python3 "$T/usbnet-weth.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
 python3 "$T/mt7621-sched-clock.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
 python3 "$T/tw-perf.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
 python3 "$T/tw-gro.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
