@@ -107,8 +107,9 @@
 			['版本', info.ver || (p.lastSyncOk ? '3.6.6 或更舊' : '')],
 			['位址', addrLine(p)],
 			['連線品質', info.rttMs != null ? info.rttMs + ' ms（抖動 ' + (info.jitterMs || 0) + '、掉包 ' + (info.lossPct || 0) + '%）' : '-'],
-			['最後同步', K.time(p.lastSyncOk)],
-			['提供筆數', (st.offered || 0) + (st.invalid ? ' / 違規 ' + st.invalid : '')],
+			/* 3.6.8：「提供筆數」其實是上次同步收到幾筆，改成「上次同步」與「保存筆數」 */
+			['上次同步', p.lastSyncOk ? K.time(p.lastSyncOk) + '，收到 ' + K.fmtNum(st.offered || 0) + ' 筆' + (st.invalid ? '（違規 ' + st.invalid + '）' : '') : '-'],
+			['保存筆數', st.stored != null ? K.fmtNum(st.stored) + ' 筆' : ''],
 			['命中率', hit], ['資料品質', quality(p)],
 			['管道', p.channel ? (CHANNEL[p.channel] || p.channel) + (p.preferChannel ? '（指定 ' + (CHANNEL[p.preferChannel] || p.preferChannel) + '）' : '') : '-'],
 			['加入', p.invitedAt ? '透過邀請碼，' + K.time(p.invitedAt) : (p.friendSince ? '成為好友 ' + K.time(p.friendSince) : '-')]
@@ -117,7 +118,7 @@
 		kv = kv.filter(function (x) { return x[1] !== ''; });
 		var notes = [];
 		/* lastError 是外來文字（3.6.7 起列出每個管道的失敗原因）：一律 esc，當純文字顯示 */
-		if (p.lastError) notes.push('<div class="tw-small" style="color:var(--bad)">' + esc(p.lastError) + '</div>');
+		if (p.lastError) notes.push('<div class="tw-small" style="color:var(--bad)">' + esc(p.lastError) + ' ' + K.btn('複製（給 AI）', 'copyErr', { arg: d }) + '</div>');
 		if (p.oldVersion) notes.push('<div class="tw-small" style="color:var(--warn)">對方版本較舊（v1），每 6 小時重試</div>');
 		if (p.pendingKey) notes.push('<div class="tw-small" style="color:var(--warn)">對方換了金鑰，但沒有用舊金鑰簽名：確認是對方本人換的才接受。新指紋 ' + esc(p.pendingKey.fingerprint || '-') + '</div>');
 		if (p.autoBlockAt) notes.push('<div class="tw-small tw-muted">自動封鎖於 ' + K.time(p.autoBlockAt) + '</div>');
@@ -256,6 +257,11 @@
 			confirm: function (arg) {
 				var p = arg.split('|');
 				return U.dialog({ title: p[0], body: '<p>' + esc(p[1]) + '</p>', ok: p[0], danger: true }).then(function (y) { if (y) return act(p[2], p[3], p[4]); });
+			},
+			copyErr: function (d) {
+				var p = findPeer(d);
+				if (p) return K.copyText(['黑潮 DNS 好友同步錯誤（' + K.time(Date.now(), 'sec') + '）', '好友：' + d, '錯誤：' + (p.lastError || '-'), '上次同步成功：' + K.time(p.lastSyncOk), '下次重試：' + K.time(p.nextTry),
+					'管道：' + (p.channel || '-'), '位址：' + (addrLine(p) || '-'), '對方版本：' + ((p.info || {}).ver || '-')].join('\n'));
 			},
 			/* 更改位址（3.6.7）：預設值 = 我手動指定過的位址；留空送出 = 清掉手動位址 */
 			address: function (d) {
