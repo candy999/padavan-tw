@@ -60,6 +60,13 @@ struct nvram_pair router_defaults[] = {
 	{ "lan_domain", "lan" },		/* LAN domain name */
 	{ "lan_stp", "1" },				/* LAN spanning tree protocol */
 	{ "tw_wifi_bpdu", "2" },			/* padavan-tw：Wi-Fi BPDU 擋法 0＝不擋 1＝只擋收進來的 2＝收送都擋（收進來的都記錄） */
+	{ "tw_uplink", "" },				/* padavan-tw：AP 模式怎麼接回主路由器 both／wire／wifi（tw_aplink.c） */
+	{ "tw_ap_lean", "1" },				/* padavan-tw：AP 模式只留有線、Wi-Fi 與後台（0＝照舊啟動其他服務） */
+	{ "tw_wire_proto", "" },			/* padavan-tw：改用 Wi-Fi 上網前的 WAN 連線方式，改回網路線時用 */
+	{ "tw_ap_name", "" },				/* padavan-tw：這台在「多台 AP」的名字（空白＝用 computer_name） */
+	{ "wl_sta_bssid", "" },				/* padavan-tw：同名 AP 有好幾台時指定接哪一台（空白＝自動） */
+	{ "rt_sta_bssid", "" },
+	{ "tw_apcli_guard", "1" },			/* padavan-tw：AP 模式的無線中繼防迴圈 0＝關閉（tw_aplink.c） */
 	{ "tw_mod_auto", "1" },				/* padavan-tw：自動偵測中華電信 MOD 機上盒接的 LAN 孔，設成 MOD 專用孔（tw_mod.c） */
 	{ "tw_wifi_fast", "1" },			/* padavan-tw：急速連線（Wi-Fi 介面一啟用就轉送；Wi-Fi 收到 BPDU 時自動退回 8 秒） */
 
@@ -1024,6 +1031,18 @@ struct nvram_pair router_defaults[] = {
 	{ "tw_wan_watch", "1" },			/* padavan-tw：連外中斷自動重新連線 WAN（tw_stats.c） */
 	{ "tw_defaults_ver", "5" },			/* padavan-tw：出廠預設值的版本（新機器直接是最新；舊機器升級時由 tw_migrate.c 換掉舊預設值） */
 	{ "tw_pause_until", "" },			/* padavan-tw：暫停上網的定時恢復「MAC=到期 Unix 秒」（tw_pause.c） */
+	/* padavan-tw：斷線自動處理（tw_wanbk.c，docs/WAN-BACKUP.md） */
+	{ "tw_bk_enable", "0" },
+	{ "tw_bk_sw_wire", "1" },			/* 重新連線、重開網路孔 */
+	{ "tw_bk_sw_phone", "0" },
+	{ "tw_bk_sw_onu", "0" },
+	{ "tw_bk_sw_boot", "0" },
+	{ "tw_bk_phone_min", "1" },			/* 斷線幾分鐘後開始找手機 */
+	{ "tw_bk_hold", "0" },				/* 恢復後：0＝立刻切回，正數＝至少用幾分鐘，-1＝自己按 */
+	{ "tw_bk_onu_after", "5" },
+	{ "tw_bk_onu_off", "30" },			/* 斷電幾秒 */
+	{ "tw_bk_onu_wait", "10" },			/* 最多等開機幾分鐘 */
+	{ "tw_bk_onu_max", "3" },
 	{ "tw_wan_watch_sec", "30" },			/* padavan-tw：連外中斷幾秒後重新連線（30～600） */
 	/* padavan-tw：自動超頻（rc 的 tw_oc.c，docs/AUTO-OC.md 第 6 節）。只由 rc 寫，不在 variables.c 註冊（表單與 POST 改不到） */
 	{ "tw_cpu_mhz", "1000" },			/* padavan-tw：要用的 CPU 頻率（MHz）；1000 是基準也是下限 */

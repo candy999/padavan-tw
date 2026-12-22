@@ -1,0 +1,116 @@
+{
+ "ok": true,
+ "region": "TW",
+ "list": [
+  {
+   "ssid": "padavan-tw",
+   "bssid": "02:11:22:A2:13:01",
+   "band": 2,
+   "ch": 6,
+   "rssi": -49,
+   "wpa": 2,
+   "enc": "aes",
+   "lock": true,
+   "bad": false
+  },
+  {
+   "ssid": "padavan-tw",
+   "bssid": "02:11:22:A2:13:02",
+   "band": 5,
+   "ch": 144,
+   "rssi": -55,
+   "wpa": 2,
+   "enc": "aes",
+   "lock": true,
+   "bad": false
+  },
+  {
+   "ssid": "padavan-tw",
+   "bssid": "02:11:22:B7:40:10",
+   "band": 2,
+   "ch": 1,
+   "rssi": -63,
+   "wpa": 2,
+   "enc": "aes",
+   "lock": true,
+   "bad": false
+  },
+  {
+   "ssid": "padavan-tw",
+   "bssid": "02:11:22:B7:40:11",
+   "band": 5,
+   "ch": 44,
+   "rssi": -68,
+   "wpa": 2,
+   "enc": "aes",
+   "lock": true,
+   "bad": false
+  },
+  {
+   "ssid": "padavan-tw_IoT",
+   "bssid": "06:11:22:A2:13:01",
+   "band": 2,
+   "ch": 6,
+   "rssi": -49,
+   "wpa": 2,
+   "enc": "aes",
+   "lock": true,
+   "bad": false
+  },
+  {
+   "ssid": "",
+   "bssid": "0A:11:22:A2:13:01",
+   "band": 2,
+   "ch": 6,
+   "rssi": -49,
+   "wpa": 2,
+   "enc": "aes",
+   "lock": true,
+   "bad": false
+  },
+  {
+   "ssid": "",
+   "bssid": "0A:33:44:10:20:30",
+   "band": 2,
+   "ch": 4,
+   "rssi": -60,
+   "wpa": 2,
+   "enc": "aes",
+   "lock": true,
+   "bad": false
+  },
+  {
+   "ssid": "王家的網路",
+   "bssid": "02:33:44:55:66:70",
+   "band": 2,
+   "ch": 11,
+   "rssi": -76,
+   "wpa": 2,
+   "enc": "aes",
+   "lock": true,
+   "bad": false
+  },
+  {
+   "ssid": "咖啡店 Free",
+   "bssid": "02:33:44:55:77:70",
+   "band": 2,
+   "ch": 11,
+   "rssi": -79,
+   "wpa": 0,
+   "enc": "aes",
+   "lock": false,
+   "bad": false
+  },
+  {
+   "ssid": "Office-802.1X",
+   "bssid": "02:33:44:88:66:70",
+   "band": 5,
+   "ch": 36,
+   "rssi": -71,
+   "wpa": 0,
+   "enc": "aes",
+   "lock": true,
+   "bad": true
+  }
+ ]
+}

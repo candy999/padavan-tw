@@ -199,6 +199,14 @@ int  tw_wifi_bpdu_mode(void);
 void tw_wifi_bpdu_rules(void);
 void tw_wifi_bpdu_check(void);
 
+/* tw_aplink.c */
+int  tw_apcli_bridge_now(int is_wisp);
+void tw_apcli_check(void);
+int tw_ap_lean(void);
+void tw_apcli_keep(void);
+void tw_apcli_cable_up(void);
+void tw_ap_try_check(void);
+
 /* tw_mod.c */
 void tw_mod_check(void);
 /* tw_migrate.c */
@@ -227,6 +235,10 @@ void start_tw_wdt(void);
 void stop_tw_wdt(void);
 void tw_wdt_check(void);
 int tw_wdt_disarm_for_flash(void);
+
+/* tw_wanbk.c（斷線自動處理） */
+int tw_wanbk_main(int argc, char **argv);
+void tw_wanbk_check(void);
 
 /* tw_oc.c（自動超頻） */
 int tw_oc_main(int argc, char **argv);
@@ -507,6 +519,8 @@ int  get_mode_radio_rt(void);
 int  is_apcli_wisp_wl(void);
 int  is_apcli_wisp_rt(void);
 int  get_apcli_sta_auto(int is_aband);
+void tw_apcli_start(int is_5g, const char *ssid, const char *psk);
+void tw_apcli_stop(int is_5g);
 char* get_apcli_wisp_ifname(void);
 #if defined (USE_RT3352_MII)
 void check_inic_mii_rebooted(void);

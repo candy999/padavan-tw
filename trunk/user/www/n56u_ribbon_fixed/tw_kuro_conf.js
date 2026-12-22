@@ -205,7 +205,8 @@
 				{ k: '_hijack', t: 'html', l: '積極劫持目前狀態', dep: { 'nv:kuroshio_takeover': 'hijack' }, html: function () { return '<div id="kr-hijack">' + hijackPanel() + '</div>'; } },
 				{ k: 'nv:kuroshio_log', t: 'select', l: '日誌等級', def: 'warn', opts: [['warn', '只記警告與錯誤（建議）'], ['info', '一般'], ['debug', '除錯（很多）']] },
 				/* 3.5.0 起查詢紀錄只在記憶體（不寫系統日誌、不進備份），在「日誌」頁看 */
-				{ k: 'main.query_log', t: 'flag', l: '查詢紀錄常開', def: '0', pro: 1, d: '除錯用。查詢紀錄只在記憶體（不寫進 Flash、不進備份），在「日誌」頁看；平常不用打開，需要時在「日誌」頁暫時開啟（最長 60 分鐘）。' },
+				{ k: 'main.query_log', t: 'flag', l: '查詢紀錄一律保留', def: '0', d: '一直記錄每一筆查詢，出問題時可以回頭查。只放在記憶體（不寫進 Flash、不進備份），重新開機就沒了；記憶體不足時會自動縮短。沒打開時，可以在「日誌」頁暫時開啟（最長 60 分鐘）。' },
+				{ k: 'main.query_log_minutes', t: 'text', l: '查詢紀錄保留幾分鐘', v: K.range(1, 1440), ph: '120', dep: { 'main.query_log': '1' }, d: '1～1440 分鐘。實際能看多久還要看查詢量與記憶體，「日誌」頁會顯示可以回看到幾點。' },
 				{ k: 'main.allow_from', t: 'list', l: '允許查詢的來源', v: 'cidr', ph: '192.168.0.0/16', pro: 1, d: '區網 DNS 只回答這些網段（空白用預設的私有網段）。' }
 			]) + '<p class="tw-small tw-muted">兩種接管方式都由 dnsmasq 照常處理 DHCP 與區網主機名稱，再轉給黑潮 DNS；埠號與資料目錄由韌體決定。</p>');
 
@@ -239,7 +240,10 @@
 				{ k: 'nv:kuroshio_doh', t: 'flag', l: 'DoH／DoH3', def: '0', d: '網址是 https://網域/dns-query。DoH3（HTTP/3）跟著 DoH 一起開。' },
 				{ k: 'nv:kuroshio_doh_port', t: 'text', l: 'DoH 在路由器上的埠', v: 'port', ph: '8443', dep: { 'nv:kuroshio_doh': '1' }, d: '後台通常已經佔用 443，所以預設聽 8443，再由防火牆把外網的埠轉過來。' },
 				{ k: 'nv:kuroshio_wan', t: 'flag', l: '開放給外面使用', def: '0', d: '手機在外面也能用家裡的加密 DNS。誰可以連進來看「連線來源」分頁（預設只開放台灣 IP）；路由器自動開放對應的埠。' },
-				{ k: 'nv:kuroshio_doh_wan_port', t: 'text', l: 'DoH 對外的埠', v: 'port', ph: '443', dep: { 'nv:kuroshio_doh': '1', 'nv:kuroshio_wan': '1' }, d: '外面連這個埠會轉到路由器上的 DoH 埠。預設 443（網址就不用寫埠號）。好友也用這個埠連你（3.6.7 起改了會自動通知好友）。' },
+				{ k: 'nv:kuroshio_doh_wan_port', t: 'text', l: 'DoH 對外的埠', v: 'port', ph: '443', dep: { 'nv:kuroshio_doh': '1', 'nv:kuroshio_wan': '1' }, d: '外面連這個埠會轉到路由器上的 DoH 埠。預設 443（網址就不用寫埠號）。好友也用這個埠連你（DoT、DoQ 另外設），改了會自動通知好友。' },
+				/* 3.6.8：上面還有一台路由器（數據機）轉埠、外面的數字不同時才要填；只影響告訴別人的埠，不改防火牆 */
+				{ k: 'dot.wan_port', t: 'text', l: '對外的 DoT 埠', v: 'port', ph: '853', pro: 1, dep: { 'nv:kuroshio_dot': '1', 'nv:kuroshio_wan': '1' }, d: '上面還有一台路由器轉埠，而且外面的埠不是 853 時才填外面的。好友的連線位址與公開頁會用它。Android「私人 DNS」只能連 853。' },
+				{ k: 'doq.wan_port', t: 'text', l: '對外的 DoQ 埠（UDP）', v: 'port', ph: '853', pro: 1, dep: { 'nv:kuroshio_doq': '1', 'nv:kuroshio_wan': '1' }, d: '同上，好友的連線位址會用它。' },
 				{ k: 'doh.trust_proxy', t: 'flag', l: 'DoH：信任 X-Forwarded-For', def: '0', pro: 1, d: '只有前面還有反向代理時才打開，否則用戶端可以偽造來源 IP。' },
 				{ k: 'doh.tls', t: 'select', l: 'DoH 自己做 TLS', def: 'auto', pro: 1, opts: [['auto', '自動（有憑證就用 TLS）'], ['1', '開啟（一律 TLS）'], ['0', '關閉（純 HTTP，TLS 交給前面的反向代理）']] },
 				{ k: 'doh.host', t: 'text', l: 'DoH 監聽位址', v: 'ip', ph: '0.0.0.0', pro: 1, d: '下面的「多個監聽位址」有填時不使用這一欄。' },
@@ -668,6 +672,14 @@
 			}
 		} }
 	});
+	/* 3.6.8：工具的結果一鍵複製（給 AI），前面加一行名稱與時間 */
+	var COPY = {};
+	function copyBtn(title, text) {
+		var id = title.split('：')[0];
+		COPY[id] = title + '（' + K.time(Date.now(), 'sec') + '）\n' + text;
+		return '<div class="tw-actions" style="margin-top:8px">' + K.btn('複製結果（給 AI）', 'copyOut', { arg: id }) + '</div>';
+	}
+	K.ACT.copyOut = function (id) { return K.copyText(COPY[id] || ''); };
 	window.KURO_FILTER_CHECK = function () {
 		var name = (U.$('kr-check-name').value || '').trim(), out = U.$('kr-check-out');
 		if (!name) return;
@@ -675,7 +687,7 @@
 			if (!r || r.ok === false) { out.innerHTML = K.badge((r && r.error) || '服務沒有回應', 'err'); return; }
 			var x = r.result || {};
 			var verdict = x.action === 'block' ? '會被封鎖' : x.action === 'allow' ? '白名單放行' : '沒有命中任何規則';
-			out.innerHTML = '<p>' + K.badge(verdict, x.action === 'block' ? 'err' : x.action === 'allow' ? 'ok' : 'off') + ' ' + esc((x.rule ? x.rule : '') + (x.tier ? '（' + (x.tier === 'custom' ? '自訂規則' : '訂閱清單') + '）' : '')) + '</p>' + K.pre(JSON.stringify(x, null, 2));
+			out.innerHTML = '<p>' + K.badge(verdict, x.action === 'block' ? 'err' : x.action === 'allow' ? 'ok' : 'off') + ' ' + esc((x.rule ? x.rule : '') + (x.tier ? '（' + (x.tier === 'custom' ? '自訂規則' : '訂閱清單') + '）' : '')) + '</p>' + copyBtn('黑潮 DNS 過濾規則檢查：' + name, '結果：' + verdict + (x.rule ? ' — ' + x.rule : '') + '\n' + JSON.stringify(x, null, 2)) + K.pre(JSON.stringify(x, null, 2));
 		});
 	};
 
@@ -786,7 +798,7 @@
 		/* 3.5.2：積極台灣節點的判斷（suppress、v4-busy 的說明 3.5.2 已經接在整體 text 後面，其他的在這裡另外列一行） */
 		var tfp = tf && typeof tf.text === 'string' && tf.text && !(typeof x.text === 'string' && x.text.indexOf(tf.text) >= 0) ?
 			'<p class="tw-small">' + (tf.decision ? K.badge(tf.decision, 'off') + ' ' : '') + esc(tf.text) + '</p>' : '';
-		out.innerHTML = (typeof x.text === 'string' && x.text ? '<p>' + (x.decision ? K.badge(x.decision, 'off') + ' ' : '') + esc(x.text) + '</p>' : '') + tfp + K.pre(JSON.stringify(x, null, 2));
+		out.innerHTML = (typeof x.text === 'string' && x.text ? '<p>' + (x.decision ? K.badge(x.decision, 'off') + ' ' : '') + esc(x.text) + '</p>' : '') + tfp + copyBtn('黑潮 DNS 網域工具：' + (U.$('kr-cdn-name').value || '').trim(), JSON.stringify(x, null, 2)) + K.pre(JSON.stringify(x, null, 2));
 	}
 
 	/* =====================================================================

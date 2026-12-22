@@ -368,6 +368,7 @@
 
 	struct variable variables_Layer3Forwarding[] = {
 			{"x_DHCPClient", "", NULL, EVM_RESTART_WAN},
+			{"tw_wire_proto", "", NULL, FALSE},
 			{"wan_proto", "", NULL, EVM_RESTART_WAN},
 			{"wan_stb_x", "", NULL, EVM_RESTART_SWITCH_VLAN},
 			{"wan_src_phy", "", NULL, FALSE},
@@ -410,6 +411,8 @@
 
 	struct variable variables_IPConnection[] = {
 			{"sw_mode", "", NULL, EVM_RESTART_REBOOT},
+			{"tw_uplink", "", NULL, 0},	/* padavan-tw：AP 模式怎麼接回主路由器（tw_aplink.c） */
+			{"tw_ap_name", "", NULL, 0},	/* padavan-tw：這台在「多台 AP」的名字 */
 			{"gw_arp_ping", "", NULL, EVM_RESTART_WAN},
 			{"hw_nat_mode", "", NULL, EVM_RESTART_FIREWALL},
 			{"sw_nat_mode", "", NULL, EVM_RESTART_FIREWALL},
@@ -897,6 +900,7 @@
 			{"wl_ldpc", "", NULL, EVM_RESTART_WIFI5},
 			{"wl_stbc", "", NULL, EVM_RESTART_WIFI5},
 			{"wl_sta_ssid", "", NULL, EVM_RESTART_WIFI5},
+			{"wl_sta_bssid", "", NULL, EVM_RESTART_WIFI5},
 			{"wl_sta_auth_mode", "", NULL, EVM_RESTART_WIFI5},
 			{"wl_sta_wpa_mode", "", NULL, EVM_RESTART_WIFI5},
 			{"wl_sta_crypto", "", NULL, EVM_RESTART_WIFI5},
@@ -1423,6 +1427,7 @@
 			{"rt_ldpc", "", NULL, EVM_RESTART_WIFI2},
 			{"rt_stbc", "", NULL, EVM_RESTART_WIFI2},
 			{"rt_sta_ssid", "", NULL, EVM_RESTART_WIFI2},
+			{"rt_sta_bssid", "", NULL, EVM_RESTART_WIFI2},
 			{"rt_sta_auth_mode", "", NULL, EVM_RESTART_WIFI2},
 			{"rt_sta_wpa_mode", "", NULL, EVM_RESTART_WIFI2},
 			{"rt_sta_crypto", "", NULL, EVM_RESTART_WIFI2},

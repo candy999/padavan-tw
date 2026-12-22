@@ -155,7 +155,7 @@ var TW = (function () {
 		return '<span class="tw-dot tw-s-' + s + '" role="img" aria-label="' + esc(label || STATE_LABEL[s]) + '"></span>';
 	}
 	function chip(state, text) {
-		var s = STATE_LABEL[state] ? state : 'unknown';
+		var s = STATE_LABEL[state] || state == 'info' ? state : 'unknown';
 		return '<span class="tw-chip tw-s-' + s + '">' + esc(text || STATE_LABEL[s]) + '</span>';
 	}
 	function worst(states) {
@@ -353,6 +353,12 @@ var TW = (function () {
 	function reveal(id, btn) {
 		var el = $id(id);
 		if (!el) return;
+		/* 密碼輸入框：切換 type，不能動 textContent（畫面上看不出變化） */
+		if (el.tagName == 'INPUT') {
+			el.type = el.type == 'password' ? 'text' : 'password';
+			btn.textContent = el.type == 'password' ? '顯示' : '隱藏';
+			return;
+		}
 		var on = el.getAttribute('data-shown') == '1';
 		el.textContent = on ? '••••••••' : el.getAttribute('data-value');
 		el.setAttribute('data-shown', on ? '0' : '1');
@@ -401,9 +407,10 @@ var TW = (function () {
 			d.className = 'tw-dialog-scrim';
 			d.innerHTML = '<div class="tw-dialog" role="dialog" aria-modal="true" aria-labelledby="tw-dialog-title"></div>';
 			document.body.appendChild(d);
-			d.addEventListener('click', function (e) { if (e.target === d) closeDialog(false); });
-			document.addEventListener('keydown', function (e) { if (e.key == 'Escape' && d.classList.contains('open')) closeDialog(false); });
+			d.addEventListener('click', function (e) { if (e.target === d && !d._sticky) closeDialog(false); });
+			document.addEventListener('keydown', function (e) { if (e.key == 'Escape' && d.classList.contains('open') && !d._sticky) closeDialog(false); });
 		}
+		d._sticky = !!o.sticky;	/* 只會顯示一次的內容：點旁邊、按 Esc 不關 */
 		var box = d.firstChild;
 		var h = '<h2 id="tw-dialog-title">' + esc(o.title) + '</h2>';
 		if (o.body) h += '<div class="tw-dialog-body">' + o.body + '</div>';

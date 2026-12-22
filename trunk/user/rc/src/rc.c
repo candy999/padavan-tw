@@ -759,7 +759,8 @@ init_router(void)
 	load_mmc_modules();
 #endif
 #if defined (USE_USB_SUPPORT)
-	load_usb_modules();
+	if (!tw_ap_lean())
+		load_usb_modules();
 #endif
 #if defined (USE_ATA_SUPPORT)
 	load_ata_modules();
@@ -768,7 +769,8 @@ init_router(void)
 	load_crypto_modules();
 #endif
 #if defined (USE_IPSET)
-	load_ipset_modules();
+	if (!tw_ap_lean())
+		load_ipset_modules();
 #endif
 
 	recreate_passwd_unix(1);
@@ -804,7 +806,8 @@ init_router(void)
 
 	start_dns_dhcpd(is_ap_mode);
 #if defined (APP_SMBD) || defined (APP_NMBD)
-	start_wins();
+	if (!tw_ap_lean())
+		start_wins();
 #endif
 
 	if (!is_ap_mode) {
@@ -827,9 +830,10 @@ init_router(void)
 		return;
 	}
 
-	start_rwfs_optware();
+	if (!tw_ap_lean())
+		start_rwfs_optware();
 
-	if (init_crontab()) {
+	if (!tw_ap_lean() && init_crontab()) {
 		write_storage_to_mtd();
 		restart_crond();
 	}
@@ -837,7 +841,10 @@ init_router(void)
 	nvram_set_int("ntp_ready", 0);
 	system("/usr/bin/copyscripts.sh &");
 	system("/etc/storage/started_script.sh &");
-	system("/usr/bin/autostart.sh &");
+	if (!tw_ap_lean())
+		system("/usr/bin/autostart.sh &");
+	else
+		logmessage("AP mode", "lean mode: only wired, Wi-Fi and the web UI are running");
 }
 
 /*
@@ -952,7 +959,7 @@ handle_notifications(void)
 			restart_dhcpd();
 		}
 #endif
-		else if (!strcmp(entry->d_name, RCN_RESTART_WAN))
+		else if (!strcmp(entry->d_name, RCN_RESTART_WAN) || !strcmp(entry->d_name, "tw_wanbk_wan"))
 		{
 			full_restart_wan();
 		}
@@ -1533,6 +1540,7 @@ static const applet_rc_t applets_rc[] = {
 	{ "tw-stats",		tw_stats_main		},
 	{ "tw-wdt",		tw_wdt_main		},
 	{ "tw-oc",		tw_oc_main		},
+	{ "tw-wanbk",		tw_wanbk_main		},
 	{ "ip-down",		ipdown_main		},
 #if defined (USE_IPV6)
 	{ "ipv6-up",		ipv6up_main		},

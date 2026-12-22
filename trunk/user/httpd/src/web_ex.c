@@ -1246,6 +1246,10 @@ update_variables_ex(int eid, webs_t wp, int argc, char **argv)
 	script = websGetVar(wp, "action_script", "");
 	sid_list = websGetVar(wp, "sid_list", "");
 
+	/* padavan-tw：切換 AP 角色／換上層 Wi-Fi，先存一份現在的設定，連不上時自動還原 */
+	if (!strcmp(action_mode, " Apply ") && !strcmp(websGetVar(wp, "tw_ap_try", ""), "1"))
+		tw_ap_save_prev(strcmp(websGetVar(wp, "sw_mode", nvram_safe_get("sw_mode")), nvram_safe_get("sw_mode")) != 0);
+
 	while ((serviceId = svc_pop_list(sid_list, ';')) != NULL) {
 		sid = 0;
 		while (GetServiceId(sid) != NULL) {
@@ -4444,7 +4448,8 @@ static int
 kuroshio_view_needs_safe(const char *path)
 {
 	static const char *const paths[] = {
-		"/api/trace", "/api/community/invite", "/api/paths", "/api/interfaces", "/api/querylog", NULL
+		"/api/trace", "/api/community/invite", "/api/paths", "/api/interfaces", "/api/querylog",
+		"/api/querylog/marks", "/api/querylog/mark", "/api/filter/allow-temp", "/api/debug/keys", NULL
 	};
 	int i;
 
@@ -4655,6 +4660,51 @@ tw_oc_api_out(const char *url, FILE *stream)
 	init_cgi(NULL);
 }
 
+/*
+ * padavan-tw：斷線自動處理（rc 的 tw-wanbk，docs/WAN-BACKUP.md）的設定與操作
+ *
+ *   POST /tw_bk_api.cgi  act=…   條件同 tw_oc_api.cgi。欄位寫成暫存檔（只有 root 能讀）交給 tw-wanbk 檢查與存檔，
+ *   密碼不會出現在網址或行程列表。狀態用 /tw_api.asp?q=wanbk 讀，不含密碼
+ */
+static void
+tw_bk_api_out(const char *url, FILE *stream)
+{
+	static const char *const keys[] = { "act", "i", "ssid", "psk", "k", "on", "min", "kind", "host", "key", "script", "after", "max" };
+	char tmp[] = "/tmp/tw-bk-XXXXXX", cmd[64], buf[512];
+	int is_post = tw_oc_api_is_post, fd;
+	unsigned int i;
+	size_t len;
+	FILE *fp;
+
+	tw_oc_api_is_post = 0;
+	if (!req_tw_header || strcasecmp(req_fetch_site, "cross-site") == 0 || !tw_oc_same_origin())
+		fputs("{\"ok\":0,\"err\":\"origin\"}", stream);
+	else if (!is_post)
+		fputs("{\"ok\":0,\"err\":\"post\"}", stream);
+	else if (!get_login_safe())
+		fputs("{\"ok\":0,\"err\":\"safe\",\"msg\":\"請從家裡的網路登入再改\"}", stream);
+	else if ((fd = mkstemp(tmp)) < 0 || !(fp = fdopen(fd, "w")))
+		fputs("{\"ok\":0,\"err\":\"exec\"}", stream);
+	else {
+		for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+			const char *v = get_cgi((char *)keys[i]);
+
+			if (v && !strpbrk(v, "\r\n"))
+				fprintf(fp, "%s=%s\n", keys[i], v);
+		}
+		fclose(fp);
+		snprintf(cmd, sizeof(cmd), "/sbin/tw-wanbk api-set %s", tmp);
+		if ((fp = popen(cmd, "r")) != NULL) {
+			while ((len = fread(buf, 1, sizeof(buf), fp)) > 0)
+				fwrite(buf, 1, len, stream);
+			pclose(fp);
+		} else
+			fputs("{\"ok\":0,\"err\":\"exec\"}", stream);
+		unlink(tmp);
+	}
+	init_cgi(NULL);
+}
+
 struct mime_handler mime_handlers[] = {
 	/* cached javascript files w/o translations */
 	{ "jquery.js", "text/javascript", NULL, NULL, do_file, 0 }, // 2012.06 Eagle23
@@ -4687,6 +4737,8 @@ struct mime_handler mime_handlers[] = {
 
 	/* padavan-tw：自動超頻的開始／取消 */
 	{ "tw_oc_api.cgi*", "application/json", no_cache_IE, tw_oc_api_post, tw_oc_api_out, 1 },
+	/* padavan-tw：斷線自動處理的設定 */
+	{ "tw_bk_api.cgi*", "application/json", no_cache_IE, tw_oc_api_post, tw_bk_api_out, 1 },
 
 #if defined(APP_KUROSHIO)
 	/* padavan-tw：黑潮 DNS 管理 API 轉接與學習資料下載 */
@@ -5012,8 +5064,8 @@ ej_tw_api(int eid, webs_t wp, int argc, char **argv)
 		return 0;
 	}
 	/* 系統頁的 CPU 頻率卡片：自動超頻的狀態（rc 的 tw-oc 組 JSON） */
-	if (strcmp(q, "cpuoc") == 0) {
-		fp = popen("/sbin/tw-oc status-json", "r");
+	if (strcmp(q, "cpuoc") == 0 || strcmp(q, "wanbk") == 0) {	/* wanbk：斷線自動處理 */
+		fp = popen(q[0] == 'w' ? "/sbin/tw-wanbk status-json" : "/sbin/tw-oc status-json", "r");
 		if (!fp) {
 			websWrite(wp, "{\"ok\":0}");
 			return 0;
@@ -5023,6 +5075,22 @@ ej_tw_api(int eid, webs_t wp, int argc, char **argv)
 		pclose(fp);
 		return 0;
 	}
+	/* 多台 AP：把離線的 AP 從圖上移除（tw-roamd 讀到檔案後忘掉它；還在線上的會自己再出現） */
+	if (strcmp(q, "apforget") == 0) {
+		char *id = websGetVar(wp, "id", "");
+		FILE *f = NULL;
+
+		if (strlen(id) == 17 && strspn(id, "0123456789ABCDEFabcdef:") == 17)
+			f = fopen("/tmp/tw-roamd.forget", "w");
+		if (f) {
+			fputs(id, f);
+			fclose(f);
+		}
+		return websWrite(wp, "{\"ok\":%s,\"available\":true}", f ? "true" : "false");
+	}
+	/* 多台 AP：掃描附近的 Wi-Fi，一次一個頻段（約 6 秒） */
+	if (strcmp(q, "apscan") == 0)
+		return tw_api_apscan(wp, atoi(websGetVar(wp, "b", "2")) == 5);
 	/* WireGuard 伺服器的裝置連線狀態（J4，tw_api_vpn.c） */
 	if (strcmp(q, "vpn") == 0)
 		return tw_api_vpn(wp);

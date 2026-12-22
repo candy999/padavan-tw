@@ -8,6 +8,7 @@ on:
       - "claude/**"
     paths:
       - "trunk/user/rc/src/tw_roam*"
+      - "trunk/user/rc/src/tw_wanbk*"
       - "trunk/user/rc/tests/**"
       - ".github/workflows/host-tests.yml"
   workflow_dispatch:
@@ -22,3 +23,5 @@ jobs:
             trunk/user/rc
       - name: tw-roamd 模擬測試（同一台裝置留在兩個頻段的表裡）
         run: sh trunk/user/rc/tests/tw-roamd-host-test.sh
+      - name: 斷線自動處理的排程測試
+        run: sh trunk/user/rc/tests/tw-wanbk-host-test.sh

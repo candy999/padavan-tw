@@ -3425,13 +3425,14 @@ NDIS_STATUS	RTMPSetProfileParameters(
 			}
 
 			/*AutoChannelSkipList*/
-			if (RTMPGetKeyParameter("AutoChannelSkipList", tmpbuf, 50, pBuffer, FALSE))
+			if (RTMPGetKeyParameter("AutoChannelSkipList", tmpbuf, 128, pBuffer, FALSE))
 			{		
 				pAd->ApCfg.AutoChannelSkipListNum = delimitcnt(tmpbuf, ";") + 1;
-				if ( pAd->ApCfg.AutoChannelSkipListNum > 10 )
+				/* padavan-tw: the list for Taiwan has 17 channels, 10 was not enough */
+				if ( pAd->ApCfg.AutoChannelSkipListNum > MAX_NUM_OF_CHANNELS )
 				{
-					DBGPRINT(RT_DEBUG_TRACE, ("Your no. of AutoChannelSkipList( %d ) is larger than 10 (boundary)\n",pAd->ApCfg.AutoChannelSkipListNum));
-					pAd->ApCfg.AutoChannelSkipListNum = 10;
+					DBGPRINT(RT_DEBUG_TRACE, ("Your no. of AutoChannelSkipList( %d ) is larger than %d (boundary)\n",pAd->ApCfg.AutoChannelSkipListNum, MAX_NUM_OF_CHANNELS));
+					pAd->ApCfg.AutoChannelSkipListNum = MAX_NUM_OF_CHANNELS;
 				}
 						
 				for (i = 0, macptr = rstrtok(tmpbuf,";"); macptr ; macptr = rstrtok(NULL,";"), i++)

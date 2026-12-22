@@ -435,7 +435,8 @@ ww_check(int ext_ok)
 	long now = mono_ms() / 1000;
 	int sec, gap;
 
-	if (nvram_match("tw_wan_watch", "0") || get_ap_mode() || get_wan_proto(0) == IPV4_WAN_PROTO_IPOE_STATIC) {
+	/* 斷線自動處理（tw_wanbk.c）開著時由它負責，兩邊不要同時重連 */
+	if (nvram_match("tw_wan_watch", "0") || nvram_match("tw_bk_enable", "1") || get_ap_mode() || get_wan_proto(0) == IPV4_WAN_PROTO_IPOE_STATIC) {
 		g_ww.state = WW_OFF;
 		g_ww.bad_since = 0;
 		return;
