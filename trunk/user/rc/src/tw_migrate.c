@@ -11,7 +11,7 @@
 
 #include "rc.h"
 
-#define TW_DEFAULTS_VER_NOW	5	/* 跟 defaults.c 的 tw_defaults_ver 一致 */
+#define TW_DEFAULTS_VER_NOW	6	/* 跟 defaults.c 的 tw_defaults_ver 一致 */
 
 struct tw_mig {
 	const char *name;
@@ -62,6 +62,12 @@ static const struct tw_mig tw_mig_v5[] = {
 	{ NULL, NULL, NULL, NULL }
 };
 
+static const struct tw_mig tw_mig_v6[] = {
+	/* 從別的 Padavan 刷過來會沿用簡體介面（2026-12-23 小米 Mini 遇到）；要用簡體的，換一次之後可以再選回來 */
+	{ "preferred_lang", "CN", "TW", "後台語言從簡體中文改成繁體中文" },
+	{ NULL, NULL, NULL, NULL }
+};
+
 static const struct {
 	int ver;
 	const struct tw_mig *tab;
@@ -71,6 +77,7 @@ static const struct {
 	{ 3, tw_mig_v3 },
 	{ 4, tw_mig_v4 },
 	{ 5, tw_mig_v5 },
+	{ 6, tw_mig_v6 },
 };
 
 /* 這時 syslogd 還沒啟動，先記下來，start_logger() 之後由 tw_migrate_log() 寫進系統記錄 */

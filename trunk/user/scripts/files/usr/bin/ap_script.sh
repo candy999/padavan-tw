@@ -1,41 +1,41 @@
 #!/bin/sh
 #/etc/storage/ap_script.sh
-# 修复/tmp/apc.lock一直存在，无法启动检查进程
-# 避免多次启动检查进程/etc/storage/sh_ezscript.sh
-# 每隔15秒检查AP中断/连接(之前是63秒)
+# 修復/tmp/apc.lock一直存在，無法啟動檢查程序
+# 避免多次啟動檢查程序/etc/storage/sh_ezscript.sh
+# 每隔15秒檢查AP中斷/連線(之前是63秒)
 
-# AP中继连接守护功能。【0】 Internet互联网断线后自动搜寻；【1】 当中继信号断开时启动自动搜寻。
+# AP中繼連線守護功能。【0】網際網路斷線後自動搜尋；【1】 當中繼訊號斷開時啟動自動搜尋。
 nvram set ap_check=0
 
-# AP连接成功条件，【0】 连上AP即可，不检查是否联网；【1】 连上AP并连上Internet互联网。
+# AP連線成功條件，【0】 連上AP即可，不檢查能不能上網；【1】 連上AP並連上網際網路。
 nvram set ap_inet_check=0
 
-# 【0】 自动搜寻AP，成功连接后停止搜寻；大于等于【10】时则每隔【N】秒搜寻(无线网络会瞬断一下)，直到连上最优先信号。
+# 【0】 自動搜尋AP，成功連線後停止搜尋；大於等於【10】時則每隔【N】秒搜尋(無線網路會瞬斷一下)，直到連上最優先訊號。
 nvram set ap_time_check=0
 
-# 如搜寻的AP不联网则列入黑名单/tmp/apblack.txt 功能 【0】关闭；【1】启动
-# 控制台输入【echo "" > /tmp/apblack.txt】可以清空黑名单
+# 如搜尋的AP不能上網則列入黑名單/tmp/apblack.txt 功能 【0】關閉；【1】啟動
+# 終端機輸入【echo "" > /tmp/apblack.txt】可以清空黑名單
 nvram set ap_black=0
 
-# 自定义分隔符号，默认为【@】，注意:下面配置一同修改
+# 自定義分隔符號，預設為【@】，注意:下面配置一同修改
 nvram set ap_fenge='@'
 
-# 搜寻AP排序设置【0】从第一行开始（第一行的是最优先信号）；【1】不分顺序自动连接最强信号
+# 搜尋AP排序設定【0】從第一行開始（第一行的是最優先訊號）；【1】不分順序自動連線最強訊號
 nvram set ap_rule=0
 
-# 【自动切换中继信号】功能 填写配置参数启动
+# 【自動切換中繼訊號】功能 填寫配置參數啟動
 cat >/tmp/ap2g5g.txt <<-\EOF
-# 中继AP配置填写说明：
-# 各参数用【@】分割开，如果有多个信号可回车换行继续填写即可(从第一行的参数开始搜寻)【第一行的是最优先信号】
-# 搜寻时无线网络会瞬断一下
-# 参数说明：
+# 中繼AP配置填寫說明：
+# 各參數用【@】分開，如果有多個訊號可按 Enter 換行繼續填寫即可(從第一行的參數開始搜尋)【第一行的是最優先訊號】
+# 搜尋時無線網路會瞬斷一下
+# 參數說明：
 # ①2.4Ghz或5Ghz："2"=【2.4Ghz】"5"=【5Ghz】
-# ②无线AP工作模式："3"=【AP-Client（AP被禁用）】"4"=【AP-Client + AP】（不支持WDS）
-# ③无线AP-Client角色： "0"=【LAN bridge】"1"=【WAN (Wireless ISP)】
-# ④中继AP 的 SSID："ASUS"
-# ⑤中继AP 密码："1234567890"
-# ⑥中继AP 的 MAC地址："20:76:90:20:B0:F0"【SSID有中文时需填写，不限大小写】
-# 下面是信号填写例子：（删除前面的#可生效）
+# ②無線AP工作模式："3"=【AP-Client（AP被禁用）】"4"=【AP-Client + AP】（不支援WDS）
+# ③無線AP-Client角色： "0"=【LAN bridge】"1"=【WAN (Wireless ISP)】
+# ④中繼AP 的 SSID："ASUS"
+# ⑤中繼AP 密碼："1234567890"
+# ⑥中繼AP 的 MAC 位址："20:76:90:20:B0:F0"【SSID有中文時需填寫，不限大小寫】
+# 下面是訊號填寫例子：（刪除前面的#可生效）
 #2@4@1@ASUS@1234567890
 #2@4@1@ASUS_中文@1234567890@34:bd:f9:1f:d2:b1
 #2@4@1@ASUS3@1234567890@34:bd:f9:1f:d2:b0
@@ -56,13 +56,13 @@ if [ -f /tmp/ap2g5g ] ; then
 cat >/tmp/sh_apauto.sh <<-\EOF
 #!/bin/sh
 [ "$1" = "crontabs" ] && sleep 15
-logger -t "【AP 中继】" "连接守护启动"
+logger -t "【AP 中繼】" "連線守護啟動"
 while [ -s /tmp/ap2g5g ]; do
 # [2023-1-11] check if ap_script.sh / sh_ezscript.sh exists
 ap_script_num=$(ps | grep -E "[a]p_script.sh" | wc -l)
 sh_ezscript_num=$(ps | grep -E "[s]h_ezscript.sh" | wc -l)
 if [[ $ap_script_num == "0" && $ap_script_num == "0" ]]; then
-  #logger -t "【移除apc.lock】" "没有找到中继检查进程"
+  #logger -t "【移除apc.lock】" "沒有找到中繼檢查程序"
   rm -f /tmp/apc.lock
 fi
 
@@ -72,14 +72,14 @@ radio5_apcli=`nvram get radio5_apcli`
 [ -z $radio5_apcli ] && radio5_apcli="apclii0"
   ap_check=`nvram get ap_check`
   if [[ "$ap_check" == 1 ]] && [ ! -f /tmp/apc.lock ] ; then
-  #【1】 当中继信号断开时启动自动搜寻
+  #【1】 當中繼訊號斷開時啟動自動搜尋
   a2=`ifconfig | grep $radio2_apcli`
   sleep 1
   a5=`ifconfig | grep $radio5_apcli`
   sleep 1
   [ "$a2" = "" -a "$a5" = "" ] && ap=1 || ap=0
   if [ "$ap" = "1" ] ; then
-    logger -t "【AP 中继】" "连接中断，启动自动搜寻"
+    logger -t "【AP 中繼】" "連線中斷，啟動自動搜尋"
     [ $sh_ezscript_num == "0" ] && /etc/storage/sh_ezscript.sh connAPSite_scan &
     sleep 10
   fi
@@ -99,7 +99,7 @@ radio5_apcli=`nvram get radio5_apcli`
     [ ! -z "$rtwlt_sta_bssid_1" ] && [ ! -z "$rtwlt_sta_bssid" ] && [ "$rtwlt_sta_bssid_1" == "$rtwlt_sta_bssid" ] && ap_time_check=0
     if [ "$ap_time_check" -ge 9 ] && [ ! -f /tmp/apc.lock ] ; then
     
-    logger -t "【连接 AP】" "$ap_time_check 秒后,自动搜寻 ap ,直到连上最优先信号 $rtwlt_sta_ssid_1 "
+    logger -t "【連線 AP】" "$ap_time_check 秒後,自動搜尋 ap ,直到連上最優先訊號 $rtwlt_sta_ssid_1 "
     sleep $ap_time_check
     [ $sh_ezscript_num == "0" ] && /etc/storage/sh_ezscript.sh connAPSite_scan &
 
@@ -107,7 +107,7 @@ radio5_apcli=`nvram get radio5_apcli`
     fi
   fi
   if [[ "$ap_check" == 0 ]] && [ ! -f /tmp/apc.lock ] ; then
-    #【2】 Internet互联网断线后自动搜寻
+    #【2】網際網路斷線後自動搜尋
     # padavan-tw：原本只 ping 阿里 DNS 223.5.5.5（中國大陸，跨境路由慢會被誤判成沒網路）；改成 Cloudflare，不通再試 Google
     ping_text=`ping -4 1.1.1.1 -c 1 -w 4 -q`
     echo "$ping_text" | grep -q "round-trip" || ping_text=`ping -4 8.8.8.8 -c 1 -w 4 -q`
@@ -116,7 +116,7 @@ radio5_apcli=`nvram get radio5_apcli`
     if [ ! -z "$ping_time" ] ; then
     echo "online"
     else
-    echo "Internet互联网断线后自动搜寻"
+    echo "網際網路斷線後自動搜尋"
     [ $sh_ezscript_num == "0" ] && /etc/storage/sh_ezscript.sh connAPSite_scan &
     sleep 10
     fi

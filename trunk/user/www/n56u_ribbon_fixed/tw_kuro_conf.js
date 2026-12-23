@@ -143,9 +143,9 @@
 		if (d.ok) {
 			var P = { h2: 'DoH', h3: 'DoH3', dot: 'DoT', doq: 'DoQ' };
 			return K.badge('發布中（DHCPv4 選項 162）', 'ok') + '<p class="tw-small">網域（ADN）：' + esc(d.adn || '-') + '</p>' +
-				K.table(['優先順序', '協議', '埠號', '位址', '路徑'], [].concat(d.protocols || []).map(function (x) {
+				K.table(['優先順序', '協定', '埠號', '位址', '路徑'], [].concat(d.protocols || []).map(function (x) {
 					return [esc(x.priority), esc([].concat(x.alpn || []).map(function (a) { return P[a] || a; }).join(' + ')), esc(x.port), esc([].concat(x.addrs || []).join('、') || '-'), esc(x.dohpath || '-')];
-				}), '沒有協議');
+				}), '沒有協定');
 		}
 		return K.badge('目前沒有發布', 'off') + ' <span id="kuroshio-dnr-reason">' + esc(d.reason || '原因不明') + '</span>';
 	}
@@ -197,7 +197,7 @@
 			var h = '';
 			h += K.card('服務', K.fields([
 				{ k: 'nv:kuroshio_enable', t: 'flag', l: '啟用黑潮 DNS', def: '0', d: '開啟後由路由器的 DNS（dnsmasq）轉給黑潮 DNS；黑潮 DNS 沒有回應時會自動暫時改用業者 DNS，不會斷網。' },
-				{ k: 'main.ddr', t: 'flag', l: '自動發現（DDR）', def: '0', d: '區網裝置（Windows 11、iPhone、Mac）會自動改用 DoH / DoT / DoQ 加密連線，不用手動設定。需要設定網域並開啟至少一種加密協議。' },
+				{ k: 'main.ddr', t: 'flag', l: '自動發現（DDR）', def: '0', d: '區網裝置（Windows 11、iPhone、Mac）會自動改用 DoH / DoT / DoQ 加密連線，不用手動設定。需要設定網域並開啟至少一種加密協定。' },
 				{ k: 'main.dnr', t: 'flag', l: '用 DHCP 通知加密 DNS（DNR）', def: '1', d: 'RFC 9463：在 DHCP 裡告訴區網裝置這台路由器有加密 DNS，裝置不用先查詢就能改用加密連線。要有綁定網域、涵蓋網域的有效憑證才會發布；條件不符就不發。' },
 				{ k: '_dnr', t: 'html', l: 'DNR 目前狀態', html: function () { return '<div id="kr-dnr">' + dnrPanel() + '</div>'; } },
 				{ k: 'nv:kuroshio_takeover', t: 'select', l: 'DNS 接管方式', def: '', opts: [['', 'dnsmasq 上游（建議）'], ['hijack', '積極劫持（IPv4＋IPv6）']],
