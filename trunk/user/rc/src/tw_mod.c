@@ -29,8 +29,7 @@
 #include <sys/ioctl.h>
 #include <net/if.h>
 #include <arpa/inet.h>
-#include <linux/if_packet.h>
-#include <linux/if_ether.h>
+#include <netinet/in.h>
 #include <linux/filter.h>
 
 #include "rc.h"
@@ -58,42 +57,38 @@ twmod_enabled(void)
 	return nvram_get_int("tw_mod_auto") == 1 && !get_ap_mode();
 }
 
-/* 只收 UDP 目的埠 67（DHCP 伺服器）：tcpdump -dd 'udp dst port 67'（IPv4，不含分段） */
+/*
+ * 只收送到本機、UDP 目的埠 67（DHCP 伺服器）的封包。
+ *
+ * 用 AF_INET 的 raw socket，不用 AF_PACKET（2026-12-24 改）：AF_PACKET 綁在 br0、協定 ETH_P_IP 時，
+ * 每一個從 br0 進來的 IPv4 封包都會同時交給這個 socket 和 IP 層。核心交給 IP 層的那份因為「有別人也拿著」
+ * 要先複製 skb；之後 NAT 要改標頭，又得把整個封包的資料複製一份。過濾器把封包丟掉也省不了這些成本。
+ * 小米 Mini（5.10、不加速、有線）實測：有這個 socket 時 83 Mbps／CPU 90～96%，關掉後 91 Mbps（線路上限）／CPU 55～61%；
+ * 上傳、Wi-Fi 進來的流量、路由器自己收的 DNS 查詢都受影響，4.4 與 5.10 都一樣（SFE、硬體 NAT 接手的連線不經過這裡）。
+ * raw socket 只會拿到「送到本機的 UDP」的副本（DHCP 廣播與續約都算），轉送的封包完全不經過它。
+ * 收到的資料從 IP 標頭開始（沒有乙太網路標頭），機上盒的 MAC 從 DHCP 的 chaddr 取。
+ */
 static int
 twmod_open(void)
 {
+	/* 從 IP 標頭算起：不是分段、目的埠 67 才收 */
 	struct sock_filter code[] = {
-		{ 0x28, 0, 0, 0x0000000c },
-		{ 0x15, 0, 8, 0x00000800 },
-		{ 0x30, 0, 0, 0x00000017 },
-		{ 0x15, 0, 6, 0x00000011 },
-		{ 0x28, 0, 0, 0x00000014 },
-		{ 0x45, 4, 0, 0x00001fff },
-		{ 0xb1, 0, 0, 0x0000000e },
-		{ 0x48, 0, 0, 0x00000010 },
-		{ 0x15, 0, 1, 0x00000043 },
+		{ 0x28, 0, 0, 0x00000006 },	/* ldh [6]：旗標與分段位移 */
+		{ 0x45, 4, 0, 0x00001fff },	/* 是分段（位移不為 0）→ 不收 */
+		{ 0xb1, 0, 0, 0x00000000 },	/* ldxb 4*([0]&0xf)：IP 標頭長度 */
+		{ 0x48, 0, 0, 0x00000002 },	/* ldh [x+2]：UDP 目的埠 */
+		{ 0x15, 0, 1, 0x00000043 },	/* 67 才收 */
 		{ 0x06, 0, 0, 0x00040000 },
 		{ 0x06, 0, 0, 0x00000000 },
 	};
 	struct sock_fprog prog = { sizeof(code) / sizeof(code[0]), code };
-	struct sockaddr_ll sll;
-	int fd, ifindex;
+	int fd;
 
-	ifindex = if_nametoindex(IFNAME_BR);
-	if (ifindex <= 0)
-		return -1;
-	fd = socket(AF_PACKET, SOCK_RAW, htons(ETH_P_IP));
+	fd = socket(AF_INET, SOCK_RAW, IPPROTO_UDP);
 	if (fd < 0)
 		return -1;
-	if (setsockopt(fd, SOL_SOCKET, SO_ATTACH_FILTER, &prog, sizeof(prog)) < 0) {
-		close(fd);
-		return -1;
-	}
-	memset(&sll, 0, sizeof(sll));
-	sll.sll_family = AF_PACKET;
-	sll.sll_protocol = htons(ETH_P_IP);
-	sll.sll_ifindex = ifindex;
-	if (bind(fd, (struct sockaddr *)&sll, sizeof(sll)) < 0) {
+	if (setsockopt(fd, SOL_SOCKET, SO_ATTACH_FILTER, &prog, sizeof(prog)) < 0 ||
+	    setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, IFNAME_BR, strlen(IFNAME_BR) + 1) < 0) {
 		close(fd);
 		return -1;
 	}
@@ -110,7 +105,7 @@ twmod_close(void)
 	twmod_fd = -1;
 }
 
-/* DHCP DISCOVER／REQUEST 而且 option 60 以 CHT- 開頭：回傳 1，並帶出 MAC 與 Vendor Class */
+/* DHCP DISCOVER／REQUEST 而且 option 60 以 CHT- 開頭：回傳 1，並帶出 MAC 與 Vendor Class。p 從 IP 標頭開始 */
 static int
 twmod_parse(const unsigned char *p, int len, unsigned char *mac, char *vendor, size_t vlen)
 {
@@ -118,10 +113,12 @@ twmod_parse(const unsigned char *p, int len, unsigned char *mac, char *vendor, s
 	const unsigned char *d, *o, *end;
 	char vc[48] = {0};
 
-	if (len < 14 + 20 + 8 + 240)
+	if (len < 20 + 8 + 240)
 		return 0;
-	ihl = (p[14] & 0x0f) * 4;
-	d = p + 14 + ihl + 8;			/* BOOTP */
+	ihl = (p[0] & 0x0f) * 4;
+	if (ihl < 20)
+		return 0;
+	d = p + ihl + 8;			/* BOOTP */
 	end = p + len;
 	if (d + 240 > end || d[0] != 1)		/* op = BOOTREQUEST */
 		return 0;
