@@ -35,7 +35,7 @@ CR660x)
 MI-MINI)                                            # 小米 Mini：MT7620A 單核心，有線網路用 raeth_mt7620
 	DTS=mi-mini
 	SOC=mt7620
-	WIFI_DRV="mt76x2 mt76x2_ap"
+	WIFI_DRV="mt76x2 mt76x2_ap mt76x3"   # mt76x3 不編，只是 Kconfig 會引用
 	WIFI_AP="mt76x2_ap"
 	WIFI_GLUE=wireless-mediatek.Kconfig
 	;;

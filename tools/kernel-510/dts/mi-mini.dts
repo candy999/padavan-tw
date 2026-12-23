@@ -26,17 +26,17 @@
 		compatible = "gpio-leds";
 
 		blue {
-			label = "blue";
+			label = "power";
 			gpios = <&gpio1 0 GPIO_ACTIVE_LOW>;
 		};
 
 		yellow {
-			label = "yellow";
+			label = "power_2";
 			gpios = <&gpio1 2 GPIO_ACTIVE_LOW>;
 		};
 
 		red {
-			label = "red";
+			label = "power_3";
 			gpios = <&gpio1 5 GPIO_ACTIVE_LOW>;
 		};
 	};
