@@ -1,5 +1,7 @@
 # padavan-tw：小米 Mini 在 5.10 的機型設定，疊在 mt7620.fragment 之後（最優先）
 CONFIG_DTB_TW_MI_MINI=y
+# CPU 鎖在晶片上限 620 MHz（bootloader 給 580；2026-12-23 實測快 7%）
+CONFIG_MT7620_CPU_620MHZ=y
 # 有線：晶片內建 100M 交換器；硬體 IGMP 過濾（跟 4.4 相同）
 CONFIG_GE1_MAC_ESW=y
 CONFIG_RAETH_ESW=y

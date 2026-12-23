@@ -153,7 +153,7 @@ jobs:
           case "${{ matrix.board }}" in
           NEWIFI3) board_syms="DTB_TW_NEWIFI3=y JFFS2_FS=y"; FW_PART=$((0x17b0000)) ;;
           CR660x)  board_syms="DTB_TW_CR660X=y MTD_NAND_MT7621=y MTD_UBI=y UBIFS_FS=y MT7915_AP=y"; FW_PART=$((0x1800000)) ;;
-          MI-MINI) board_syms="DTB_TW_MI_MINI=y RALINK_MT7620=y RAETH_ESW=y RAETH_NAPI=y SPI_RT2880=y MT76X2_AP=m FIRST_IF_MT7620=y USB_EHCI_HCD_PLATFORM=m"; FW_PART=$((0xf30000)) ;;
+          MI-MINI) board_syms="DTB_TW_MI_MINI=y RALINK_MT7620=y RAETH_ESW=y RAETH_NAPI=y SPI_RT2880=y MT76X2_AP=m FIRST_IF_MT7620=y MT7620_CPU_620MHZ=y USB_EHCI_HCD_PLATFORM=m"; FW_PART=$((0xf30000)) ;;
           esac
           LOADA=80001000
           if [ "${{ matrix.board }}" = MI-MINI ]; then LOADA=80000000; else board_syms="$board_syms RAETH_MT7621_NAPI=y RA_HW_NAT=m PCI_MT7621=y PSTORE_RAM=y"; fi
