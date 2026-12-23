@@ -179,7 +179,12 @@ dl_handle_link_wisp(void)
 
 	if (dl_status_wisp_old != dl_status_wisp) {
 		dl_status_wisp_old = dl_status_wisp;
-		
+
+		/* padavan-tw：用 Wi-Fi 上網，剛接上（或換了一台 AP）就馬上要位址，
+		 * 不然要等 DHCP 用戶端下次重試，最久 30 秒 */
+		if (dl_status_wisp)
+			renew_udhcpc_wan(0);
+
 		front_led_wan = nvram_get_int("front_led_wan");
 		if (front_led_wan == 2) {
 			int dl_state = (dl_status_wisp && has_wan_gw4() && has_wan_ip4(1)) ? 1 : 0;
@@ -240,8 +245,21 @@ dl_on_timer(void)
 		if (phy_status_port_link_lan_all(&phy_link) == 0)
 			dl_status_lan = phy_link;
 		
-		if (is_ap_mode)
+		if (is_ap_mode) {
+			static int up_old = -1;
+			int p, up = 0;
+
 			dl_status_lan |= dl_status_wan;
+			/* padavan-tw：有孔剛接上線（接著的孔變多）→ 先把無線中繼移出 br0（tw_aplink.c） */
+			for (p = 0; p < 5; p++) {
+				unsigned int on = 0;
+				if (phy_status_port_link(p, &on) == 0 && on)
+					up++;
+			}
+			if (up_old >= 0 && up > up_old)
+				tw_apcli_cable_up();
+			up_old = up;
+		}
 		
 		if (!dl_initialized)
 			dl_initialized = 1;

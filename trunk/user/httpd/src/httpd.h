@@ -220,6 +220,9 @@ extern void do_kuroshio_import_post(const char *url, FILE *stream, int clen, cha
 
 // tw_api_vpn.c（padavan-tw：/tw_api.asp?q=vpn，WireGuard 伺服器的裝置連線狀態）
 extern int tw_api_vpn(webs_t wp);
+// ralink.c（padavan-tw：多台 AP，docs/MULTI-AP.md）
+extern int tw_api_apscan(webs_t wp, int is_aband);
+extern void tw_ap_save_prev(int reboot);
 
 // web_ex.c
 extern void nvram_commit_safe(void);

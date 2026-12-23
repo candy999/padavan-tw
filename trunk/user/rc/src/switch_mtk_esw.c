@@ -346,7 +346,7 @@ static int show_usage(char *cmd)
 	"\n"
 	"   40 [0x25252525]  Full reset and reinit switch\n"
 	"   41 [MASK] [0|1]  Set power off/on for ports mask\n"
-	"   42 [W|L]  [0|1]  Set power off/on for WAN or LAN ports\n"
+	"   42 [1|0]  [0|1]  Set power off/on for WAN (1) or LAN (0) ports\n"
 	"   43               Clear switch L2 MAC table\n"
 	"\n"
 	"   50 [0..8] [0..3] Config WAN bridge mode and isolation\n"

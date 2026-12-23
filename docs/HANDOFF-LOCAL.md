@@ -222,6 +222,12 @@ git pull
   - 驗證 ①`kuroshio check-path`：一般 DNS 是否判成被接走、攔截者是誰、IPv6 判斷是否符合實際（主路由器也升 3.3.6 時應認出是黑潮——主路由器由使用者決定）②狀態頁／`/api/status` 的 `network.path`、`warnings` ③手動評測一次，提供 `/media/kuroshio/kuroshio/state/benchmark-last/`（judge.log、eliminated.csv、upstreams.json）與 `blacklist-suspects.json`；`upstreams.json` 的 `pathSkipped` 應有 `plain-intercepted` 約 300（沒 IPv6 時另有 `ipv6-unavailable`）④沒有 IPv6 的期間 syslog 不應再有 `sendmsg error: AddrNotAvailable` ⑤評測記憶體高點 `memory.jobs.lastBenchmark.processPeakRssBytes` 跟 3.3.3 比（預期較低）
   - 評測很吃 CPU，不要跟 Wi-Fi 測試同時跑
 
+### 5.7.1 5.10 效能調查（2026-12-23，CR6608）
+- **查程式吃 CPU 先看浮點模擬**：掛 debugfs 後看 `mips/fpuemustats/emulated`、`ds_emul` 壓測前後的差。工具鏈是硬浮點、MT7621 沒有 FPU；5.10 的延遲槽模擬要寫使用者記憶體、清指令快取，比 4.4 貴。新的常駐程式不要用 `double`／`float`。
+- 已排除：執行緒化 NAPI、RPS、fq_codel、TWQ_OUT 標記、記憶體 cgroup、固定來源埠、clocksource／vDSO；綁核只多約 5%。
+- NAT 沒有單一熱點；硬體 NAT 對有線 IPv4、IPv6 都有效（約 515 Mbps、CPU 3～4%）。
+- 核心熱點取樣：分支 `bench/dns-path`（`CONFIG_PROFILING`，只供診斷）與 `tools/bench/`；量測腳本在本機 `核心移植試編/吞吐量-5.10/1223對照/`。
+
 ### 5.8 維護與發布（ROADMAP A、B 章）
 - ~~A6 miniupnpd 2.0 → 2.3.x~~：2.3.7 已完成（4750c57，D3 實機）
 - A8 定期同步 TurBoTse（上游設定檔不改；衝突多在 `www`、`rc`）

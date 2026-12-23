@@ -152,6 +152,11 @@ reset_wan_vars(void)
 	set_wan_unit_param(unit, "proto");
 	set_wan_unit_param(unit, "dnsenable_x");
 	set_wan_unit_param(unit, "vci");
+	if (*nvram_safe_get("tw_bk_if")) {	/* 斷線備援：走手機時一律自動取得 IP 與 DNS */
+		set_wan_unit_value(unit, "proto", "dhcp");
+		set_wan_unit_value(unit, "dnsenable_x", "1");
+		set_wan_unit_value(unit, "vci", "");
+	}
 	set_wan_unit_param(unit, "hostname");
 	set_wan_unit_param(unit, "auth_mode");
 	set_wan_unit_param(unit, "auth_user");
@@ -563,9 +568,11 @@ config_apcli_wisp(void)
 
 	man_ifname = get_man_ifname(unit);
 	if (strlen(man_ifname) > 0 && !is_man_wisp(man_ifname)) {
+		nvram_set_temp("tw_bk_wire", man_ifname);	/* 斷線備援：背景測網路線要用的介面 */
 		ifconfig(man_ifname, IFUP, "0.0.0.0", NULL);
 #if defined (USE_SINGLE_MAC)
-		ifconfig(man_ifname, 0, "0.0.0.0", NULL);
+		if (!*nvram_safe_get("tw_bk_if"))
+			ifconfig(man_ifname, 0, "0.0.0.0", NULL);
 #endif
 	}
 
@@ -838,6 +845,8 @@ start_wan(void)
 {
 	int unit, wan_proto;
 	char *wan_ifname;
+
+	nvram_set_temp("tw_bk_pause", "");
 
 	/* Create links */
 	create_cb_links();
@@ -1555,6 +1564,7 @@ manual_wan_disconnect(void)
 	int wan_proto;
 
 	logmessage(LOGNAME, "Perform WAN %s %s", "manual", "disconnect");
+	nvram_set_temp("tw_bk_pause", "1");	/* 使用者自己中斷：斷線自動處理不要接手 */
 
 	if (get_ap_mode())
 		return;
@@ -1643,7 +1653,7 @@ notify_on_internet_state_changed(int has_internet, long elapsed)
 {
 	const char *script_inet = SCRIPT_INTERNET_STATE;
 
-	if (!has_internet && !get_ap_mode()) {
+	if (!has_internet && !get_ap_mode() && !nvram_match("tw_bk_enable", "1")) {	/* 斷線自動處理開著時由它負責 */
 		int fail_action = nvram_safe_get_int("di_lost_action", 0, 0, 3);
 		switch (fail_action)
 		{

@@ -1,0 +1,62 @@
+{
+ "available": true,
+ "on": true,
+ "state": "search",
+ "list": [
+  {
+   "ssid": "店長的 iPhone",
+   "test": "ok",
+   "last_ts": -172800
+  },
+  {
+   "ssid": "Pixel 小美",
+   "test": "ok",
+   "last_ts": 0
+  },
+  {
+   "ssid": "公司備用機",
+   "test": "",
+   "last_ts": 0
+  }
+ ],
+ "tries": 9,
+ "wire": {
+  "why": "等 ONU 開機，已等 1 分鐘（最多 10 分鐘）",
+  "down_s": 420,
+  "next_s": 20,
+  "steps": [
+   [
+    "redial",
+    "fail"
+   ],
+   [
+    "port",
+    "fail"
+   ],
+   [
+    "onu",
+    "run"
+   ]
+  ],
+  "probe": "電信端還沒有回應"
+ },
+ "hold_min": 0,
+ "sw": {
+  "wire": true,
+  "phone": true,
+  "onu": true,
+  "reboot": false
+ },
+ "phone_min": 1,
+ "onu": {
+  "kind": "shelly",
+  "host": "192.168.2.50",
+  "ok": true,
+  "after": 5,
+  "off": 30,
+  "wait": 10,
+  "max": 3,
+  "last_ts": -172800,
+  "key": true
+ }
+}

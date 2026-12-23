@@ -1,0 +1,66 @@
+{
+ "available": true,
+ "on": true,
+ "state": "back",
+ "list": [
+  {
+   "ssid": "店長的 iPhone",
+   "test": "ok",
+   "last_ts": -172800
+  },
+  {
+   "ssid": "Pixel 小美",
+   "test": "ok",
+   "last_ts": 0
+  },
+  {
+   "ssid": "公司備用機",
+   "test": "",
+   "last_ts": 0
+  }
+ ],
+ "cur": "店長的 iPhone",
+ "band": 2,
+ "rssi": -61,
+ "used_s": 130,
+ "wire": {
+  "why": "",
+  "down_s": 1700,
+  "next_s": 20,
+  "steps": [
+   [
+    "redial",
+    "fail"
+   ],
+   [
+    "port",
+    "fail"
+   ],
+   [
+    "onu",
+    "ok"
+   ]
+  ],
+  "probe": ""
+ },
+ "hold_min": 0,
+ "back_s": 0,
+ "sw": {
+  "wire": true,
+  "phone": true,
+  "onu": true,
+  "reboot": false
+ },
+ "phone_min": 1,
+ "onu": {
+  "kind": "shelly",
+  "host": "192.168.2.50",
+  "ok": true,
+  "after": 5,
+  "off": 30,
+  "wait": 10,
+  "max": 3,
+  "last_ts": -172800,
+  "key": true
+ }
+}

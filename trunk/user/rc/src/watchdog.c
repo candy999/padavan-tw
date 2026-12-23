@@ -286,7 +286,7 @@ tw_igmpproxy_check(void)
 static void
 tw_stats_check(void)
 {
-	int on = !nvram_match("tw_stats_enable", "0");
+	int on = !nvram_match("tw_stats_enable", "0") && !tw_ap_lean();
 	int running = pids("tw-stats");
 
 	if (on && !running)
@@ -667,11 +667,15 @@ watchdog_on_timer(void)
 	tw_igmpproxy_check();
 	tw_nat66_check();
 	tw_wifi_bpdu_check();
+	tw_apcli_check();
+	tw_apcli_keep();
+	tw_ap_try_check();
 	tw_mod_check();
 	tw_pause_check();
 	tw_wdt_check();
 	tw_lan_wd_check();
 	tw_oc_check();
+	tw_wanbk_check();
 
 	/* update kernel timezone daylight */
 	setkernel_tz();

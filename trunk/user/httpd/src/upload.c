@@ -27,6 +27,7 @@
 #include <sys/mman.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <sys/vfs.h>
 #include <sys/reboot.h>
 
 #include <image.h>
@@ -347,6 +348,19 @@ do_upgrade_fw_post(const char *url, FILE *stream, int clen, char *boundary)
 
 	/* reclaim RAM from caches */
 	fput_int("/proc/sys/vm/drop_caches", 1);
+
+	/* padavan-tw：/tmp 放不下就自動加大（原本要使用者看到錯誤後自己按「擴大 /tmp」再上傳一次） */
+	{
+		struct statfs st;
+
+		if (clen > 0 && statfs("/tmp", &st) == 0) {
+			unsigned long long used = (unsigned long long)(st.f_blocks - st.f_bfree) * st.f_bsize;
+			unsigned long long avail = (unsigned long long)st.f_bavail * st.f_bsize;
+
+			if (avail < (unsigned long long)clen + 1048576)
+				doSystem("mount -t tmpfs -o remount,rw,size=%dM tmpfs /tmp", (int)((used + clen) >> 20) + 3);
+		}
+	}
 
 	ret = do_upload_file(stream, clen, NULL, upload_file, "file", check_header_image, sizeof(image_header_t));
 	if (ret == 0) {
