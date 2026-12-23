@@ -75,6 +75,8 @@ $(PRODUCTS):
 	@echo "" >> "$(CONFIG_FILE)"
 	@# padavan-tw：接上台灣版共用設定與機型專屬設定（後面的值覆蓋前面的值）
 	@cat "$(TW_CONFIG_DIR)/common.config" >> "$(CONFIG_FILE)"
+	@# 5.10 機型（*-K510）再接一層共用功能：三台裝同一套，機型檔只放硬體差異
+	@case "$@" in *-K510) echo "" >> "$(CONFIG_FILE)"; cat "$(TW_CONFIG_DIR)/common-510.config" >> "$(CONFIG_FILE)" ;; esac
 	@if [ -f "$(TW_CONFIG_DIR)/$@.config" ]; then echo "" >> "$(CONFIG_FILE)"; cat "$(TW_CONFIG_DIR)/$@.config" >> "$(CONFIG_FILE)"; fi
 	@echo "" >> "$(CONFIG_FILE)"
 	@# padavan-tw：make <機型> OC=1000 產出超頻版（MT7621 CPU 1000 MHz；PLL 值 0x312，開機時寫入，無法執行中切換）
