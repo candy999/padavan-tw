@@ -11,7 +11,7 @@ W=$(mktemp -d)
 trap 'kill $PID 2>/dev/null || true; rm -rf "$W"' EXIT
 PID=
 
-cp "$SRC/tw_roamd.c" "$SRC/tw_roam_drv.c" "$SRC/tw_roam.h" "$W/"
+cp "$SRC/tw_roamd.c" "$SRC/tw_roam_drv.c" "$SRC/tw_roam.h" "$SRC/tw_sync.c" "$SRC/tw_sync.h" "$SRC/tw_crypt.h" "$W/"
 cat > "$W/rc.h" <<'H'
 /* 測試用的 rc.h：只放 tw-roamd 用到的部分 */
 #include <stdio.h>
@@ -28,11 +28,18 @@ static inline char *nvram_safe_get(const char *n) { char k[128]; char *v; snprin
 static inline int nvram_get_int(const char *n) { return atoi(nvram_safe_get(n)); }
 static inline char *nvram_wlan_get(int a, const char *p) { char k[64]; snprintf(k, sizeof(k), "%s_%s", a ? "wl" : "rt", p); return nvram_safe_get(k); }
 static inline int nvram_wlan_get_int(int a, const char *p) { return atoi(nvram_wlan_get(a, p)); }
+static inline void nvram_set(const char *n, const char *v) { (void)n; (void)v; }
+static inline void nvram_commit(void) {}
+static inline void notify_rc(const char *n) { (void)n; }
+static inline int sys_exit(void) { return 0; }
+static inline int pids(const char *n) { (void)n; return 0; }
+#define RCN_RESTART_WIFI2	"2"
+#define RCN_RESTART_WIFI5	"5"
 static inline void logmessage(char *h, char *fmt, ...) { va_list ap; va_start(ap, fmt); fprintf(stderr, "[%s] ", h); vfprintf(stderr, fmt, ap); fputc('\n', stderr); va_end(ap); }
 int tw_roamd_main(int argc, char **argv);
 H
 echo 'int tw_roamd_main(int argc, char **argv); int main(int c, char **v) { return tw_roamd_main(c, v); }' > "$W/main.c"
-gcc -DTWR_TEST -O1 -Wall -Wno-unused-function -I"$W" -o "$W/tw-roamd" "$W/tw_roamd.c" "$W/tw_roam_drv.c" "$W/main.c"
+gcc -DTWR_TEST -O1 -Wall -Wno-unused-function -I"$W" -o "$W/tw-roamd" "$W/tw_roamd.c" "$W/tw_roam_drv.c" "$W/tw_sync.c" "$W/main.c"
 
 cd "$W"
 M=02:11:22:33:44:55
