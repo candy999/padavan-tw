@@ -149,10 +149,17 @@ def tcp_c(s):
         return s.replace(m.group(0),
                          '\nint nf_ct_tcp_no_window_check __read_mostly = ' + m.group(2) + ';\n'
                          '#ifdef CONFIG_SHORTCUT_FE\nEXPORT_SYMBOL_GPL(nf_ct_tcp_no_window_check);\n#endif\n', 1)
-    log.append('  nf_ct_tcp_no_window_check 不存在，新增一個固定為 0 的（shortcut-fe 照常檢查 TCP 視窗）')
-    return sub1(r'(\n/\* "Be conservative in what you do,)',
-                '\n#ifdef CONFIG_SHORTCUT_FE\nint nf_ct_tcp_no_window_check __read_mostly = 0;\n'
-                'EXPORT_SYMBOL_GPL(nf_ct_tcp_no_window_check);\n#endif\n' r'\1', s, 'proto_tcp be conservative')
+    # 2026-12-24：加一個可以在執行中切換的開關，預設 0＝照原本的樣子檢查。4.4 的 MTK SDK 是寫死不檢查；
+    # 不檢查時純軟體轉送每包少跑一段（tcp_in_window），代價是視窗外偽造的 RST 不會被標成 INVALID 擋下來，
+    # shortcut-fe 也會跟著不查。切換：echo 1 > /sys/module/nf_conntrack/parameters/tcp_no_window_check
+    log.append('  nf_ct_tcp_no_window_check 不存在，新增（預設 0：照常檢查；可用模組參數切換）')
+    s = sub1(r'(\n/\* "Be conservative in what you do,)',
+             '\nint nf_ct_tcp_no_window_check __read_mostly = 0;\n'
+             'module_param_named(tcp_no_window_check, nf_ct_tcp_no_window_check, int, 0644);\n'
+             '#ifdef CONFIG_SHORTCUT_FE\nEXPORT_SYMBOL_GPL(nf_ct_tcp_no_window_check);\n#endif\n' r'\1', s, 'proto_tcp be conservative')
+    return sub1(r'(\n\tbool res, in_recv_win;\n)',
+                r'\1\n\tif (nf_ct_tcp_no_window_check)\t/* padavan-tw：見 sfe-hooks.py */\n\t\treturn true;\n',
+                s, 'tcp_in_window 區域變數宣告')
 edit('net/netfilter/nf_conntrack_proto_tcp.c', tcp_c)
 
 # ---- 3. TCP 視窗檢查預設寬鬆（對齊 4.4） ----
