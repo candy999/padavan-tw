@@ -1,5 +1,5 @@
 /*
- * padavan-tw：黑潮 DNS 的「日誌」分頁（移植自 LuCI log.js，GPL-3.0-or-later，跟到 3.6.8）：
+ * padavan-tw：黑潮 DNS 的「日誌」分頁（移植自 LuCI log.js，GPL-3.0-or-later，跟到 3.6.9）：
  * 「出問題了」標記、查詢紀錄（篩選、一鍵複製給 AI）、執行紀錄、帶金鑰的除錯網址。
  * 網域、來源、規則、附註都是外來的文字：一律 esc，當純文字顯示
  */
@@ -62,6 +62,9 @@
 		if (more > 0) t += ' +' + more;
 		if (e.original) t += '（原 ' + e.original + '）';
 		if (e.cname) t += (t ? '，' : '') + '經 CNAME';
+		/* 3.6.9：CDN 換節點的依據（「CDN 換過，已驗證」），文字由黑潮的 ui-core.js 提供；核心還沒載入時先不寫 */
+		var c = window.KuroshioUiCore;
+		if (e.cdnCheck && c && c.qlogCheck) t += '〔' + c.qlogCheck(e.cdnCheck) + '〕';
 		var res = (QRESULT[e.result] || e.result || '') + (e.rcode ? '（' + (RCODE[e.rcode] || 'rcode ' + e.rcode) + '）' : '');
 		return [when(e.count > 1 && e.last ? e.last : e.at), e.count > 1 ? '×' + K.fmtNum(e.count) : '1', esc(e.client || ''),
 			'<span class="kr-break">' + esc(e.name || '') + '</span>', esc(QTYPE[e.type] || String(e.type)),
