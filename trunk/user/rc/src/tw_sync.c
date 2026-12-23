@@ -477,7 +477,7 @@ read_cmds(long now)
 		memset(&s_cmd[i], 0, sizeof(s_cmd[i]));
 		s_cmd[i].used = 1;
 		memcpy(s_cmd[i].to, m, 6);
-		snprintf(s_cmd[i].text, sizeof(s_cmd[i].text), "%s", l + 18);
+		snprintf(s_cmd[i].text, sizeof(s_cmd[i].text), "%.190s", l + 18);
 	}
 	fclose(fp);
 }
@@ -823,6 +823,13 @@ tw_sync_recv(int s, char *msg, const struct sockaddr_in *from, long now)
 		send_ack(s, NULL, now);
 	}
 	return 1;
+}
+
+/* 放進 I 行的旗標，讓其他台知道誰是來源 */
+int
+tw_sync_flags(long now, int src, int pairing)
+{
+	return s_mode != M_SRC || !s_have ? 0 : src | (s_pair_until > now ? pairing : 0);
 }
 
 void

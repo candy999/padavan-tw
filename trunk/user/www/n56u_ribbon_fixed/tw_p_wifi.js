@@ -11,6 +11,8 @@ function wf_same_name() { return !wf_has5() || NV.rt_ssid == NV.wl_ssid || NV.wl
 function page_init() {
 	var U = TW;
 	var h = U.pageHead({ title: 'Wi-Fi', sub: wf_sub(), actions: U.button('原始 Wi-Fi 設定', { href: 'Advanced_Wireless_Content.asp', icon: 'sliders' }) });
+	if (NV.sync == 'follow') h += '<div class="tw-note tw-s-info">這台跟著來源的 Wi-Fi 名稱和密碼，在這裡改會被換回來。請到來源那台改，或先<a href="tw_ap.asp#sync">停止同步</a>。</div>';
+	if (NV.sync == 'src') h += '<div class="tw-note tw-s-info">這台是 Wi-Fi 同步的來源，改名稱或密碼會一起更新其他 AP。</div>';
 	h += '<div class="tw-grid-2">' + wf_name_card() + wf_share_card() + '</div>';
 	h += wf_guest_card();
 	h += U.card({ id: 'channel', title: '頻道與干擾', bodyId: 'wf-channel', body: U.stateBox('loading') });

@@ -274,5 +274,9 @@
    "moved": 0
   }
  ],
- "internet": true
+ "internet": true,
+ "sync": {
+  "mode": "off",
+  "can": true
+ }
 }

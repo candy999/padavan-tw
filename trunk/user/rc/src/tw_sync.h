@@ -14,6 +14,7 @@
 void tw_sync_init(const unsigned char *node);
 void tw_sync_step(int s, const char *bcast, long now);
 int  tw_sync_recv(int s, char *msg, const struct sockaddr_in *from, long now);	/* 1＝是同步訊息，已處理 */
+int  tw_sync_flags(long now, int src, int pairing);
 void tw_sync_json(FILE *fp, long now);
 
 /* 給 rc：Wi-Fi 要用新設定重新啟動之前，先把新設定送給其他 AP（最多等 5 秒） */

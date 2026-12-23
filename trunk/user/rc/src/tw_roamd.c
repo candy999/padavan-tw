@@ -142,6 +142,8 @@ struct twr_radio {
 #define TWI_FAILOVER	2	/* 有線為主，現在改用 Wi-Fi */
 #define TWI_BACKUP	4	/* 有開 Wi-Fi 備援 */
 #define TWI_READY	8	/* 備援的 Wi-Fi 已經連著上層，隨時可以接手 */
+#define TWI_SYNCSRC	32	/* Wi-Fi 同步的來源（tw_sync.c） */
+#define TWI_PAIRING	64	/* 來源正開放加入 */
 #define TWI_WIFIONLY	16	/* 設成只用 Wi-Fi 接回（還沒連上時 wifi=0，靠這個分辨） */
 struct twr_info {
 	int ok;				/* 0＝舊版，沒有送 I 行 */
@@ -884,6 +886,7 @@ update_info(long now)
 	n.inet = inet[0] == '1' ? 1 : inet[0] == '0' ? 0 : -1;
 	one_word(n.model, sizeof(n.model), BOARD_NAME);
 	one_word(n.fw, sizeof(n.fw), nvram_safe_get("firmver_sub"));
+	n.flags = tw_sync_flags(now, TWI_SYNCSRC, TWI_PAIRING);
 	if (n.ap) {
 		if (nvram_get_int("tw_apcli_loop") && strcmp(up, "both") != 0)
 			n.flags |= TWI_LOOP;	/* 有開備援時，擋著待命是正常的 */
@@ -2394,6 +2397,8 @@ json_info(FILE *fp, const unsigned char *node, const struct twr_info *v, const s
 	json_str(fp, v->fw);
 	if (v->inet >= 0)
 		fprintf(fp, ",\"inet\":%s", v->inet ? "true" : "false");
+	if (v->flags & TWI_SYNCSRC)
+		fprintf(fp, ",\"sync_src\":true,\"pairing\":%s", (v->flags & TWI_PAIRING) ? "true" : "false");
 	if (!v->ap)
 		return;
 	fprintf(fp, ",\"uplink\":\"%s\",\"loop\":%s,\"backup\":{\"on\":%s,\"ready\":%s}", v->wifi || (v->flags & TWI_WIFIONLY) ? "wifi" : "wire",

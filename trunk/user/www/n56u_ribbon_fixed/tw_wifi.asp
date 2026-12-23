@@ -22,6 +22,7 @@
 /* padavan-tw：Wi-Fi：好不好？怎麼分享？（docs/HANDOFF-UI.md 5.5） */
 <% login_state_hook(); %>
 var NV = {
+	sync: "<% nvram_get_x("", "tw_sync"); %>",
 	rt_ssid: decodeURIComponent("<% nvram_char_to_ascii("", "rt_ssid"); %>"),
 	wl_ssid: decodeURIComponent("<% nvram_char_to_ascii("", "wl_ssid"); %>"),
 	rt_psk: decodeURIComponent("<% nvram_char_to_ascii("", "rt_wpa_psk"); %>"),

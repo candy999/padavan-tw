@@ -1,0 +1,305 @@
+{
+ "mode": "steer",
+ "weak_dbm": -75,
+ "aps": [
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "m",
+   "name": "NEWIFI3",
+   "model": "Newifi D3",
+   "ip": "192.168.2.1",
+   "role": "router",
+   "ch24": 6,
+   "ch5": 149,
+   "clients_24": 2,
+   "clients_5": 2,
+   "devs": [
+    {
+     "name": "爸爸的筆電",
+     "band": 5,
+     "rssi": -52
+    },
+    {
+     "name": "書房電視",
+     "band": 5,
+     "rssi": -60
+    },
+    {
+     "name": "出單機",
+     "band": 2,
+     "rssi": -64
+    },
+    {
+     "name": "掃地機器人",
+     "band": 2,
+     "rssi": -58
+    }
+   ],
+   "bssid_24": "02:11:22:A2:13:01",
+   "bssid_5": "02:11:22:A2:13:02",
+   "sync_src": true,
+   "pairing": false
+  },
+  {
+   "online": true,
+   "self": true,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "a",
+   "name": "客廳",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.2",
+   "role": "wire",
+   "uplink": "wire",
+   "parent": "m",
+   "backup": {
+    "on": true,
+    "to": "b"
+   },
+   "ch24": 1,
+   "ch5": 44,
+   "clients_24": 1,
+   "clients_5": 3,
+   "devs": [
+    {
+     "name": "小明的 iPhone",
+     "band": 5,
+     "rssi": -51
+    },
+    {
+     "name": "客廳電視",
+     "band": 5,
+     "rssi": -49
+    },
+    {
+     "name": "Switch",
+     "band": 5,
+     "rssi": -57
+    },
+    {
+     "name": "空氣清淨機",
+     "band": 2,
+     "rssi": -55
+    }
+   ],
+   "bssid_24": "02:11:22:B7:40:10",
+   "bssid_5": "02:11:22:B7:40:11"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "b",
+   "name": "二樓",
+   "model": "Xiaomi CR6608",
+   "ip": "192.168.2.3",
+   "role": "wire",
+   "uplink": "wire",
+   "parent": "m",
+   "backup": {
+    "on": true,
+    "to": "a"
+   },
+   "ch24": 11,
+   "ch5": 157,
+   "clients_24": 0,
+   "clients_5": 2,
+   "devs": [
+    {
+     "name": "媽媽的手機",
+     "band": 5,
+     "rssi": -55
+    },
+    {
+     "name": "平板",
+     "band": 5,
+     "rssi": -63
+    }
+   ],
+   "bssid_24": "02:11:22:C9:5E:21",
+   "bssid_5": "02:11:22:C9:5E:22"
+  },
+  {
+   "online": true,
+   "self": false,
+   "steer_capable": true,
+   "ft": true,
+   "same_ssid": true,
+   "fw": "2026.12.29",
+   "id": "c",
+   "name": "頂樓",
+   "model": "Phicomm K2P",
+   "ip": "192.168.2.4",
+   "role": "wifi",
+   "uplink": "wifi",
+   "up_band": 5,
+   "up_rssi": -61,
+   "parent": "b",
+   "backup": {
+    "on": false
+   },
+   "ch24": 11,
+   "ch5": 157,
+   "clients_24": 2,
+   "clients_5": 0,
+   "devs": [
+    {
+     "name": "頂樓攝影機",
+     "band": 2,
+     "rssi": -66
+    },
+    {
+     "name": "水塔感測器",
+     "band": 2,
+     "rssi": -78
+    }
+   ],
+   "bssid_24": "02:11:22:D4:81:31",
+   "bssid_5": "02:11:22:D4:81:32",
+   "up_bssid": "02:11:22:C9:5E:22"
+  }
+ ],
+ "events": [
+  {
+   "ts": -1200,
+   "mac": "A4:83:E7:00:00:21",
+   "name": "小明的 iPhone",
+   "from": "NEWIFI3",
+   "to": "客廳 CR6608",
+   "rssi_from": -79,
+   "rssi_to": -51,
+   "type": "roam"
+  },
+  {
+   "ts": -3600,
+   "mac": "A4:83:E7:00:00:21",
+   "name": "小明的 iPhone",
+   "from": "2.4G",
+   "to": "5G",
+   "rssi_from": -56,
+   "rssi_to": -63,
+   "type": "band"
+  },
+  {
+   "ts": -50400,
+   "mac": "7C:1E:52:00:00:A4",
+   "name": "客廳電視",
+   "from": "客廳 CR6608",
+   "to": "NEWIFI3",
+   "rssi_from": -58,
+   "rssi_to": -77,
+   "type": "sticky"
+  }
+ ],
+ "advice": [
+  {
+   "level": "warn",
+   "title": "客廳電視常停在比較遠的 NEWIFI3",
+   "detail": "在客廳 CR6608 的訊號是 -58 dBm，比現在好很多。建議模式會用 11v 建議它換過去，不會強制踢除。"
+  }
+ ],
+ "mode_cfg": "steer",
+ "driver": {
+  "name": "MT7603E＋MT7612E",
+  "b24": {
+   "ask": true,
+   "report": true,
+   "steer": true,
+   "neighbor": true
+  },
+  "b5": {
+   "ask": true,
+   "report": true,
+   "steer": true,
+   "neighbor": false
+  }
+ },
+ "stats": {
+  "ask": 41,
+  "report": 37,
+  "suggest": 6,
+  "moved": 4,
+  "back5": 3,
+  "ignored": 2,
+  "rejected": 0,
+  "hour": 1,
+  "hour_max": 12
+ },
+ "clients": [
+  {
+   "mac": "A4:83:E7:00:00:21",
+   "name": "小明的 iPhone",
+   "band": 5,
+   "rssi": -58,
+   "psm": false,
+   "seen5": true,
+   "k": 1,
+   "v": 1,
+   "state": "",
+   "suggested": 2,
+   "moved": 2
+  },
+  {
+   "mac": "7C:1E:52:00:00:A4",
+   "name": "客廳電視",
+   "band": 2,
+   "rssi": -71,
+   "psm": false,
+   "seen5": true,
+   "k": 0,
+   "v": 1,
+   "state": "backoff",
+   "suggested": 1,
+   "moved": 0
+  },
+  {
+   "mac": "B8:27:EB:00:00:10",
+   "name": "出單機",
+   "band": 2,
+   "rssi": -64,
+   "psm": true,
+   "seen5": false,
+   "k": -1,
+   "v": -1,
+   "state": "",
+   "suggested": 0,
+   "moved": 0
+  }
+ ],
+ "internet": true,
+ "cands": [
+  {
+   "name": "二樓",
+   "band": 5,
+   "rssi": -56,
+   "inet": true
+  },
+  {
+   "name": "NEWIFI3",
+   "band": 5,
+   "rssi": -63,
+   "inet": true
+  },
+  {
+   "name": "頂樓",
+   "band": 5,
+   "rssi": -60,
+   "inet": false
+  }
+ ],
+ "sync": {
+  "mode": "follow",
+  "can": true,
+  "joined": false
+ }
+}

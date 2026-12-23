@@ -33,6 +33,7 @@ var NV = {
 };
 </script>
 <script type="text/javascript" src="/tw_apmap.js"></script>
+<script type="text/javascript" src="/tw_apsync.js"></script>
 <script type="text/javascript" src="/tw_p_ap.js"></script>
 </head>
 
