@@ -332,7 +332,7 @@ KURO_MARKS, KURO_KEYS = [], []
 
 
 def kuroshio_debug_mock(path, arg, now, post):
-    """黑潮 3.6.8 的查詢紀錄、「出問題了」標記、除錯網址（記在記憶體，重開預覽就清空）；不是這幾個路徑回 None"""
+    """黑潮 3.6.9 的查詢紀錄、「出問題了」標記、除錯網址（記在記憶體，重開預覽就清空）；不是這幾個路徑回 None"""
     names = [('www.google.com', 1, 'hit', 0, ['142.250.196.196'], 'cache'), ('ads.doubleclick.net', 1, 'blocked', 0, [], '廣告：||doubleclick.net^'),
              ('api.example-app.com', 28, 'miss', 2, [], 'https://dns.example.net/dns-query'), ('cdn.example-video.com', 1, 'miss', 0, ['203.0.113.10', '203.0.113.11', '203.0.113.12', '203.0.113.13'], 'https://dns.example.net/dns-query'),
              ('<b>怪網域</b>.example', 65, 'stale', 3, [], 'cache')]
@@ -342,6 +342,9 @@ def kuroshio_debug_mock(path, arg, now, post):
         e = {'at': now - i * 47000, 'name': n[0], 'type': n[1], 'client': '192.168.2.%d' % (100 + i % 3), 'result': n[2], 'rcode': n[3], 'ms': (i * 7) % 90, 'source': n[5], 'answers': n[4], 'answerCount': len(n[4]) + (2 if i % 5 == 3 else 0), 'ttl': 60, 'cname': i % 5 == 3}
         if i % 5 == 3:
             e['original'] = '198.51.100.7'
+            e['cdnCheck'] = ('verified', 'ecs', 'trial')[i // 5 % 3]
+        if i % 5 == 2 and i % 2:
+            e['cdnCheck'] = 'failed'
         if i % 5 == 1:
             e.update(count=3, last=e['at'] + 1500)
         rows.append(e)
