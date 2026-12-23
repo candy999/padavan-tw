@@ -989,7 +989,7 @@ var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = f
 			/* 3.6.7：工作執行緒晚 1 秒以上回應的次數與最長（system.workerLag；lastAt 是 Unix 秒）；舊版核心沒有時不顯示 */
 			sys.workerLag ? ['工作執行緒延遲', esc(sys.workerLag.stalls ? K.fmtNum(sys.workerLag.stalls) + ' 次 · 最長 ' + (sys.workerLag.maxMs / 1000).toFixed(1) + ' 秒' +
 				(sys.workerLag.lastMs != null ? ' · 最近一次 ' + (sys.workerLag.lastMs / 1000).toFixed(1) + ' 秒' + (sys.workerLag.lastAt ? '（' + K.time(sys.workerLag.lastAt * 1000) + '）' : '') : '') : '沒有發生過（晚 1 秒以上才算）')] : null,
-			['加密協議', esc(protos.length ? protos.join(' · ') + (ls.ddr ? ' · DDR' : '') : '未開啟')],
+			['加密協定', esc(protos.length ? protos.join(' · ') + (ls.ddr ? ' · DDR' : '') : '未開啟')],
 			['過濾', esc(api.filter && api.filter.memoryBytes != null ? '記憶體 ' + (api.filter.memoryBytes / 1048576).toFixed(1) + ' MB' + (api.filter.domains != null ? ' · ' + K.fmtNum(api.filter.domains) + ' 個網域' : '') : '-')]
 		]) + '</details>');
 
@@ -1180,10 +1180,10 @@ var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = f
 	}
 	function listenerTable(detail) {
 		var P = { doh: 'DoH（TCP）', doh3: 'DoH3（UDP）', dot: 'DoT（TCP）', doq: 'DoQ（UDP）' };
-		return K.table(['協議', '位址', '埠號', '狀態'], [].concat(detail || []).map(function (x) {
+		return K.table(['協定', '位址', '埠號', '狀態'], [].concat(detail || []).map(function (x) {
 			return [esc(P[x.proto] || x.proto), esc(x.bind), esc(x.port), x.ok ? K.badge(x.proto == 'doh' ? (x.tls ? '執行中（TLS）' : '執行中（純 HTTP）') : '執行中', 'ok')
 				: K.badge('綁定失敗', 'err') + '<div class="tw-small" style="color:var(--bad)">' + esc(x.error || '原因不明（請看日誌）') + '</div>'];
-		}), '沒有開啟任何加密協議（DoH / DoT / DoQ）', [2]);
+		}), '沒有開啟任何加密協定（DoH / DoT / DoQ）', [2]);
 	}
 	K.listenerTable = listenerTable;
 
