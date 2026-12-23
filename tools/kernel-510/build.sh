@@ -35,7 +35,7 @@ CR660x)
 MI-MINI)                                            # 小米 Mini：MT7620A 單核心，有線網路用 raeth_mt7620
 	DTS=mi-mini
 	SOC=mt7620
-	WIFI_DRV="mt76x2 mt76x2_ap mt76x3"   # mt76x3 不編，只是 Kconfig 會引用
+	WIFI_DRV="mt76x2 mt76x2_ap mt76x3 mt76x3_ap"   # mt76x3 不編，只是 Kconfig 會引用
 	WIFI_AP="mt76x2_ap"
 	WIFI_GLUE=wireless-mediatek.Kconfig
 	;;
@@ -184,7 +184,7 @@ overlay "$OW/ramips/$SOC/config-5.10" "$T/openwrt-drop.txt"
 overlay "$T/$SOC.fragment"
 overlay "$T/$DTS.fragment"
 cp "$CFG" .config
-mk olddefconfig > "$O/config.log" 2>&1 || { echo 設定失敗; tail -20 "$O/config.log"; }
+mk olddefconfig > "$O/config.log" 2>&1 || { echo 設定失敗; tail -20 "$O/config.log"; exit 1; }
 cp .config "$O/config-final"
 # fragment 裡的設定有沒有留下來（被依賴關係關掉的要列出來）。平台與機型 fragment 都查；
 # 同一個符號兩份都有時以機型的為準（overlay 後蓋前），平台那行跳過
