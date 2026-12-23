@@ -1,0 +1,146 @@
+/dts-v1/;
+
+#include "mt7620a-tw.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+
+/ {
+	compatible = "ralink,mt7620a-soc";
+	model = "Xiaomi MiWiFi Mini";
+
+	/* padavan-tw：panic=5：核心當掉 5 秒後自己重開（Breed 開機時還進得去），不要停在那裡只能拔電 */
+	chosen {
+		bootargs = "console=ttyS0,115200 panic=5";
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		blue {
+			label = "blue";
+			gpios = <&gpio1 0 GPIO_ACTIVE_LOW>;
+		};
+
+		yellow {
+			label = "yellow";
+			gpios = <&gpio1 2 GPIO_ACTIVE_LOW>;
+		};
+
+		red {
+			label = "red";
+			gpios = <&gpio1 5 GPIO_ACTIVE_LOW>;
+		};
+	};
+
+	gpio_export {
+		compatible = "gpio-export";
+		#size-cells = <0>;
+
+		/* USB 插座供電（GPIO 65），開機就打開 */
+		usb2power {
+			gpio-export,name = "usb2power";
+			gpio-export,output = <1>;
+			gpios = <&gpio2 25 GPIO_ACTIVE_HIGH>;
+		};
+	};
+
+	gpio-keys-polled {
+		compatible = "gpio-keys-polled";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		poll-interval = <20>;
+
+		reset {
+			label = "reset";
+			gpios = <&gpio1 6 GPIO_ACTIVE_HIGH>;
+			linux,code = <KEY_RESTART>;
+		};
+	};
+};
+
+&gpio0 {
+	status = "okay";
+};
+
+&gpio1 {
+	status = "okay";
+};
+
+&gpio2 {
+	status = "okay";
+};
+
+&spi0 {
+	status = "okay";
+
+	/* 分割區跟這台原本的 padavan 3.4 完全一樣：設定、Storage 不用重新格式化，Breed 也認得 */
+	m25p80@0 {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		/* SPI 時脈是 193 MHz 除以 2 的次方：25 MHz 會落在 24 MHz（原本 3.4 跑 48 MHz） */
+		spi-max-frequency = <25000000>;
+
+		partition@0 {
+			label = "Bootloader";
+			reg = <0x00000 0x30000>; /* 192K */
+		};
+
+		partition@30000 {
+			label = "Config";
+			reg = <0x30000 0x10000>; /* 64K */
+		};
+
+		partition@40000 {
+			label = "Factory";
+			reg = <0x40000 0x10000>; /* 64K */
+		};
+
+		partition@50000 {
+			label = "firmware";
+			reg = <0x50000 0xf30000>;
+		};
+
+		partition@f80000 {
+			label = "Storage";
+			reg = <0xf80000 0x80000>; /* 512K */
+		};
+
+		partition@all {
+			label = "ALL";
+			reg = <0x0 0x1000000>;
+		};
+	};
+};
+
+&ehci {
+	status = "okay";
+};
+
+&ohci {
+	status = "okay";
+};
+
+&ethernet {
+	pinctrl-names = "default";
+	pinctrl-0 = <&ephy_pins>;
+};
+
+&pcie {
+	status = "okay";
+};
+
+&pinctrl {
+	state_default: pinctrl0 {
+		gpio {
+			mtk,group = "i2c", "rgmii1", "rgmii2";
+			mtk,function = "gpio";
+		};
+
+		pa {
+			mtk,group = "pa";
+			mtk,function = "pa";
+		};
+	};
+};

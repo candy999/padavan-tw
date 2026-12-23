@@ -88,4 +88,9 @@ obj-$(CONFIG_NET_VENDOR_VIA) += via/
 obj-$(CONFIG_NET_VENDOR_WIZNET) += wiznet/
 obj-$(CONFIG_NET_VENDOR_XILINX) += xilinx/
 obj-$(CONFIG_NET_VENDOR_XIRCOM) += xircom/
+# padavan-tw：MT7620 用自己的 raeth（內建交換器，跟 MT7621 的差很多）
+ifeq ($(CONFIG_RALINK_MT7620),y)
+obj-$(CONFIG_RAETH) += raeth_mt7620/
+else
 obj-$(CONFIG_RAETH) += raeth/
+endif

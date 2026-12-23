@@ -26,6 +26,11 @@ endif
 ifndef CONFIG_FIRST_IF_NONE
 BOARD_HAS_2G_RADIO=1
 BOARD_HAS_5G_RADIO=1
+else
+# padavan-tw：只有第二張卡（小米 Mini 的 2.4G 還沒移植時）
+ifdef CONFIG_RT_SECOND_CARD
+BOARD_HAS_5G_RADIO=1
+endif
 endif
 
 CFLAGS += -DBOARD_2G_IN_SOC=$(BOARD_2G_IN_SOC)

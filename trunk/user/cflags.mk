@@ -36,6 +36,10 @@ ifdef CONFIG_RALINK_MT7621
 CFLAGS += -DCONFIG_RALINK_MT7621
 endif
 
+ifdef CONFIG_RALINK_MT7620
+CFLAGS += -DCONFIG_RALINK_MT7620
+endif
+
 ifdef CONFIG_RAETH
 CFLAGS += -DUSE_MTK_GSW
 endif
@@ -61,6 +65,11 @@ else # ! CONFIG_DBDC_MODE
 CFLAGS += -DUSE_WID_2G=$(CONFIG_RT_FIRST_CARD)
 CFLAGS += -DUSE_WID_5G=$(CONFIG_RT_SECOND_CARD)
 endif # CONFIG_DBDC_MODE
+else # CONFIG_FIRST_IF_NONE
+# padavan-tw：只有第二張卡（小米 Mini 的 2.4G 還沒移植時）
+ifdef CONFIG_RT_SECOND_CARD
+CFLAGS += -DUSE_WID_5G=$(CONFIG_RT_SECOND_CARD)
+endif
 endif # CONFIG_FIRST_IF_NONE
 
 ##################################################################

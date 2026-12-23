@@ -25,6 +25,11 @@ config IRQ_INTC
 config RALINK_MT7621
 	bool
 	default n
+
+# padavan-tw：MT7620（小米 Mini），raeth_mt7620 與使用者端工具用這個符號分支
+config RALINK_MT7620
+	bool
+	default n
 	
 config MT7621_OC
 	bool "cpu oc"
@@ -55,6 +60,8 @@ choice
 	config SOC_MT7620
 		bool "MT7620/8"
 		select HW_HAS_PCI
+		select RALINK_MT7620
+		select BUILTIN_DTB
 
 	config SOC_MT7621
 		bool "MT7621"

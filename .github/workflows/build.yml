@@ -58,6 +58,7 @@ on:
           - MI-R3P
           - MI-R3P-PB
           - MI-R3P-SPI
+          - MI-MINI
           - MI-R4A
           - MR2600
           - MSG1500
