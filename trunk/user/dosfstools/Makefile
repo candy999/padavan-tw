@@ -31,6 +31,7 @@ configure:
 		--enable-compat-symlinks \
 		--exec-prefix=/ \
 		--without-udev \
+		--without-iconv \
 		--host=$(HOST_TARGET) \
 		--build=$(HOST_BUILD) ; \
 	)
