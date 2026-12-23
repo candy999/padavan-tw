@@ -171,6 +171,9 @@ load_usb_modules(void)
 #else
 	module_smart_load("ehci_hcd", NULL);
 	module_smart_load("ohci_hcd", NULL);
+	/* padavan-tw：4.4 核心的平台部分是獨立模組（小米 Mini），沒有這兩個 USB 控制器不會出現 */
+	module_smart_load("ehci_platform", NULL);
+	module_smart_load("ohci_platform", NULL);
 #endif
 }
 #endif
