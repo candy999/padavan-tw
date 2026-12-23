@@ -44,3 +44,8 @@ config MT7621_L2_WT
 	bool "MT7621 L2 write-through for ER35 (padavan-tw)"
 	depends on SOC_MT7621
 	default n
+# 流量雜湊（RPS、fq_codel 每包算一次）改用 32 位元的 HalfSipHash。見 tools/kernel-510/tw-perf.py
+config TW_FLOW_HASH_HSIPHASH
+	bool "Flow hash with HalfSipHash on 32-bit (padavan-tw)"
+	depends on !64BIT
+	default n
