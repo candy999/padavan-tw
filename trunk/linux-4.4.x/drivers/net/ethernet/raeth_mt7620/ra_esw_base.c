@@ -307,7 +307,7 @@ void esw_irq_enable(void)
 
 #if defined (CONFIG_RAETH_ESW) && !defined (CONFIG_RALINK_MT7621)
 	/* enable global ESW interrupts */
-	sysRegWrite(RALINK_INTENA, RALINK_INTCTL_ESW);
+	/* padavan-tw：INTC 的 ESW 中斷由 request_irq() 打開，這裡不用再寫 */
 #endif
 }
 
