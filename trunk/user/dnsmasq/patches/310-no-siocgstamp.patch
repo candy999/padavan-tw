@@ -1,0 +1,24 @@
+padavan-tw：收 DHCP 封包時不再呼叫 SIOCGSTAMP
+ioctl(SIOCGSTAMP) 第一次呼叫會把這個 socket 設成「要時間戳」，核心從此替每一個收到的封包取一次實際時間
+（netstamp_needed），不分介面、連轉送的封包都算，直到 dnsmasq 結束。也就是只要有裝置要過一次位址，
+之後所有流量每包都多讀一次時鐘。MT7621 的 5.10 時鐘來源是 GIC（要讀三次 MMIO），小米 Mini 是 systick（也是 MMIO）。
+2026-12-24 在 CR6608（5.10、1000 MHz、SFE、區網繞回約 800 Mbps）取樣：ktime_get_with_offset＋gic_read_count
+占忙碌時間約 3.5%，停掉 dnsmasq 後歸零。4.4 行為相同（只是要等第一個 DHCP 封包進來才開始）。
+recvtime 維持初值 now（dnsmasq 被這個封包叫醒的時間，解析度本來就是秒）。
+
+--- a/src/dhcp.c
++++ b/src/dhcp.c
+@@ -181,8 +181,11 @@
+ #endif
+   
+ #if defined (HAVE_LINUX_NETWORK)
+-  if (ioctl(fd, SIOCGSTAMP, &tv) == 0)
+-    recvtime = tv.tv_sec;
++  /* padavan-tw: no SIOCGSTAMP here. The first call switches on SOCK_TIMESTAMP for this
++     socket, and from then on the kernel timestamps every packet it receives on every
++     interface (netstamp_needed), forwarded traffic included. recvtime keeps its
++     initial value, the time this DHCP packet woke us up (one second resolution). */
++  (void)tv;
+   
+   if (msg.msg_controllen >= sizeof(struct cmsghdr))
+     for (cmptr = CMSG_FIRSTHDR(&msg); cmptr; cmptr = CMSG_NXTHDR(&msg, cmptr))
