@@ -62,7 +62,7 @@ logger -t "自動啟動" "正在啟動 adguardhome..."
 fi
 
 if [ $(nvram get ss_enable) = 1 ] ; then
-logger -t "自动启动" "正在启动科学上网..."
+logger -t "自動啟動" "正在啟動代理程式..."
 /usr/bin/shadowsocks.sh start
 fi
 
@@ -87,7 +87,7 @@ logger -t "自動啟動" "正在啟動 SmartDNS..."
 fi
 
 if [ $(nvram get aliddns_enable) = 1 ] ; then
-logger -t "自动启动" "正在启动阿里 ddns..."
+logger -t "自動啟動" "正在啟動阿里 ddns..."
 /usr/bin/aliddns.sh start
 fi
 
@@ -97,7 +97,7 @@ logger -t "自動啟動" "正在啟動 ddnsto..."
 fi
 
 if [ $(nvram get aliyundrive_enable) = 1 ] ; then
-logger -t "自动启动" "正在启动阿里云盘..."
+logger -t "自動啟動" "正在啟動阿里雲端硬碟..."
 /usr/bin/aliyundrive-webdav.sh start
 fi
 

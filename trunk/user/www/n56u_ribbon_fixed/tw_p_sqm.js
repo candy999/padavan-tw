@@ -14,7 +14,7 @@ var SQ_F = {
 		{ val: '1', title: '只排序', desc: '互動流量（遊戲、通話、網頁點擊、ACK）走優先通道，大量傳輸（下載、更新、影片）走一般通道。沒有任何速率上限。線路不塞時感覺不出差別，塞的時候互動流量先走。', cost: 'CPU 約 1%；實測 519／527 Mbps，延遲跟關閉一樣' },
 		{ val: '2', title: '排序＋自動介入', desc: '包含「只排序」，另外量延遲。線路塞車（延遲變高、流量又大）時，才暫時把那個方向壓在實際速率下方一點，讓優先通道有作用；延遲恢復就逐步放開，最後完全解除。', cost: '平常每 5 秒 1 個 ping；有負載時每秒 ping 全部目標（最多 4 個）' }
 	] },
-	threaded: { label: '多線程收包', type: 'opt', def: '1', v: [
+	threaded: { label: '多執行緒收包', type: 'opt', def: '1', v: [
 		{ val: '1', title: '開：低延遲', desc: '有線網卡收到的封包交給獨立的處理執行緒，系統把它排到比較閒的 CPU0。原本處理收包的 CPU1 從約 70% 降到約 50%，封包排隊等處理的時間比較短。', cost: '實測：CPU 忙時延遲中位數較低（11～17 → 3～11 ms）；總 CPU 多約 7 個百分點、速率少約 2%' },
 		{ val: '0', title: '關：最大速率', desc: '收包留在網卡中斷所在的 CPU1 直接處理，少一次執行緒切換，總 CPU 用量最低、速率最高。', cost: '實測：下載 500 Mbps、路由器忙碌 35～37%' }
 	], note: '硬體 NAT 開著時，大部分封包不經過 CPU，兩種差別很小；只開 SFE 或有軟體整形時差別才明顯。差別主要在延遲中位數，95% 延遲兩種差不多。可以隨時切換，不會斷線。' },
@@ -229,7 +229,7 @@ function sq_apply() {
 	if (bad.length) { U.toast('請修正：' + bad.join('、'), 'bad'); return; }
 	if (!changed) { U.toast('沒有變更'); return; }
 	var imp = ['重新套用分類規則與硬體佇列約 1 秒，不會斷線', '已經在傳的連線會重新分類一次（瞬間改走 CPU，之後回到硬體）'];
-	if (fields.twq_threaded != sq_cur('threaded')) imp.push('多線程收包改成「' + (fields.twq_threaded == '1' ? '開：低延遲' : '關：最大速率') + '」');
+	if (fields.twq_threaded != sq_cur('threaded')) imp.push('多執行緒收包改成「' + (fields.twq_threaded == '1' ? '開：低延遲' : '關：最大速率') + '」');
 	U.apply({ sid: 'TwqConf;', fields: fields, title: '套用封包排序設定？', impacts: imp });
 }
 function sq_defaults() {
@@ -272,7 +272,7 @@ function sq_status(r) {
 		h += U.metric({ label: '上傳', value: sq_mbps(r.up_kbps), unit: 'Mbps', ref: (r.cap_up_kbps ? '上限 ' + sq_mbps(r.cap_up_kbps) + ' Mbps' : '沒有上限') + '；峰值 ' + sq_mbps(r.peak_up_kbps) });
 	}
 	var th = String(r.threaded) == 'Y' || String(r.threaded) == '1';
-	h += U.metric({ label: '多線程收包', value: r.threaded == null || r.threaded === '' ? '不支援' : th ? '開' : '關', ref: th ? '低延遲' : '最大速率' });
+	h += U.metric({ label: '多執行緒收包', value: r.threaded == null || r.threaded === '' ? '不支援' : th ? '開' : '關', ref: th ? '低延遲' : '最大速率' });
 	h += U.metric({ label: 'Wi-Fi 下載排序', value: { ok: '運作中', nomod: '韌體不支援', notc: '韌體不支援', off: '關' }[r.wifi] || '--', ref: r.wifi == 'ok' ? '小封包先送＋WMM 影音等級' : '' });
 	h += '</div>';
 	if (r.events && r.events.length) {

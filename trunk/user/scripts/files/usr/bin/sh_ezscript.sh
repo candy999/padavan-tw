@@ -1,6 +1,6 @@
 connAPSite () {
 . /etc/storage/ap_script.sh
-logger -t "【连接 AP】" "10秒后, 自动搜寻 ap"
+logger -t "【連線 AP】" "10秒後, 自動搜尋 ap"
 sleep 10
 ap_fenge=`nvram get ap_fenge`
 radio2_apcli=`nvram get radio2_apcli`
@@ -14,11 +14,11 @@ a2=`iwconfig $radio2_apcli | awk -F'"' '/ESSID/ {print $2}'`
 a5=`iwconfig $radio5_apcli | awk -F'"' '/ESSID/ {print $2}'`
 [ "$a2" = "" -a "$a5" = "" ] && ap=1 || ap=0
 if [ "$ap" = "1" ] || [ "$1" = "scan" ] ; then
-#搜寻开始/tmp/ap2g5g
+#搜尋開始/tmp/ap2g5g
 	if [ ! -z "$(cat /tmp/ap2g5g | cut -d $ap_fenge -f1 | grep "2")" ]; then
 	radio_main="$(nvram get radio2_main)"
 	[ -z "$radio_main" ] && radio_main="ra0"
-	logger -t "【连接 AP】" "scan 2g $radio_main"
+	logger -t "【連線 AP】" "scan 2g $radio_main"
 	iwpriv $radio_main set SiteSurvey=1
 	sleep 1
 	wds_aplist2g="$(iwpriv $radio_main get_site_survey)"
@@ -29,7 +29,7 @@ if [ "$ap" = "1" ] || [ "$1" = "scan" ] ; then
 	if [ ! -z "$(cat /tmp/ap2g5g | cut -d $ap_fenge -f1 | grep "5")" ] ; then
 	radio_main="$(nvram get radio5_main)"
 	[ -z "$radio_main" ] && radio_main="rai0"
-	logger -t "【连接 AP】" "scan 5g $radio_main"
+	logger -t "【連線 AP】" "scan 5g $radio_main"
 	iwpriv $radio_main set SiteSurvey=1
 	sleep 1
 	wds_aplist5g="$(iwpriv $radio_main get_site_survey)"
@@ -39,20 +39,20 @@ if [ "$ap" = "1" ] || [ "$1" = "scan" ] ; then
 	fi
 	ap3=1
 	ap_rule=`nvram get ap_rule`
-	# 【0】从第一行开始（第一行的是最优先信号）；
+	# 【0】從第一行開始（第一行的是最優先訊號）；
 	while read line
 	do
 		apc=`echo "$line" | grep -v '^#' | grep -v "^$"`
 		if [ ! -z "$apc" ] ; then
 		if [ "$ap_rule" = "1" ] ; then
-			# 只执行一次【1】不分顺序自动连接最强信号
+			# 只執行一次【1】不分順序自動連線最強訊號
 			echo -n "" > /tmp/ap2g5g_site_survey ; echo -n "" > /tmp/ap2g5g_apc
 			echo "$wds_aplist2g" | while read i_a ; do 
 			if [ ! -z "$i_a" ] ; then
-			[ -s /tmp/ap2g5g_site_survey ] && continue #跳出当前循环
+			[ -s /tmp/ap2g5g_site_survey ] && continue #跳出目前迴圈
 			for i_b in `cat /tmp/ap2g5g  | grep -v '^#' | grep -v "^$" | grep "^2"` ; do
 			if [ ! -z "$i_b" ] ; then
-			[ -s /tmp/ap2g5g_apc ] && continue #跳出当前循环
+			[ -s /tmp/ap2g5g_apc ] && continue #跳出目前迴圈
 			site_survey=""
 			rtwlt_sta_ssid="$(echo "$i_b" | cut -d $ap_fenge -f4)"
 			rtwlt_sta_bssid="$(echo "$i_b" | cut -d $ap_fenge -f6 | tr 'A-Z' 'a-z')"
@@ -61,17 +61,17 @@ if [ "$ap" = "1" ] || [ "$1" = "scan" ] ; then
 			[ ! -z "$rtwlt_sta_ssid" ] && [ ! -z "$rtwlt_sta_bssid" ] && site_survey="$(echo "$i_a" | grep -Eo '[0-9]*[\ ]*'"$rtwlt_sta_ssid".* | tr 'A-Z' 'a-z' | sed -n "/$rtwlt_sta_bssid/p" | sed -n '1p')"
 			[ ! -z "$site_survey" ] && echo "$site_survey" > /tmp/ap2g5g_site_survey
 			[ ! -z "$site_survey" ] && echo "$i_b" > /tmp/ap2g5g_apc
-			[ ! -z "$site_survey" ] && continue #跳出当前循环
+			[ ! -z "$site_survey" ] && continue #跳出目前迴圈
 			fi
 			done
 			fi
 			done
 			echo "$wds_aplist5g" | while read i_a ; do 
 			if [ ! -z "$i_a" ] ; then
-			[ -s /tmp/ap2g5g_site_survey ] && continue #跳出当前循环
+			[ -s /tmp/ap2g5g_site_survey ] && continue #跳出目前迴圈
 			for i_b in `cat /tmp/ap2g5g  | grep -v '^#' | grep -v "^$" | grep "^5"` ; do
 			if [ ! -z "$i_b" ] ; then
-			[ -s /tmp/ap2g5g_apc ] && continue #跳出当前循环
+			[ -s /tmp/ap2g5g_apc ] && continue #跳出目前迴圈
 			site_survey=""
 			rtwlt_sta_ssid="$(echo "$i_b" | cut -d $ap_fenge -f4)"
 			rtwlt_sta_bssid="$(echo "$i_b" | cut -d $ap_fenge -f6 | tr 'A-Z' 'a-z')"
@@ -80,7 +80,7 @@ if [ "$ap" = "1" ] || [ "$1" = "scan" ] ; then
 			[ ! -z "$rtwlt_sta_ssid" ] && [ ! -z "$rtwlt_sta_bssid" ] && site_survey="$(echo "$i_a" | grep -Eo '[0-9]*[\ ]*'"$rtwlt_sta_ssid".* | tr 'A-Z' 'a-z' | sed -n "/$rtwlt_sta_bssid/p" | sed -n '1p')"
 			[ ! -z "$site_survey" ] && echo "$site_survey" > /tmp/ap2g5g_site_survey
 			[ ! -z "$site_survey" ] && echo "$i_b" > /tmp/ap2g5g_apc
-			[ ! -z "$site_survey" ] && continue #跳出当前循环
+			[ ! -z "$site_survey" ] && continue #跳出目前迴圈
 			fi
 			done
 			fi
@@ -164,12 +164,12 @@ if [ "$ap" = "1" ] || [ "$1" = "scan" ] ; then
 		if [ "$ap_black" = "1" ] ; then
 			apblacktxt=$(grep "【SSID:$rtwlt_sta_bssid" /tmp/apblack.txt)
 			if [ ! -z $apblacktxt ] ; then
-			logger -t "【连接 AP】" "当前是黑名单 $rtwlt_sta_ssid, 跳过黑名单继续搜寻"
+			logger -t "【連線 AP】" "目前是黑名單 $rtwlt_sta_ssid, 跳過黑名單繼續搜尋"
 			ap3=1
 			else
 			apblacktxt=$(grep "【SSID:$rtwlt_sta_ssid" /tmp/apblack.txt)
 			if [ ! -z $apblacktxt ] ; then
-			logger -t "【连接 AP】" "当前是黑名单 $rtwlt_sta_ssid, 跳过黑名单继续搜寻"
+			logger -t "【連線 AP】" "目前是黑名單 $rtwlt_sta_ssid, 跳過黑名單繼續搜尋"
 			ap3=1
 			fi
 			fi
@@ -216,7 +216,7 @@ if [ "$ap" = "1" ] || [ "$1" = "scan" ] ; then
 		nvram set rt_sta_wpa_mode="$rtwlt_sta_wpa_mode"
 		nvram set rt_sta_crypto="$rtwlt_sta_crypto"
 		nvram set rt_sta_wpa_psk="$rtwlt_sta_wpa_psk"
-		#强制20MHZ
+		#強制20MHZ
 		nvram set rt_HT_BW=0
 		nvram commit ; radio2_restart
 		else
@@ -229,10 +229,10 @@ if [ "$ap" = "1" ] || [ "$1" = "scan" ] ; then
 		nvram set wl_sta_wpa_psk="$rtwlt_sta_wpa_psk"
 		nvram commit ; radio5_restart
 		fi
-		logger -t "【连接 AP】" "$rtwlt_mode_x $rtwlt_sta_wisp $rtwlt_sta_ssid $rtwlt_sta_auth_mode $rtwlt_sta_wpa_mode $rtwlt_sta_crypto $rtwlt_sta_wpa_psk"
+		logger -t "【連線 AP】" "$rtwlt_mode_x $rtwlt_sta_wisp $rtwlt_sta_ssid $rtwlt_sta_auth_mode $rtwlt_sta_wpa_mode $rtwlt_sta_crypto $rtwlt_sta_wpa_psk"
 		sleep 7
-		logger -t "【连接 AP】" "【Ch:""$(echo $Ch)""】【SSID:""$(echo $SSID)""】【BSSID:""$(echo $BSSID)""】"
-		logger -t "【连接 AP】" "【Security:""$(echo $Security)""】【Signal(%):""$(echo $Signal)""】【WMode:""$(echo $WMode)""】"
+		logger -t "【連線 AP】" "【Ch:""$(echo $Ch)""】【SSID:""$(echo $SSID)""】【BSSID:""$(echo $BSSID)""】"
+		logger -t "【連線 AP】" "【Security:""$(echo $Security)""】【Signal(%):""$(echo $Signal)""】【WMode:""$(echo $WMode)""】"
 		if [ "$apblack" = "1" ] ; then
 			sleep 7
 			# padavan-tw：原本只 ping 阿里 DNS 223.5.5.5（中國大陸，跨境路由慢會被誤判成沒網路）；改成 Cloudflare，不通再試 Google
@@ -241,11 +241,11 @@ if [ "$ap" = "1" ] || [ "$1" = "scan" ] ; then
 			ping_time=`echo $ping_text | awk -F '/' '{print $4}'| awk -F '.' '{print $1}'`
 			ping_loss=`echo $ping_text | awk -F ', ' '{print $3}' | awk '{print $1}'`
 			if [ ! -z "$ping_time" ] ; then
-				logger -t "【连接 AP】" "$ap 已连接上 $rtwlt_sta_ssid, 成功联网"
+				logger -t "【連線 AP】" "$ap 已連上 $rtwlt_sta_ssid, 可以上網"
 			else
-				logger -t "【连接 AP】" "$ap 已连接上 $rtwlt_sta_ssid"
-				apblacktxt="$ap AP不联网列入黑名单:【Ch:""$(echo $Ch)""】【SSID:""$(echo $SSID)""】【BSSID:""$(echo $BSSID)""】【Security:""$(echo $Security)""】【Signal(%):""$(echo $Signal)""】【WMode:""$(echo $WMode)""】"
-				logger -t "【连接 AP】" "$apblacktxt"
+				logger -t "【連線 AP】" "$ap 已連上 $rtwlt_sta_ssid"
+				apblacktxt="$ap AP不能上網列入黑名單:【Ch:""$(echo $Ch)""】【SSID:""$(echo $SSID)""】【BSSID:""$(echo $BSSID)""】【Security:""$(echo $Security)""】【Signal(%):""$(echo $Signal)""】【WMode:""$(echo $WMode)""】"
+				logger -t "【連線 AP】" "$apblacktxt"
 				echo $apblacktxt >> /tmp/apblack.txt
 			fi
 		fi
