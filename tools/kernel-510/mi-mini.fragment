@@ -24,6 +24,8 @@ CONFIG_SECOND_IF_MT7612E=y
 CONFIG_THIRD_IF_NONE=y
 CONFIG_MT76X2_AP=m
 CONFIG_MTD_SPI_NOR=y
+# 用 64 KB 擦除（跟 4.4 相同）：預設的 4 KB 會讓 nvram 存檔被拒絕（一次要寫 60 KB），設定重開就不見；刷韌體也慢很多
+# CONFIG_MTD_SPI_NOR_USE_4K_SECTORS is not set
 CONFIG_EXFAT_FS=m
 # USB 2.0（手機網路分享、隨身碟）
 CONFIG_USB_SUPPORT=y

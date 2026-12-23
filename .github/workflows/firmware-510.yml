@@ -161,6 +161,8 @@ jobs:
                    WIREGUARD=y NET_SCH_CAKE=m IP_SET=m NETFILTER_XT_SET=m $board_syms; do
             grep -qxF "CONFIG_$s" trunk/linux-5.10.x/.config || miss="$miss $s"
           done
+          # SPI Flash 要用 64 KB 擦除，不然 nvram 存檔會被拒絕（12/23 小米 Mini 實測：設定重開就不見）
+          ! grep -qxF CONFIG_MTD_SPI_NOR_USE_4K_SECTORS=y trunk/linux-5.10.x/.config || miss="$miss 要關掉MTD_SPI_NOR_USE_4K_SECTORS"
           [ -z "$miss" ] || { echo "❌ 核心最終設定少了：$miss" | tee -a out/fw510/make.log; exit 1; }
           # nvram 版面要跟 4.4 一樣（12/17 CR6608 實測：5.10 落到 SPI 的 64K／0x1000 版面，讀不到 4.4 的設定、寫回去 4.4 也讀不懂）。
           # 用核心最終設定展開 bcmnvram.h：NAND 機型 128K、從 0 開始；SPI 機型 64K、從 0x1000 開始
