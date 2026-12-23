@@ -1065,7 +1065,7 @@ valid_query() { case "$1" in *[!A-Za-z0-9._=\&%:,~-]*) return 1 ;; esac; return 
 # 會改變狀態的動作用 POST（管理 API 不接受用 GET 做這些事）
 # 不用 curl -f：管理 API 的 4xx／5xx 會帶 {"error":"原因"}（例如「DDNS 未啟用」），要轉給後台看
 api_fetch() {
-	local url out rc code body err
+	local url out rc code body err t
 	url="http://127.0.0.1:$(api_port)$1"
 	[ -n "$2" ] && url="$url?$2"
 	# 最後一行是 HTTP 狀態碼（curl 的 -w），前面是回應內容
@@ -1075,7 +1075,9 @@ api_fetch() {
 		# 上傳檔案（原始內容，不是表單）：學習資料備份匯入
 		out=$(curl -sS -m 120 -w '\n%{http_code}' -X POST -H 'Content-Type: application/octet-stream' --data-binary "@$4" "$url" 2>/dev/null)
 	else
-		out=$(curl -sS -m 60 -w '\n%{http_code}' "$url" 2>/dev/null)
+		# httpd 只有一條執行緒：黑潮沒回應時，等多久整個後台就卡多久。一般查看 10 秒就放棄，會對外測的才等 60 秒
+		case "$1" in /api/trace|/api/benchmark|/api/community/*) t=60 ;; *) t=10 ;; esac
+		out=$(curl -sS -m $t -w '\n%{http_code}' "$url" 2>/dev/null)
 	fi
 	rc=$?
 	code=$(printf '%s' "$out" | tail -n 1)
