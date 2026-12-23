@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * padavan-tw：小米 Mini（MT7620A）在 5.10 核心用的 dts。
+ *
+ * - SoC 部分用 OpenWrt 22.03 的 mt7620a.dtsi。
+ * - 板子部分照 legacy/4.4 的 mi-mini.dts：燈、按鍵、USB 供電、flash 分割（跟原本的 padavan 3.4 一樣，
+ *   設定與 Storage 不用重新格式化）。
+ * - 有線網路用 raeth_mt7620：它自己從 mediatek,mt7620-eth、mediatek,mt7620-gsw 節點讀中斷編號，
+ *   沒有平台驅動會去接這兩個節點。
+ */
+#include "mt7620a.dtsi"
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+
+/ {
+	compatible = "xiaomi,miwifi-mini", "ralink,mt7620a-soc";
+	model = "MI-MINI";
+
+	/* panic=5：核心當掉 5 秒後自己重開（Breed 開機時還進得去），不要停在那裡只能拔電 */
+	chosen {
+		bootargs = "console=ttyS0,115200 panic=5 rootfstype=squashfs";
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		blue {
+			label = "blue";
+			gpios = <&gpio1 0 GPIO_ACTIVE_LOW>;
+		};
+
+		yellow {
+			label = "yellow";
+			gpios = <&gpio1 2 GPIO_ACTIVE_LOW>;
+		};
+
+		red {
+			label = "red";
+			gpios = <&gpio1 5 GPIO_ACTIVE_LOW>;
+		};
+	};
+
+	gpio_export {
+		compatible = "gpio-export";
+		#size-cells = <0>;
+
+		/* USB 插座供電（GPIO 65），開機就打開 */
+		usb2power {
+			gpio-export,name = "usb2power";
+			gpio-export,output = <1>;
+			gpios = <&gpio2 25 GPIO_ACTIVE_HIGH>;
+		};
+	};
+
+	/* gpio-button-hotplug 接這個節點（不是核心的 gpio-keys-polled 驅動） */
+	gpio-keys-polled {
+		compatible = "gpio-keys-polled";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		poll-interval = <20>;
+
+		reset {
+			label = "reset";
+			gpios = <&gpio1 6 GPIO_ACTIVE_HIGH>;
+			linux,code = <KEY_RESTART>;
+		};
+	};
+};
+
+&gpio1 {
+	status = "okay";
+};
+
+&gpio2 {
+	status = "okay";
+};
+
+&spi0 {
+	status = "okay";
+
+	m25p80@0 {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <25000000>;
+
+		partition@0 {
+			label = "Bootloader";
+			reg = <0x00000 0x30000>; /* 192K */
+		};
+
+		partition@30000 {
+			label = "Config";
+			reg = <0x30000 0x10000>; /* 64K */
+		};
+
+		partition@40000 {
+			label = "Factory";
+			reg = <0x40000 0x10000>; /* 64K */
+		};
+
+		/* 不能加 uimage 的 compatible，理由見 newifi3.dts */
+		partition@50000 {
+			label = "firmware";
+			reg = <0x50000 0xf30000>;
+		};
+
+		partition@f80000 {
+			label = "Storage";
+			reg = <0xf80000 0x80000>; /* 512K */
+		};
+
+		partition@1000000 {
+			label = "ALL";
+			reg = <0x0 0x1000000>;
+		};
+	};
+};
+
+&ehci {
+	status = "okay";
+};
+
+&ohci {
+	status = "okay";
+};
+
+&pcie {
+	status = "okay";
+};
+
+&state_default {
+	gpio {
+		groups = "i2c", "rgmii1", "rgmii2";
+		function = "gpio";
+	};
+
+	ephy {
+		groups = "ephy";
+		function = "ephy";
+	};
+
+	pa {
+		groups = "pa";
+		function = "pa";
+	};
+};

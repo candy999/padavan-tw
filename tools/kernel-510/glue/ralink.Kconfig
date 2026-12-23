@@ -44,3 +44,12 @@ config MT7621_L2_WT
 	bool "MT7621 L2 write-through for ER35 (padavan-tw)"
 	depends on SOC_MT7621
 	default n
+
+# 小米 Mini（MT7620A）：原廠驅動用的平台符號與內建 dts
+config RALINK_MT7620
+	def_bool SOC_MT7620
+
+config DTB_TW_MI_MINI
+	bool "Built-in Xiaomi MiWiFi Mini devicetree (padavan-tw)"
+	depends on SOC_MT7620
+	select BUILTIN_DTB
