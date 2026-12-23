@@ -818,7 +818,6 @@ init_router(void)
 
 	notify_leds_detect_link();
 
-	start_rwfs_optware();
 	if (!tw_ap_lean())
 		start_rwfs_optware();
 
