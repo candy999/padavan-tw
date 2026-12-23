@@ -515,6 +515,23 @@ void __init ralink_clk_init(void)
 	unsigned long periph_rate;
 	unsigned long pcmi2s_rate;
 
+#ifdef CONFIG_MT7620_CPU_620MHZ
+	/* padavan-tw：CPU PLL 倍數拉到最高（31÷2 = 620 MHz），關掉展頻 */
+	{
+		u32 r = rt_sysc_r32(SYSC_REG_CPLL_CONFIG0);
+		int i;
+
+		if ((r & CPLL_CFG0_SW_CFG) && !(r & CPLL_CFG0_BYPASS_REF_CLK)) {
+			r &= ~((CPLL_CFG0_PLL_MULT_RATIO_MASK << CPLL_CFG0_PLL_MULT_RATIO_SHIFT) |
+			       (CPLL_CFG0_PLL_DIV_RATIO_MASK << CPLL_CFG0_PLL_DIV_RATIO_SHIFT) | BIT(7));
+			r |= 7 << CPLL_CFG0_PLL_MULT_RATIO_SHIFT;
+			rt_sysc_w32(r, SYSC_REG_CPLL_CONFIG0);
+			for (i = 0; i < 1000; i++)	/* 等 PLL 穩定；這時 udelay 還沒校準，用讀暫存器來等 */
+				rt_sysc_r32(SYSC_REG_CPLL_CONFIG0);
+		}
+	}
+#endif
+
 	xtal_rate = mt7620_get_xtal_rate();
 
 #define RFMT(label)	label ":%lu.%03luMHz "

@@ -87,4 +87,10 @@ config RALINK_BUILTIN_DTB_NAME
 	help
 	  Set the name of the DTB to embed in the vmlinux binary
 
+# 小米 Mini：開機時把 CPU 從 580 拉到晶片上限 620 MHz（arch/mips/ralink/mt7620.c）
+config MT7620_CPU_620MHZ
+	bool "MT7620 CPU at 620 MHz (padavan-tw)"
+	depends on SOC_MT7620
+	default n
+
 endif
