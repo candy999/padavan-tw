@@ -4444,7 +4444,8 @@ static int
 kuroshio_view_needs_safe(const char *path)
 {
 	static const char *const paths[] = {
-		"/api/trace", "/api/community/invite", "/api/paths", "/api/interfaces", "/api/querylog", NULL
+		"/api/trace", "/api/community/invite", "/api/paths", "/api/interfaces", "/api/querylog",
+		"/api/querylog/marks", "/api/querylog/mark", "/api/filter/allow-temp", "/api/debug/keys", NULL
 	};
 	int i;
 
