@@ -1417,6 +1417,7 @@ handle_notifications(void)
 			int radio_on = get_enabled_radio_wl();
 			if (radio_on)
 				radio_on = is_radio_allowed_wl();
+			tw_sync_before_wifi();	/* padavan-tw：先把新的名稱、密碼送給其他 AP */
 			restart_wifi_wl(radio_on, 1);
 		}
 		else if (!strcmp(entry->d_name, RCN_RESTART_WIFI2))
@@ -1424,6 +1425,7 @@ handle_notifications(void)
 			int radio_on = get_enabled_radio_rt();
 			if (radio_on)
 				radio_on = is_radio_allowed_rt();
+			tw_sync_before_wifi();
 			restart_wifi_rt(radio_on, 1);
 		}
 		else if (!strcmp(entry->d_name, "control_wifi_guest_wl"))

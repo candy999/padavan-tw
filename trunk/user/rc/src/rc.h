@@ -157,6 +157,7 @@ void erase_nvram(void);
 /* init.c */
 void init_main_loop(void);
 int  sys_exit(void);
+void tw_sync_before_wifi(void);	/* padavan-tw：tw_sync.c */
 int  sys_stop(void);
 
 /* auth.c */

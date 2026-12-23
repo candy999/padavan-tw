@@ -23,5 +23,7 @@ jobs:
             trunk/user/rc
       - name: tw-roamd 模擬測試（同一台裝置留在兩個頻段的表裡）
         run: sh trunk/user/rc/tests/tw-roamd-host-test.sh
+      - name: 多台 AP 的 Wi-Fi 同步（配對、改密碼、重放、指令）
+        run: sh trunk/user/rc/tests/tw-sync-host-test.sh
       - name: 斷線自動處理的排程測試
         run: sh trunk/user/rc/tests/tw-wanbk-host-test.sh

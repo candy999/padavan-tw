@@ -63,6 +63,7 @@ struct nvram_pair router_defaults[] = {
 	{ "tw_uplink", "" },				/* padavan-tw：AP 模式怎麼接回主路由器 both／wire／wifi（tw_aplink.c） */
 	{ "tw_ap_lean", "1" },				/* padavan-tw：AP 模式只留有線、Wi-Fi 與後台（0＝照舊啟動其他服務） */
 	{ "tw_wire_proto", "" },			/* padavan-tw：改用 Wi-Fi 上網前的 WAN 連線方式，改回網路線時用 */
+	{ "tw_sync", "" },				/* padavan-tw：多台 AP 同步 Wi-Fi：src＝以這台為準、follow＝跟著別台（tw_sync.c） */
 	{ "tw_ap_name", "" },				/* padavan-tw：這台在「多台 AP」的名字（空白＝用 computer_name） */
 	{ "wl_sta_bssid", "" },				/* padavan-tw：同名 AP 有好幾台時指定接哪一台（空白＝自動） */
 	{ "rt_sta_bssid", "" },
