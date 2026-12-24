@@ -236,42 +236,6 @@ static inline void raeth_rx_up(struct napi_struct *napi, struct sk_buff *skb, bo
 	}
 	napi_gro_receive(napi, skb);
 }
-
-/*
- * 流量大時每隔幾微秒收一次，讓封包湊得成批：原本 CPU 比網路快，每次中斷手上只有一兩包，合併不起來。
- *   /sys/module/raeth/parameters/rx_usecs（執行中可改）：間隔；0＝照原本，每次中斷就收
- *   /sys/module/raeth/parameters/rx_busy_pps：每秒收到幾包以上才算流量大。平常（遊戲、語音、瀏覽）照樣用中斷，不會變慢
- * 只有一個 NAPI 在收包，所以統計用靜態變數就好。
- */
-static unsigned int raeth_rx_usecs = 100;
-module_param_named(rx_usecs, raeth_rx_usecs, uint, 0644);
-static unsigned int raeth_rx_busy_pps = 10000;
-module_param_named(rx_busy_pps, raeth_rx_busy_pps, uint, 0644);
-
-static void raeth_rx_pace(struct net_device *dev, int work)
-{
-	static unsigned long win;
-	static unsigned int cnt;
-	static bool busy;
-	unsigned long now = jiffies, ns;
-
-	if (now != win) {
-		busy = cnt >= (now - win) * (READ_ONCE(raeth_rx_busy_pps) / HZ);
-		win = now;
-		cnt = 0;
-	}
-	cnt += work;
-
-	ns = busy && raeth_gro ? min(READ_ONCE(raeth_rx_usecs), 1000U) * 1000UL : 0;
-#if defined(CONFIG_RA_HW_NAT) || defined(CONFIG_RA_HW_NAT_MODULE)
-	if (ra_sw_nat_hook_rx)	/* 硬體 NAT 開著時不合併，也就不用等 */
-		ns = 0;
-#endif
-	if (dev->gro_flush_timeout != ns) {
-		WRITE_ONCE(dev->gro_flush_timeout, ns);
-		WRITE_ONCE(dev->napi_defer_hard_irqs, ns ? 1 : 0);
-	}
-}
 #endif
 
 static int rt2880_eth_recv(struct net_device *dev,
@@ -821,10 +785,6 @@ static int raeth_poll_rx_mt7621(struct napi_struct *napi, int budget)
 	if (ret >= budget)
 		return budget;
 	done = ret > 0 ? ret - 1 : 0;
-
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
-	raeth_rx_pace(napi->dev, done);
-#endif
 
 	if (napi_complete_done(napi, done)) {
 		spin_lock_irqsave(&ei_local->irq_lock, flags);
