@@ -895,6 +895,7 @@ void reload_modem_modules(int modem_type, int reload);
 int  launch_wan_modem_ras(int unit);
 int  launch_wan_usbnet(int unit);
 int  usb_modem_note_drop(void);
+void usb_modem_power_check(void);
 int  usb_modem_quick_rejoin(void);
 int  usb_modem_is_back(void);
 void stop_wan_usbnet(void);

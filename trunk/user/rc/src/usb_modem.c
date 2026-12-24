@@ -810,6 +810,52 @@ usb_modem_note_drop(void)
 	return (get_wan_ether_link_direct(0) > 0) ? 5 : 20;
 }
 
+/*
+ * 接觸不良時核心連續辨識失敗會放棄（unable to enumerate），之後手機插著也不會再試，
+ * 把 USB 孔斷電 2 秒再供電就會重新辨識。只在開著手機 USB 上網、而且孔上什麼都沒有時才做，
+ * 不影響隨身碟；沒插手機時也一樣，間隔拉長到 5 分鐘。watchdog 每 10 秒叫一次。
+ */
+void
+usb_modem_power_check(void)
+{
+	static const char *pwr[] = { "/sys/class/gpio/usb2power/value", "/sys/class/gpio/usb3power/value" };
+	static int idle = 0, seen = 0;
+	DIR *dir;
+	struct dirent *de;
+	char cmd[160];
+	int i, found = 0;
+
+	if (nvram_get_int("modem_rule") < 1 || nvram_get_int("modem_type") != 3) {
+		idle = seen = 0;
+		return;
+	}
+	if (!(dir = opendir("/sys/bus/usb/devices")))
+		return;
+	while ((de = readdir(dir))) {
+		/* 1-1、2-1.3 是裝置；usb1 是控制器、1-1:1.0 是介面 */
+		if (strchr(de->d_name, '-') && !strchr(de->d_name, ':'))
+			found = 1;
+	}
+	closedir(dir);
+	if (found) {
+		idle = 0;
+		seen = 1;
+		return;
+	}
+
+	idle++;
+	if (idle != 2 && idle != 6 && idle % 30 != 0)
+		return;
+	for (i = 0; i < 2; i++) {
+		if (!check_if_file_exist(pwr[i]))
+			continue;
+		if (idle == 2 && seen)
+			logmessage("手機 USB 線", "USB 孔偵測不到手機，斷電重開 USB 孔再試");
+		snprintf(cmd, sizeof(cmd), "(echo 0 > %s; sleep 2; echo 1 > %s) >/dev/null 2>&1 &", pwr[i], pwr[i]);
+		system(cmd);
+	}
+}
+
 int
 usb_modem_is_back(void)
 {
