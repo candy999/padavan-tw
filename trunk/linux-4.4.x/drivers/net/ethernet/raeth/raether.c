@@ -770,6 +770,16 @@ static void ei_func_register(struct END_DEVICE *ei_local)
  * rt2880_eth_recv 最多收 budget+1 包、回傳「收到的包數＋1」，撞到上限或丟包時回傳 budget+1，
  * 所以用 budget-1 去呼叫：回傳 >= budget 就當還有，回傳 budget；否則收了 ret-1 包。
  */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+/*
+ * 有流量時每幾微秒收一次（0＝照原本，每次中斷就收）。原本一次中斷平均只收到 2～3 包，又分屬不同連線，合併不起來。
+ * 閒著時照樣用中斷，第一包不會等。NAPI 掛在 dummy_dev 上，所以 /sys/class/net/eth2/gro_flush_timeout 沒有作用，
+ * 改用這個參數：/sys/module/raeth/parameters/rx_usecs（執行中可改）
+ */
+static unsigned int raeth_rx_usecs = 100;
+module_param_named(rx_usecs, raeth_rx_usecs, uint, 0644);
+#endif
+
 static int raeth_poll_rx_mt7621(struct napi_struct *napi, int budget)
 {
 	struct END_DEVICE *ei_local =
@@ -785,6 +795,17 @@ static int raeth_poll_rx_mt7621(struct napi_struct *napi, int budget)
 	if (ret >= budget)
 		return budget;
 	done = ret > 0 ? ret - 1 : 0;
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+	{
+		unsigned long ns = min(READ_ONCE(raeth_rx_usecs), 1000U) * 1000UL;
+
+		if (unlikely(napi->dev->gro_flush_timeout != ns)) {
+			WRITE_ONCE(napi->dev->gro_flush_timeout, ns);
+			WRITE_ONCE(napi->dev->napi_defer_hard_irqs, ns ? 2 : 0);
+		}
+	}
+#endif
 
 	if (napi_complete_done(napi, done)) {
 		spin_lock_irqsave(&ei_local->irq_lock, flags);
