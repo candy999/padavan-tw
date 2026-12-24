@@ -51,6 +51,7 @@
 
 #include "rc.h"
 #include "tw_roam.h"
+#include "tw_sync.h"
 
 #define TWR_GROUP		"239.255.77.77"
 #define TWR_PORT		27330
@@ -141,6 +142,8 @@ struct twr_radio {
 #define TWI_FAILOVER	2	/* 有線為主，現在改用 Wi-Fi */
 #define TWI_BACKUP	4	/* 有開 Wi-Fi 備援 */
 #define TWI_READY	8	/* 備援的 Wi-Fi 已經連著上層，隨時可以接手 */
+#define TWI_SYNCSRC	32	/* Wi-Fi 同步的來源（tw_sync.c） */
+#define TWI_PAIRING	64	/* 來源正開放加入 */
 #define TWI_WIFIONLY	16	/* 設成只用 Wi-Fi 接回（還沒連上時 wifi=0，靠這個分辨） */
 struct twr_info {
 	int ok;				/* 0＝舊版，沒有送 I 行 */
@@ -883,6 +886,7 @@ update_info(long now)
 	n.inet = inet[0] == '1' ? 1 : inet[0] == '0' ? 0 : -1;
 	one_word(n.model, sizeof(n.model), BOARD_NAME);
 	one_word(n.fw, sizeof(n.fw), nvram_safe_get("firmver_sub"));
+	n.flags = tw_sync_flags(now, TWI_SYNCSRC, TWI_PAIRING);
 	if (n.ap) {
 		if (nvram_get_int("tw_apcli_loop") && strcmp(up, "both") != 0)
 			n.flags |= TWI_LOOP;	/* 有開備援時，擋著待命是正常的 */
@@ -1090,11 +1094,15 @@ recv_report(int s, long now)
 	int n, i, ch2, ch5, ver, free_i = -1;
 	struct twr_radio prev[2];
 	int nprev;
+	struct sockaddr_in from;
+	socklen_t fl = sizeof(from);
 
-	n = recv(s, buf, sizeof(buf) - 1, MSG_DONTWAIT);
+	n = recvfrom(s, buf, sizeof(buf) - 1, MSG_DONTWAIT, (struct sockaddr *)&from, &fl);
 	if (n <= 0)
 		return;
 	buf[n] = 0;
+	if (tw_sync_recv(s, buf, &from, now))
+		return;
 	if (sscanf(buf, "TWR%d %23s %23s %d %d", &ver, m, ip, &ch2, &ch5) != 5 || ver < 1 || str2mac(m, node) != 0)
 		return;
 	if (memcmp(node, g_node, 6) == 0)
@@ -2389,6 +2397,8 @@ json_info(FILE *fp, const unsigned char *node, const struct twr_info *v, const s
 	json_str(fp, v->fw);
 	if (v->inet >= 0)
 		fprintf(fp, ",\"inet\":%s", v->inet ? "true" : "false");
+	if (v->flags & TWI_SYNCSRC)
+		fprintf(fp, ",\"sync_src\":true,\"pairing\":%s", (v->flags & TWI_PAIRING) ? "true" : "false");
 	if (!v->ap)
 		return;
 	fprintf(fp, ",\"uplink\":\"%s\",\"loop\":%s,\"backup\":{\"on\":%s,\"ready\":%s}", v->wifi || (v->flags & TWI_WIFIONLY) ? "wifi" : "wire",
@@ -2450,8 +2460,9 @@ write_json(long now)
 	fprintf(fp, "\"gateway\":\"%s\",", g_info.ap ? nvram_safe_get("lan_gateway_t") : g_ip);
 	if (g_info.inet >= 0)
 		fprintf(fp, "\"internet\":%s,", g_info.inet ? "true" : "false");
+	tw_sync_json(fp, now);
 	/* AP 清單：這台在最前面 */
-	fprintf(fp, "\"aps\":[{\"name\":");
+	fprintf(fp, ",\"aps\":[{\"name\":");
 	json_str(fp, g_name);
 	fprintf(fp, ",\"model\":\"%s\",\"ip\":\"%s\",\"online\":true,\"self\":true,\"clients_24\":%d,\"clients_5\":%d,\"steer_capable\":%s,\"ft\":%s",
 		BOARD_NAME, g_ip, n24, n5, (g_caps.btm[0] || g_caps.btm[1]) ? "true" : "false",
@@ -2729,6 +2740,13 @@ write_status(long now)
 
 /* ---------- 主程式 ---------- */
 
+/* tw_sync.c 的訊息記到同一份事件 */
+void
+twr_note(const char *msg)
+{
+	event(1, "%s", msg);
+}
+
 static void
 on_term(int sig)
 {
@@ -2846,6 +2864,7 @@ tw_roamd_main(int argc, char **argv)
 	signal(SIGINT, on_term);
 	signal(SIGPIPE, SIG_IGN);
 
+	tw_sync_init(g_node);
 	s = make_socket();
 	g_mode_cfg = nvram_get_int("tw_roam_enable") >= TWR_MODE_SUGGEST ? TWR_MODE_SUGGEST : TWR_MODE_OBSERVE;
 	twr_drv_init(&g_caps);
@@ -2898,6 +2917,8 @@ tw_roamd_main(int argc, char **argv)
 			feed_neighbors(now);
 			next_report = now + TWR_REPORT_SEC;
 		}
+		if (s >= 0)
+			tw_sync_step(s, g_bcast, now);
 		if (now >= next_status) {
 			write_status(now);
 			next_status = now + TWR_REPORT_SEC;

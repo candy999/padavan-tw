@@ -32,7 +32,9 @@ function ap_render() {
 	if (g) h = g;
 	else {
 		h = ap_conclusion(role) + '<section class="tw-card tw-ap-mapcard" id="map" aria-label="AP 拓樸圖">' + ap_map() + '<div id="ap-detail">' + ap_detail() + '</div></section>';
+		h += as_plan_card();
 		if (role != 'router') h += ap_uplink();
+		h += as_card(role);
 	}
 	h += role == 'router' ? U.card({ id: 'role', title: '這台的角色', body: ap_roles(role) }) : ap_this(role);
 	U.set('ap-body', h);
@@ -47,6 +49,7 @@ function ap_conclusion(role) {
 		if (is) return U.conclusion({ state: is.s, title: is.t, sub: U.esc(is.d) });
 		return U.conclusion({ state: 'ok', title: '已接上' + (ap_main() ? '主路由器「' + ap_main().name + '」' : '主路由器，可以上網'), sub: me.uplink == 'wifi' ? '用 Wi-Fi 接回，訊號' + U.signal(me.up_rssi).label : '用網路線接回' });
 	}
+	if (l.filter(function (a) { return a.role == 'router' && a.online; }).length > 1) return U.conclusion({ state: 'bad', title: '家裡有兩台主路由器', sub: '兩台都在分配 IP，裝置可能連不上網路。請把其中一台改成 AP。' });
 	if (!kids.length) return U.conclusion({ state: 'off', title: '目前只有這一台', sub: '把另一台 padavan-tw 設成 AP，接上後約 10 秒會自動出現在圖上。' });
 	if (bad.length) return U.conclusion({ state: U.worst(bad.map(function (a) { return ap_issue(a).s; })), title: bad.length + ' 台 AP 需要注意', sub: bad.map(function (a) { return U.esc(a.name) + '：' + ap_issue(a).t; }).join('、') });
 	return U.conclusion({ state: 'ok', title: l.length + ' 台都正常', sub: l.reduce(function (n, a) { return n + a.clients_24 + a.clients_5; }, 0) + ' 台裝置用 Wi-Fi 連著' });

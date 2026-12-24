@@ -199,6 +199,6 @@ function ap_detail() {
 		(a.self ? '' : '<span class="tw-ap-open">' + (a.online ? U.button('進入這台的後台', { primary: true, href: 'http://' + a.ip + '/' }) : U.button('從圖上移除', { onclick: 'ap_forget()' })) + '</span>') + '</div>' +
 		(is ? '<div class="tw-note tw-s-' + is.s + '">' + U.esc(is.d) + '</div>' : '') +
 		'<div class="tw-ap-cols"><dl class="tw-kv">' + kv.map(function (k) { return '<dt>' + k[0] + '</dt><dd>' + k[1] + '</dd>'; }).join('') + '</dl>' +
-		'<div><div class="tw-small tw-muted">連著的裝置（' + devs.length + '）</div>' + (devs.length ? '<ul class="tw-ap-devs">' + devs.map(function (d) { var s = U.signal(d.rssi); return '<li><span>' + U.esc(d.name) + '</span><span class="tw-muted">' + (d.band == 5 ? '5G' : '2.4G') + '</span><span class="tw-v-' + s.state + '">' + s.label + '</span></li>'; }).join('') + '</ul>' : '<p class="tw-muted">沒有裝置</p>') + '</div></div></div>';
+		'<div><div class="tw-small tw-muted">連著的裝置（' + devs.length + '）</div>' + (devs.length ? '<ul class="tw-ap-devs">' + devs.map(function (d) { var s = U.signal(d.rssi); return '<li><span>' + U.esc(d.name) + '</span><span class="tw-muted">' + (d.band == 5 ? '5G' : '2.4G') + '</span><span class="tw-v-' + s.state + '">' + s.label + '</span></li>'; }).join('') + '</ul>' : '<p class="tw-muted">沒有裝置</p>') + '</div></div>' + (window.as_actions ? as_actions(a) : '') + '</div>';
 }
 

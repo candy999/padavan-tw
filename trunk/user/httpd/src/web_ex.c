@@ -4705,6 +4705,88 @@ tw_bk_api_out(const char *url, FILE *stream)
 	init_cgi(NULL);
 }
 
+/*
+ * padavan-tw：多台 AP 的 Wi-Fi 同步與統一管理（rc 的 tw_sync.c，docs/MULTI-AP.md 第 4 節）
+ *
+ *   POST /tw_ap_api.cgi  op=mode v=src|follow|off   這台的同步角色
+ *                        op=pair                     開 5 分鐘讓新的 AP 加入
+ *                        op=cmd id=<MAC> do=reboot｜do=name name=…｜do=chan band=2|5 ch=…
+ *
+ * 條件同 tw_oc_api.cgi。這裡只檢查格式、寫成要求檔，真的送出與簽章在 tw-roamd。狀態在 /tw_api.asp?q=roam 的 sync
+ */
+static int
+tw_ap_api_do(void)
+{
+	const char *op = get_cgi("op"), *v = get_cgi("v"), *id = get_cgi("id"), *what = get_cgi("do");
+	char line[160] = "";
+	size_t i, n;
+	FILE *fp;
+
+	if (!op)
+		return 0;
+	if (strcmp(op, "mode") == 0) {
+		if (!v || (strcmp(v, "src") && strcmp(v, "follow") && strcmp(v, "off")))
+			return 0;
+		/* 變成跟隨、或不再跟隨：舊的家庭金鑰丟掉，重新配對。來源關掉再開，金鑰留著，原本的 AP 不用重新加入 */
+		if (strcmp(v, "follow") == 0 || nvram_match("tw_sync", "follow")) {
+			nvram_set("tw_sync_key", "");
+			nvram_set("tw_sync_src", "");
+			nvram_set("tw_sync_seq", "0");
+			nvram_set("tw_sync_cfgid", "");
+		}
+		nvram_set("tw_sync", strcmp(v, "off") ? v : "");
+		nvram_commit();
+		return 1;
+	}
+	if (strcmp(op, "pair") == 0)
+		snprintf(line, sizeof(line), "pair");
+	else if (strcmp(op, "cmd") == 0 && id && what && strlen(id) == 17 && strspn(id, "0123456789ABCDEFabcdef:") == 17) {
+		if (strcmp(what, "reboot") == 0)
+			snprintf(line, sizeof(line), "%s reboot", id);
+		else if (strcmp(what, "name") == 0) {
+			const char *nm = get_cgi("name");
+
+			n = nm ? strlen(nm) : 0;
+			if (n < 1 || n > 32)
+				return 0;
+			snprintf(line, sizeof(line), "%s name ", id);
+			for (i = 0; i < n; i++)
+				sprintf(line + strlen(line), "%02x", (unsigned char)nm[i]);
+		} else if (strcmp(what, "chan") == 0) {
+			const char *b = get_cgi("band"), *c = get_cgi("ch");
+
+			if (!b || !c || (atoi(b) != 2 && atoi(b) != 5) || atoi(c) < 1 || atoi(c) > 165)
+				return 0;
+			snprintf(line, sizeof(line), "%s chan %d %d", id, atoi(b), atoi(c));
+		}
+	}
+	if (!line[0])
+		return 0;
+	fp = fopen("/tmp/tw-sync.cmd", "a");
+	if (!fp)
+		return 0;
+	fprintf(fp, "%s\n", line);
+	fclose(fp);
+	return 1;
+}
+
+static void
+tw_ap_api_out(const char *url, FILE *stream)
+{
+	int is_post = tw_oc_api_is_post;
+
+	tw_oc_api_is_post = 0;
+	if (!req_tw_header || strcasecmp(req_fetch_site, "cross-site") == 0 || !tw_oc_same_origin())
+		fputs("{\"ok\":0,\"err\":\"origin\"}", stream);
+	else if (!is_post)
+		fputs("{\"ok\":0,\"err\":\"post\"}", stream);
+	else if (!get_login_safe())
+		fputs("{\"ok\":0,\"err\":\"safe\",\"msg\":\"請從家裡的網路登入再改\"}", stream);
+	else
+		fprintf(stream, "{\"ok\":%d}", tw_ap_api_do());
+	init_cgi(NULL);
+}
+
 struct mime_handler mime_handlers[] = {
 	/* cached javascript files w/o translations */
 	{ "jquery.js", "text/javascript", NULL, NULL, do_file, 0 }, // 2012.06 Eagle23
@@ -4737,6 +4819,8 @@ struct mime_handler mime_handlers[] = {
 
 	/* padavan-tw：自動超頻的開始／取消 */
 	{ "tw_oc_api.cgi*", "application/json", no_cache_IE, tw_oc_api_post, tw_oc_api_out, 1 },
+	/* padavan-tw：多台 AP 的同步與統一管理 */
+	{ "tw_ap_api.cgi*", "application/json", no_cache_IE, tw_oc_api_post, tw_ap_api_out, 1 },
 	/* padavan-tw：斷線自動處理的設定 */
 	{ "tw_bk_api.cgi*", "application/json", no_cache_IE, tw_oc_api_post, tw_bk_api_out, 1 },
 

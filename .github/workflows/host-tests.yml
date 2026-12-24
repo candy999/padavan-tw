@@ -9,11 +9,22 @@ on:
     paths:
       - "trunk/user/rc/src/tw_roam*"
       - "trunk/user/rc/src/tw_wanbk*"
+      - "trunk/user/rc/src/tw_sync*"
+      - "trunk/user/rc/src/tw_crypt.h"
       - "trunk/user/rc/tests/**"
       - ".github/workflows/host-tests.yml"
   workflow_dispatch:
 
 jobs:
+  tw-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            trunk/user/rc
+      - name: 多台 AP 的 Wi-Fi 同步（配對、改密碼、重放、指令）
+        run: sh trunk/user/rc/tests/tw-sync-host-test.sh
   tw-roamd:
     runs-on: ubuntu-latest
     steps:
