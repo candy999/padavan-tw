@@ -243,6 +243,10 @@ fill_dev_features(struct net_device *dev)
 
 	dev->features = dev->hw_features;
 	dev->vlan_features = dev->features & ~(NETIF_F_HW_VLAN_CTAG_TX | NETIF_F_HW_VLAN_CTAG_RX);
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+	dev->features |= NETIF_F_GRO_FRAGLIST;	/* padavan-tw：tw-gro.py */
+	dev->wanted_features |= NETIF_F_GRO_FRAGLIST;
+#endif
 }
 
 static netdev_features_t
@@ -410,6 +414,28 @@ inc_rx_drop(END_DEVICE *ei_local, int gmac_no)
 		ei_local->stat.rx_dropped++;
 }
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0) && defined(CONFIG_RAETH_NAPI)
+/*
+ * padavan-tw：收到的封包成批往上送（tools/kernel-510/tw-gro.py）。
+ *   /sys/module/raeth/parameters/gro（執行中可改）：1＝同一條連線連續到的封包併成一串；0＝照原本一包一包送
+ * 廣播／群播、檢查碼沒有由硬體驗過的不合併。硬體 NAT 開著時也不合併：它靠每個封包前面夾帶的資訊建表。
+ */
+static bool raeth_gro = true;
+module_param_named(gro, raeth_gro, bool, 0644);
+
+static inline void raeth_rx_up(struct napi_struct *napi, struct sk_buff *skb, bool hwnat)
+{
+	if (!raeth_gro || hwnat) {
+		netif_receive_skb(skb);
+		return;
+	}
+	if (skb->ip_summed != CHECKSUM_UNNECESSARY ||
+	    is_multicast_ether_addr(eth_hdr(skb)->h_dest))
+		skb->gro_skip = 1;
+	napi_gro_receive(napi, skb);
+}
+#endif
+
 static inline int
 dma_recv(struct net_device* dev, END_DEVICE* ei_local, int work_todo)
 {
@@ -563,7 +589,15 @@ dma_recv(struct net_device* dev, END_DEVICE* ei_local, int work_todo)
 				netif_receive_skb(rx_skb);
 #endif
 #else
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+#if defined (CONFIG_RA_HW_NAT) || defined (CONFIG_RA_HW_NAT_MODULE)
+			raeth_rx_up(&ei_local->napi, rx_skb, ra_sw_nat_hook_rx != NULL);
+#else
+			raeth_rx_up(&ei_local->napi, rx_skb, false);
+#endif
+#else
 			netif_receive_skb(rx_skb);
+#endif
 #endif	/* CONFIG_RAETH_NAPI_GRO */
 #else
 			netif_rx(rx_skb);
@@ -614,6 +648,20 @@ ei_napi_poll(struct napi_struct *napi, int budget)
 	/* process RX queue */
 	work_done = dma_recv(napi->dev, ei_local, budget);
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+	/* padavan-tw：先清中斷狀態再看一次接收環。原本是收完、結束 NAPI 之後才清，中間到的封包沒人處理，
+	 * 要等下一包才會被收走；合併封包在結束時才往上送，這段空檔會變長，所以改成先清再確認。 */
+	if (work_done < budget) {
+#if (FE_INT_INIT_VALUE != 0)
+		sysRegWrite(FE_INT_STATUS, FE_INT_INIT_VALUE);
+#endif
+#if defined (CONFIG_RAETH_QDMA)
+		sysRegWrite(QFE_INT_STATUS, QFE_INT_INIT_VALUE);
+#endif
+		work_done += dma_recv(napi->dev, ei_local, budget - work_done);
+	}
+#endif
+
 	/* cleanup TX queue */
 	dma_xmit_clean(napi->dev, ei_local);
 
@@ -629,17 +677,22 @@ ei_napi_poll(struct napi_struct *napi, int budget)
 #endif
 #endif
 		/* exit from NAPI poll mode, ack and enable TX/RX interrupts */
-		local_irq_save(flags);
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4,19,0)
-		napi_complete_done(napi, work_done);
-#else
+		/* padavan-tw：napi_complete_done 會把還沒送完的合併封包往上送，不能在關中斷時做 */
+		if (!napi_complete_done(napi, work_done))
+			return work_done;
+#endif
+		local_irq_save(flags);
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4,19,0)
 		__napi_complete(napi);
 #endif
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5,10,0)
 #if (FE_INT_INIT_VALUE != 0)
 		sysRegWrite(FE_INT_STATUS, FE_INT_INIT_VALUE);
 #endif
 #if defined (CONFIG_RAETH_QDMA)
 		sysRegWrite(QFE_INT_STATUS, QFE_INT_INIT_VALUE);
+#endif
 #endif
 		if (ei_local->active) {
 #if defined (FE_INT_ENABLE2) && (FE_INT_INIT2_VALUE != 0)

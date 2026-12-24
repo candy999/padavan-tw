@@ -213,6 +213,28 @@ static inline void fe_rx_desc_init(struct PDMA_rxdesc *rx_ring,
 	rx_ring->rxd_info2.DDONE_bit = 0;
 }
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+/*
+ * padavan-tw：收到的封包成批往上送（tools/kernel-510/tw-gro.py）。
+ *   /sys/module/raeth/parameters/gro（執行中可改）：1＝同一條連線連續到的封包併成一串；0＝照原本一包一包送
+ * 廣播／群播、檢查碼沒有由硬體驗過的不合併。硬體 NAT 開著時也不合併：它靠每個封包前面夾帶的資訊建表。
+ */
+static bool raeth_gro = true;
+module_param_named(gro, raeth_gro, bool, 0644);
+
+static inline void raeth_rx_up(struct napi_struct *napi, struct sk_buff *skb, bool hwnat)
+{
+	if (!raeth_gro || hwnat) {
+		netif_receive_skb(skb);
+		return;
+	}
+	if (skb->ip_summed != CHECKSUM_UNNECESSARY ||
+	    is_multicast_ether_addr(eth_hdr(skb)->h_dest))
+		skb->gro_skip = 1;
+	napi_gro_receive(napi, skb);
+}
+#endif
+
 static int rt2880_eth_recv(struct net_device *dev,
 			   struct napi_struct *napi, int budget)
 {
@@ -352,8 +374,16 @@ static int rt2880_eth_recv(struct net_device *dev,
 #endif
 			if (!(ei_local->features & FE_SW_LRO)) {
 				if (ei_local->features & FE_INT_NAPI)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+#if defined(CONFIG_RA_HW_NAT)  || defined(CONFIG_RA_HW_NAT_MODULE)
+					raeth_rx_up(napi, rx_skb, nat_rx != NULL);
+#else
+					raeth_rx_up(napi, rx_skb, false);
+#endif
+#else
 					/* napi_gro_receive(napi, rx_skb); */
 					netif_receive_skb(rx_skb);
+#endif
 				else
 					netif_rx(rx_skb);
 
@@ -2309,6 +2339,10 @@ int forward_config(struct net_device *dev)
 		sys_reg_write(GDMA2_FWD_CFG, reg_val2);
 
 	dev->vlan_features = dev->features;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+	dev->features |= NETIF_F_GRO_FRAGLIST;	/* padavan-tw：tw-gro.py */
+	dev->wanted_features |= NETIF_F_GRO_FRAGLIST;
+#endif
 
 	/*FE_RST_GLO register definition -
 	 *Bit 0: PSE Rest
@@ -2621,6 +2655,10 @@ void raeth_init_pseudo(struct END_DEVICE *p_ad, struct net_device *net_dev)
 		}
 
 		dev->vlan_features = dev->features;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+		dev->features |= NETIF_F_GRO_FRAGLIST;	/* padavan-tw：tw-gro.py */
+		dev->wanted_features |= NETIF_F_GRO_FRAGLIST;
+#endif
 
 		if (ei_local->features & FE_ETHTOOL) {
 			dev->ethtool_ops = &ra_virt_ethtool_ops;
