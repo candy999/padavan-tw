@@ -9,6 +9,8 @@
 #    收件人是路由器自己（查得到本機連線）的，走一般合併，後台、檔案分享也受惠。
 # 2. PPPoE 的合併：上游較新核心的作法，拆掉 PPPoE 標頭比對同一個 session 後，交給 IPv4／IPv6。
 # 3. 拆開時把第一包改過的 TTL、TOS（IPv6 是 hop limit、traffic class）抄到其餘的封包（上游沒有做）。
+# 3b. 不檢查 IP 編號（ID）是否連續：每包的標頭都原樣留著，拆開時也不重編。原本的檢查會讓 Windows 送的封包幾乎併不起來
+#    （它對同一個目的地共用一組編號，不同連線交錯就跳號；2026-12-24 CR6608 實測每批只有 1.3 包）。
 # 4. br0 與 VLAN 介面可以整串往下傳，到實體網卡才拆。
 # 5. shortcut-fe 的 UDP：合併封包比 MTU 長是正常的，不能因此把連線踢出加速（TCP 本來就有這個判斷）。
 #
@@ -102,6 +104,17 @@ static struct sk_buff *tcp4_gso_segment(struct sk_buff *skb,
 
 	if (unlikely(skb->ip_summed != CHECKSUM_PARTIAL)) {
 		const struct iphdr *iph = ip_hdr(skb);
+'''),
+ ('''	if (NAPI_GRO_CB(p)->flush_id != 1 ||
+	    NAPI_GRO_CB(p)->count != 1 ||
+	    !NAPI_GRO_CB(p)->is_atomic)
+		flush |= NAPI_GRO_CB(p)->flush_id;
+''', '''	if (NAPI_GRO_CB(p)->is_flist)
+		;	/* padavan-tw：串列合併不看 IP 編號 */
+	else if (NAPI_GRO_CB(p)->flush_id != 1 ||
+	    NAPI_GRO_CB(p)->count != 1 ||
+	    !NAPI_GRO_CB(p)->is_atomic)
+		flush |= NAPI_GRO_CB(p)->flush_id;
 '''),
  ('''	flush |= p->decrypted ^ skb->decrypted;
 #endif
@@ -299,6 +312,7 @@ static struct sk_buff *tcp6_gso_segment('''),
 edit('net/ipv4/af_inet.c',
  ('	bool udpfrag = false, fixedid = false, gso_partial, encap;\n', '	bool udpfrag = false, fixedid = false, gso_partial, encap;\n	bool flist;	/* padavan-tw：tw-gro.py */\n	u8 ttl, tos;\n'),
  ('	id = ntohs(iph->id);\n	proto = iph->protocol;\n\n	/* Warning', '	id = ntohs(iph->id);\n	proto = iph->protocol;\n	flist = !!(skb_shinfo(skb)->gso_type & SKB_GSO_FRAGLIST);\n	ttl = iph->ttl;\n	tos = iph->tos;\n\n	/* Warning'),
+ ('		if (fixedid && !(ip_hdr(skb)->frag_off & htons(IP_DF)))\n			goto out;\n	}\n', '		if (fixedid && !(ip_hdr(skb)->frag_off & htons(IP_DF)))\n			goto out;\n	}\n	if (flist)\n		fixedid = true;	/* 每包留著自己的編號，不重編 */\n'),
  ('		iph->tot_len = htons(tot_len);\n		ip_send_check(iph);\n		if (encap)', '		iph->tot_len = htons(tot_len);\n		if (flist) {\n			iph->ttl = ttl;\n			iph->tos = tos;\n		}\n		ip_send_check(iph);\n		if (encap)'))
 edit('net/ipv6/ip6_offload.c',
  ('	int nhoff;\n	bool gso_partial;\n\n	skb_reset_network_header(skb);\n', '	int nhoff;\n	bool gso_partial;\n	bool flist;	/* padavan-tw：tw-gro.py */\n	__be32 flow;\n	u8 hop;\n\n	skb_reset_network_header(skb);\n'),
@@ -336,6 +350,17 @@ static struct sk_buff *udp_gro_receive_segment(struct list_head *head,
 ''', '''	if (ulen <= sizeof(*uh) || ulen != skb_gro_len(skb)) {
 		NAPI_GRO_CB(skb)->flush = 1;
 		return udp_gro_held(head, uh);
+'''),
+ ('''		if (NAPI_GRO_CB(p)->flush_id != 1 ||
+		    NAPI_GRO_CB(p)->count != 1 ||
+		    !NAPI_GRO_CB(p)->is_atomic)
+			flush |= NAPI_GRO_CB(p)->flush_id;
+''', '''		if (NAPI_GRO_CB(p)->is_flist)
+			;	/* 串列合併不看 IP 編號 */
+		else if (NAPI_GRO_CB(p)->flush_id != 1 ||
+		    NAPI_GRO_CB(p)->count != 1 ||
+		    !NAPI_GRO_CB(p)->is_atomic)
+			flush |= NAPI_GRO_CB(p)->flush_id;
 '''),
  ('''				if (!pskb_may_pull(skb, skb_gro_offset(skb))) {
 					NAPI_GRO_CB(skb)->flush = 1;
