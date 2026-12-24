@@ -246,12 +246,6 @@ fill_dev_features(struct net_device *dev)
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
 	dev->features |= NETIF_F_GRO_FRAGLIST;	/* padavan-tw：tw-gro.py */
 	dev->wanted_features |= NETIF_F_GRO_FRAGLIST;
-	/* 百兆網路孔的封包一個一個來（每包約 120 微秒），CPU 處理得比較快，手上永遠只有一包、合併不起來。
-	 * 有流量時改成每 200 微秒收一次；閒著時照樣用中斷，第一包不會等。
-	 * 2026-12-24 實測：不加速轉送的 CPU 用量少約三分之一，等更久沒有更好。
-	 * 執行中可改：/sys/class/net/eth2/gro_flush_timeout（奈秒）、napi_defer_hard_irqs（都寫 0＝照原本） */
-	dev->gro_flush_timeout = 200000;
-	dev->napi_defer_hard_irqs = 2;
 #endif
 }
 
@@ -442,6 +436,43 @@ static inline void raeth_rx_up(struct napi_struct *napi, struct sk_buff *skb, bo
 		skb->gro_skip = 1;
 	}
 	napi_gro_receive(napi, skb);
+}
+
+/*
+ * 流量大時每隔幾微秒收一次，讓封包湊得成批：原本 CPU 比網路快，每次中斷手上只有一兩包，合併不起來。
+ *   /sys/module/raeth/parameters/rx_usecs（執行中可改）：間隔；0＝照原本，每次中斷就收
+ *   /sys/module/raeth/parameters/rx_busy_pps：每秒收到幾包以上才算流量大。平常（遊戲、語音、瀏覽）照樣用中斷，不會變慢
+ * 只有一個 NAPI 在收包，所以統計用靜態變數就好。
+ * 2026-12-24 小米 Mini 實測：100 微秒省約兩成 CPU；200 微秒省三分之一，但滿載時反應時間多 8 毫秒，不划算。
+ */
+static unsigned int raeth_rx_usecs = 100;
+module_param_named(rx_usecs, raeth_rx_usecs, uint, 0644);
+static unsigned int raeth_rx_busy_pps = 2000;
+module_param_named(rx_busy_pps, raeth_rx_busy_pps, uint, 0644);
+
+static void raeth_rx_pace(struct net_device *dev, int work)
+{
+	static unsigned long win;
+	static unsigned int cnt;
+	static bool busy;
+	unsigned long now = jiffies, ns;
+
+	if (now != win) {
+		busy = cnt >= (now - win) * (READ_ONCE(raeth_rx_busy_pps) / HZ);
+		win = now;
+		cnt = 0;
+	}
+	cnt += work;
+
+	ns = busy && raeth_gro ? min(READ_ONCE(raeth_rx_usecs), 1000U) * 1000UL : 0;
+#if defined(CONFIG_RA_HW_NAT) || defined(CONFIG_RA_HW_NAT_MODULE)
+	if (ra_sw_nat_hook_rx)	/* 硬體 NAT 開著時不合併，也就不用等 */
+		ns = 0;
+#endif
+	if (dev->gro_flush_timeout != ns) {
+		WRITE_ONCE(dev->gro_flush_timeout, ns);
+		WRITE_ONCE(dev->napi_defer_hard_irqs, ns ? 1 : 0);
+	}
 }
 #endif
 
@@ -688,6 +719,9 @@ ei_napi_poll(struct napi_struct *napi, int budget)
 		/* exit from NAPI poll mode, ack and enable TX/RX interrupts */
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4,19,0)
 		/* padavan-tw：napi_complete_done 會把還沒送完的合併封包往上送，不能在關中斷時做 */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
+		raeth_rx_pace(napi->dev, work_done);
+#endif
 		if (!napi_complete_done(napi, work_done))
 			return work_done;
 #endif
