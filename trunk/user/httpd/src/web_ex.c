@@ -1557,13 +1557,13 @@ usb_phone_state(void)
 	if (!(dir = opendir("/sys/bus/usb/devices")))
 		return 0;
 	while ((de = readdir(dir))) {
-		static const char *names[] = { "bInterfaceClass", "bInterfaceSubClass", "../idVendor" };
-		char path[128], v[3][8];
+		static const char *names[] = { "bInterfaceClass", "bInterfaceSubClass", "../idVendor", "bInterfaceProtocol" };
+		char path[128], v[4][8];
 		int i;
 
 		if (!strchr(de->d_name, ':') || strlen(de->d_name) > 32)
 			continue;
-		for (i = 0; i < 3; i++) {
+		for (i = 0; i < 4; i++) {
 			FILE *fp;
 			v[i][0] = 0;
 			snprintf(path, sizeof(path), "/sys/bus/usb/devices/%s/%s", de->d_name, names[i]);
@@ -1574,7 +1574,9 @@ usb_phone_state(void)
 			}
 			v[i][strcspn(v[i], "\r\n")] = 0;
 		}
-		if (!strcmp(v[0], "e0") || !strcmp(v[0], "02"))
+		/* RNDIS＝e0/01/03 或 02/02/ff，ECM＝02/06，NCM＝02/0d；三星傳檔模式另有 02/02/01 的序列埠，不算網路 */
+		if ((!strcmp(v[0], "e0") && !strcmp(v[3], "03")) ||
+		    (!strcmp(v[0], "02") && (!strcmp(v[1], "06") || !strcmp(v[1], "0d") || !strcmp(v[3], "ff"))))
 			net = 1;
 		else if (!strcmp(v[0], "06") || (!strcmp(v[0], "ff") && !strcmp(v[1], "42")))
 			phone = strcmp(v[2], "05ac") ? 1 : 2;

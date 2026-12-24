@@ -131,6 +131,7 @@ QR 碼分享給客人；舊家電用獨立的 IoT 網路；多台 AP 互助漫�
 - **多台 AP**：總覽直接看到所有 AP 的拓樸圖；一鍵把舊路由器變成 AP（有線為主、Wi-Fi 備援）；Wi-Fi 名稱與密碼同步；換頻道、改名、重新開機都能從主路由器操作 → [docs/MULTI-AP.md](docs/MULTI-AP.md)
 - **斷線備援**：網路線斷了，自動改用登記過的手機熱點，恢復就切回來 → [docs/WAN-BACKUP.md](docs/WAN-BACKUP.md)
 - **用 Wi-Fi 上網**：把別人的 Wi-Fi 當外線，自己的裝置在路由器後面 → [docs/TRAVEL-MODE.md](docs/TRAVEL-MODE.md)
+- **用手機 USB 線上網**：Android 手機開 USB 網路共用就能當外線（小米 Mini 實測約 80 Mbps），線鬆掉約 1 秒接回 → [docs/FEATURES.md](docs/FEATURES.md)
 
 其他也有：中華電信 MOD 自動設定、WireGuard 外出連回家、DDNS 與憑證、深色模式。
 

@@ -105,8 +105,8 @@ function in_status(r) {
 	else if (!r.connected && in_usb() && !r.usb_phone && !/USB/.test(r.proto_label || '')) h += '<div class="tw-note tw-s-bad">沒看到手機的網路，網路線也沒有連線。確認手機插在 USB 孔、「USB 網路共用」有打開；剛接上要等約 10 秒。</div>';
 	else if (!r.connected && in_wisp()) h += '<div class="tw-note tw-s-bad">還沒接上 Wi-Fi「' + U.esc(in_wisp()) + '」。<a href="tw_wifiwan.asp">檢查密碼或換一個</a></div>';
 	else if (!r.connected) h += '<div class="tw-note tw-s-bad">先確認網路線接在路由器的 WAN 孔、數據機燈號正常；PPPoE 請檢查帳號密碼。</div>';
-	if (in_usb() && r.usb_phone == 1) h += '<div class="tw-note tw-s-warn"><b>手機有插著，但沒有打開「USB 網路共用」。</b>Android 斷線久一點會自己關掉，到手機重新打開就好。' +
-		'<br>想讓它一插上就自動分享：手機打開「開發人員選項」，把「預設 USB 設定」改成「USB 網路共用」。</div>';
+	if (in_usb() && r.usb_phone == 1) h += '<div class="tw-note tw-s-warn"><b>手機有插著，但沒有打開「USB 網路共用」。</b>拔線或 USB 孔斷電後，手機會變回「傳輸檔案」，要到手機重新打開。' +
+		'<br>想讓它一插上就自動分享：手機打開「開發人員選項」，把「預設 USB 設定」改成「USB 網路共用」，插線時手機要先解鎖。沒人在旁邊的地方，建議改用手機的 Wi-Fi 熱點。</div>';
 	else if (in_usb() && r.usb_phone == 2) h += '<div class="tw-note tw-s-warn">插的是 iPhone，不支援 USB 分享。</div>';
 	var drop = in_usb() ? in_usb_drops(r) : 0;
 	if (drop) h += '<div class="tw-note tw-s-warn"><b>手機的 USB 線不穩：</b>10 分鐘內斷了 ' + drop + ' 次，通常是線或接頭接觸不良。路由器每次都會自動接回，但還是建議換一條可以傳資料的短線。</div>';
