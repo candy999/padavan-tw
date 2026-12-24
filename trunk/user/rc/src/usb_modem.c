@@ -828,7 +828,7 @@ usb_modem_is_back(void)
 int
 usb_modem_quick_rejoin(void)
 {
-	int modem_devnum = 0;
+	int i, modem_devnum = 0;
 	char ndis_ifname[16] = {0}, pidfile[32];
 
 	if (nvram_get_int("modem_type") != 3 || !get_usb_modem_wan(0))
@@ -842,7 +842,9 @@ usb_modem_quick_rejoin(void)
 
 	snprintf(pidfile, sizeof(pidfile), "/var/run/udhcpc%d.pid", 0);
 	kill_pidfile(pidfile);
-	usleep(50000);
+	/* 舊的 udhcpc 結束時會刪掉 pidfile，等它刪完再開新的 */
+	for (i = 0; i < 20 && check_if_file_exist(pidfile); i++)
+		usleep(25000);
 
 	usbnet_keep_mac(ndis_ifname);
 	doSystem("ifconfig %s mtu %d up %s", ndis_ifname, nvram_safe_get_int("modem_mtu", 1500, 1000, 1500), "0.0.0.0");
