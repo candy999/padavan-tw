@@ -730,6 +730,131 @@ launch_wan_modem_ras(int unit)
 	return 1;
 }
 
+/*
+ * padavan-tw：手機 USB 網路共用的線接觸不良時，1 秒內就會斷了又接。原本每次都等 5 秒再把整個外網重新啟動，
+ * 而且手機每次重接都換一個網卡位址（MAC），拿到的 IP 也跟著換，正在用的連線全部斷掉。
+ * 這裡讓同一支手機重接後沿用原本的 MAC，並要求原本的 IP；IP 沒變就不動防火牆等其他服務（udhcpc 的 bound）。
+ * 只處理手機用的 rndis_host／cdc_ether；要下撥號指令的 4G 網卡維持原本流程。
+ */
+#define USB_DROP_WINDOW		600	/* 秒 */
+#define USB_DROP_WARN		4
+
+static int
+usbnet_read_id(const char *ifname, const char *name, char *buf, int len)
+{
+	FILE *fp;
+	char path[96];
+
+	buf[0] = 0;
+	snprintf(path, sizeof(path), "/sys/class/net/%s/device/../%s", ifname, name);
+	if (!(fp = fopen(path, "r")))
+		return 0;
+	if (fgets(buf, len, fp))
+		buf[strcspn(buf, "\r\n")] = 0;
+	else
+		buf[0] = 0;
+	fclose(fp);
+
+	return buf[0] != 0;
+}
+
+/* 同一支手機（廠牌、型號、序號都一樣）沿用第一次看到的 MAC */
+static void
+usbnet_keep_mac(const char *ifname)
+{
+	char vid[8], pid[8], ser[48], dev[72], mac[20];
+	unsigned char hw[8];
+
+	if (!is_usbnet_has_module((char *)ifname, "rndis_host") && !is_usbnet_has_module((char *)ifname, "cdc_ether"))
+		return;
+	if (!usbnet_read_id(ifname, "idVendor", vid, sizeof(vid)) || !usbnet_read_id(ifname, "idProduct", pid, sizeof(pid)))
+		return;
+	usbnet_read_id(ifname, "serial", ser, sizeof(ser));
+	snprintf(dev, sizeof(dev), "%s:%s:%s", vid, pid, ser);
+
+	if (nvram_match("usb_md_dev_t", dev) && strlen(nvram_safe_get("usb_md_mac_t")) == 17) {
+		doSystem("ifconfig %s down", ifname);
+		doSystem("ifconfig %s hw ether %s", ifname, nvram_safe_get("usb_md_mac_t"));
+		return;
+	}
+
+	if (get_interface_hwaddr((char *)ifname, hw) == 0) {
+		snprintf(mac, sizeof(mac), "%02x:%02x:%02x:%02x:%02x:%02x", hw[0], hw[1], hw[2], hw[3], hw[4], hw[5]);
+		nvram_set_temp("usb_md_mac_t", mac);
+		nvram_set_temp("usb_md_dev_t", dev);
+		nvram_set_temp("usb_md_ip_t", "");
+	}
+}
+
+/* 記錄斷線次數（介面會提醒換線），回傳要等幾秒才放棄手機、改回網路線 */
+int
+usb_modem_note_drop(void)
+{
+	char buf[32];
+	int n = 0;
+	long t0 = 0, now = uptime(), last = 0;
+
+	sscanf(nvram_safe_get("usb_md_drop_t"), "%d %ld %ld", &n, &t0, &last);
+	if (n < 1 || now - t0 > USB_DROP_WINDOW) {
+		n = 0;
+		t0 = now;
+	}
+	n++;
+	snprintf(buf, sizeof(buf), "%d %ld %ld", n, t0, now);
+	nvram_set_temp("usb_md_drop_t", buf);
+
+	if (n == USB_DROP_WARN)
+		logmessage("手機 USB 線", "%ld 秒內斷了 %d 次：線或接頭接觸不良，請換一條可以傳資料的短線", now - t0, n);
+
+	/* 沒插網路線就沒有別的路可走，多等一下手機 */
+	return (get_wan_ether_link_direct(0) > 0) ? 5 : 20;
+}
+
+int
+usb_modem_is_back(void)
+{
+	char ndis_ifname[16] = {0};
+
+	if (nvram_get_int("modem_type") != 3 || !get_usb_modem_wan(0) || !pids("udhcpc"))
+		return 0;
+	if (!get_modem_ndis_ifname(ndis_ifname, NULL) || !is_interface_exist(ndis_ifname))
+		return 0;
+
+	/* 接回中（等 IP），或已經有 IP */
+	return nvram_match("usb_md_quick_t", "1") || get_interface_addr4(ndis_ifname) != INADDR_ANY;
+}
+
+/* 手機重接：外網本來就是用這支手機，只重新拿 IP。回傳 1＝處理好了，0＝走原本流程 */
+int
+usb_modem_quick_rejoin(void)
+{
+	int modem_devnum = 0;
+	char ndis_ifname[16] = {0}, pidfile[32];
+
+	if (nvram_get_int("modem_type") != 3 || !get_usb_modem_wan(0))
+		return 0;
+	if (!get_modem_ndis_ifname(ndis_ifname, &modem_devnum) || !is_interface_exist(ndis_ifname))
+		return 0;
+	if (strcmp(get_wan_unit_value(0, "ifname_t"), ndis_ifname) != 0 || !is_valid_ipv4(get_wan_unit_value(0, "ipaddr")))
+		return 0;
+	if (!is_usbnet_has_module(ndis_ifname, "rndis_host") && !is_usbnet_has_module(ndis_ifname, "cdc_ether"))
+		return 0;
+
+	snprintf(pidfile, sizeof(pidfile), "/var/run/udhcpc%d.pid", 0);
+	kill_pidfile(pidfile);
+	usleep(50000);
+
+	usbnet_keep_mac(ndis_ifname);
+	doSystem("ifconfig %s mtu %d up %s", ndis_ifname, nvram_safe_get_int("modem_mtu", 1500, 1000, 1500), "0.0.0.0");
+	if (modem_devnum)
+		set_usb_modem_dev_wan(0, modem_devnum);
+
+	nvram_set_int_temp("usb_md_quick_t", 1);
+	start_udhcpc_wan(ndis_ifname, 0, 0);
+
+	return 1;
+}
+
 int
 launch_wan_usbnet(int unit)
 {
@@ -742,6 +867,9 @@ launch_wan_usbnet(int unit)
 		check_upnp_wanif_changed(ndis_ifname);
 		set_wan_unit_value(unit, "proto_t", "NDIS Modem");
 		set_wan_unit_value(unit, "ifname_t", ndis_ifname);
+		
+		nvram_set_int_temp("usb_md_quick_t", 0);
+		usbnet_keep_mac(ndis_ifname);
 		
 		/* bring up NDIS interface */
 		doSystem("ifconfig %s mtu %d up %s", ndis_ifname, ndis_mtu, "0.0.0.0");

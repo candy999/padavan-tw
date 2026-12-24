@@ -6,32 +6,71 @@ var IN_ISP = [
 	{ id: 'cable', proto: 'dhcp', title: '有線電視寬頻', desc: '凱擘、台灣大寬頻、中嘉、台固…自動取得 IP' },
 	{ id: 'modem', proto: 'dhcp', title: '接在別人的路由器後面', desc: '數據機已經撥號、公司或社區網路' },
 	{ id: 'static', proto: 'static', title: '固定 IP（業者給位址）', desc: '要填 IP、遮罩、閘道、DNS' },
-	{ id: 'other', proto: 'dhcp', title: '其他業者（自動取得 IP）', desc: '遠傳、亞太、學術網路等' }
+	{ id: 'other', proto: 'dhcp', title: '其他業者（自動取得 IP）', desc: '遠傳、亞太、學術網路等' },
+	{ id: 'usb', title: '手機 USB 線', desc: '手機插在路由器的 USB 孔，用手機的網路' }
 ];
+var IN_WIRE = { pppoe: 'PPPoE 撥號', dhcp: '自動取得 IP', static: '固定 IP', pptp: 'PPTP', l2tp: 'L2TP' };
 
 function page_init() {
 	var U = TW;
-	IN.isp = NV.wan_proto == 'pppoe' ? (/@ip\.hinet\.net$/i.test(NV.pppoe_user) ? 'hinet_ip' : 'hinet') : (NV.wan_proto == 'static' ? 'static' : (NV.wan_proto == 'dhcp' ? 'cable' : null));
+	/* 這台沒有 USB 孔就不列手機 USB */
+	if (typeof support_usb == 'function' && !support_usb()) IN_ISP = IN_ISP.filter(function (x) { return x.id != 'usb'; });
+	IN.wire = NV.wan_proto == 'pppoe' ? (/@ip\.hinet\.net$/i.test(NV.pppoe_user) ? 'hinet_ip' : 'hinet') : (NV.wan_proto == 'static' ? 'static' : (NV.wan_proto == 'dhcp' ? 'cable' : null));
+	IN.isp = in_usb() ? 'usb' : IN.wire;
 	var h = U.pageHead({ title: '網際網路', sub: '<span id="in-sub">讀取中…</span>', actions: U.button('重新連線', { icon: 'restart', onclick: 'TW.wanReconnect()' }) + U.button('原始 WAN 設定', { href: 'Advanced_WAN_Content.asp', icon: 'sliders' }) });
 	if (NV.sw_mode == '3') h += '<div class="tw-note tw-s-warn"><b>這台路由器目前是 AP 模式</b>，網際網路由前面的路由器負責，這頁的設定不會生效。</div>';
 	h += '<section class="tw-card" id="in-status">' + U.stateBox('loading') + '</section>';
 	h += U.card({ id: 'cgnat', title: '外面連得進來嗎？', bodyId: 'in-cgnat', body: U.stateBox('loading') });
-	h += U.card({ id: 'isp', title: '連線方式', lead: '選你的業者，只會顯示需要填的欄位', body: in_isp_body() });
+	h += U.card({ id: 'isp', title: '連線方式', lead: '網路從哪裡來？選一個，只會顯示需要填的欄位', body: in_isp_body() });
 	h += U.card({ id: 'mod', title: 'MOD／IPTV 接法', lead: '中華電信 MOD 機上盒接在這台路由器後面時，指定它用哪個 LAN 孔', body: in_mod_body() });
 	h += '<div class="tw-grid-2">' + U.card({ id: 'dns', title: 'DNS', bodyId: 'in-dns', body: U.stateBox('loading') }) + in_more_card() + '</div>';
 	U.mount(h);
-	in_isp_pick(IN.isp || 'cable', true);
+	in_isp_pick(location.hash == '#usb' && IN_ISP.some(function (x) { return x.id == 'usb'; }) ? 'usb' : IN.isp || 'cable', true);
+	in_chips(true);
 	in_mod_pick(IN.mod, true);
 	in_mod_link();
 	U.api('cgnat').then(in_cgnat);
 	U.poll(function () { return Promise.all([U.api('wan').then(in_status), U.api('dns').then(in_dns)]); }, 10000);
 }
 
+/* ---------- 網路從哪裡來：網路線、手機 USB 線 ---------- */
+/* 手機 USB 網路共用＝USB 數據機的 NDIS／RNDIS（modem_type=3）；modem_prio 0 是停用 */
+function in_usb() { return NV.sw_mode != '3' && NV.modem_rule == '1' && NV.modem_type == '3' && NV.modem_prio != '0'; }
+/* 從手機 USB 改回網路線：把手機 USB 關掉。回傳要多送的設定群組（沒有就是空字串） */
+function in_leave(f, imp) {
+	var sid = '';
+	if (in_usb()) { f.modem_rule = '0'; sid += 'General;'; imp.push('不再使用手機 USB 線的網路'); }
+	return sid;
+}
+/* 韌體記的「次數 開始 最後一次」（開機後秒數）：最近 10 分鐘內斷 4 次以上才提醒 */
+function in_usb_drops(r) {
+	var a = String(r.usb_drop || '').split(' ').map(Number);
+	return a[0] >= 4 && r.up_s && r.up_s - a[2] < 600 ? a[0] : 0;
+}
+function in_usb_form() {
+	var U = TW, on = in_usb(), h = '<ol class="tw-small" style="margin:0;padding-left:20px">' +
+		'<li>用<b>可以傳資料的線</b>，把 Android 手機接到路由器的 USB 孔</li>' +
+		'<li>手機打開「設定 → 行動熱點與網路共用 → <b>USB 網路共用</b>」（各廠牌名稱略有不同）</li>' +
+		(on ? '' : '<li>按下面的「改用手機 USB 線」</li>') + '</ol>';
+	h += '<div class="tw-note tw-s-info">手機插著就用手機的網路，拔掉就自動回到網路線（' + U.esc(IN_WIRE[in_wire()] || in_wire()) + '）。<br>iPhone 的 USB 分享不支援。</div>';
+	if (on) return h + '<div class="tw-actions">' + U.button('停用，只用網路線', { onclick: 'in_usb_apply(0)' }) + '</div>';
+	return h + '<div class="tw-actions">' + U.button('改用手機 USB 線', { primary: true, onclick: 'in_usb_apply(1)' }) + '<span class="tw-cost">網際網路會中斷約 15～30 秒</span></div>';
+}
+function in_wire() { return NV.wan_proto; }
+function in_usb_apply(on) {
+	var f = { modem_rule: on ? '1' : '0' }, sid = 'General;', imp = ['網際網路中斷約 15～30 秒，所有裝置都會斷一下'];
+	if (on) {
+		f.modem_type = '3'; f.modem_prio = '1';
+		imp.push('原本的連線方式（' + (IN_WIRE[in_wire()] || in_wire()) + '）會留著，手機拔掉就自動回到網路線', '會用到手機的行動數據');
+	} else imp.push('改回網路線（' + (IN_WIRE[in_wire()] || in_wire()) + '），之後插手機只會充電');
+	TW.apply({ sid: sid, fields: f, title: on ? '改用手機 USB 線上網？' : '停用手機 USB 線？', impacts: imp });
+}
 /* ---------- 連線狀態（白話） ---------- */
 function in_status(r) {
 	var U = TW, g = U.guard(r);
 	if (g) { U.set('in-status', g); return; }
 	var t, st, sub = [];
+	in_chips(/USB/.test(r.proto_label || ''));
 	if (r.connected) {
 		st = r.internet == 'bad' ? 'warn' : 'ok';
 		t = '已連線 ' + U.fmtDur(r.uptime_s) + (r.ip4 ? (U.isPrivateIp(r.ip4) || U.isCgnatIp(r.ip4) ? '，拿到的位址是 ' + r.ip4 : '，公網 IP ' + r.ip4) : '');
@@ -41,12 +80,15 @@ function in_status(r) {
 		t = '網際網路沒有連線';
 	}
 	if (r.proto_label) sub.push((r.isp ? r.isp + ' ' : '') + r.proto_label);
-	if (r.ether) sub.push('網路線 ' + r.ether);
+	if (r.ether && !/USB/.test(r.proto_label || '')) sub.push('網路線 ' + r.ether);
 	if (r.gw4) sub.push('閘道 ' + r.gw4);
 	if (r.dns && r.dns.length) sub.push('業者 DNS ' + r.dns.join('、'));
 	var h = U.conclusion({ state: st, title: t, sub: U.esc(sub.join(' · ')) });
 	if (!r.connected && r.last_error) h += '<div class="tw-note tw-s-bad"><b>原因：</b>' + U.esc(r.last_error) + '<br>檢查下面的帳號密碼；如果剛改過，按「重新連線」。</div>';
+	else if (!r.connected && in_usb() && !/USB/.test(r.proto_label || '')) h += '<div class="tw-note tw-s-bad">沒看到手機的網路，網路線也沒有連線。確認手機插在 USB 孔、「USB 網路共用」有打開；剛接上要等約 10 秒。</div>';
 	else if (!r.connected) h += '<div class="tw-note tw-s-bad">先確認網路線接在路由器的 WAN 孔、數據機燈號正常；PPPoE 請檢查帳號密碼。</div>';
+	var drop = in_usb() ? in_usb_drops(r) : 0;
+	if (drop) h += '<div class="tw-note tw-s-warn"><b>手機的 USB 線不穩：</b>10 分鐘內斷了 ' + drop + ' 次，通常是線或接頭接觸不良。路由器每次都會自動接回，但還是建議換一條可以傳資料的短線。</div>';
 	if (r.man_conflict) h += '<div class="tw-note tw-s-warn"><b>數據機給的位址跟家裡區網同一段：</b>數據機發給這台 ' + U.esc(r.man_conflict.ip) + '，區網也是 ' + U.esc(r.man_conflict.lan) + '，所以這個位址沒有套用。' +
 		'<br>撥號上網不受影響；受影響的是：從家裡連不到數據機的管理頁；數據機那一側的群播（IGMP 代理）也不會啟動（中華電信 MOD 不受影響，它不經過這裡）。' +
 		'<br><b>要解決（擇一）：</b><br>1. <a href="Advanced_LAN_Content.asp">把區網改成別的網段</a>（例如 192.168.2.1，改完裝置要重新連線）<br>2. 用不到數據機時，在<a href="Advanced_WAN_Content.asp">原始 WAN 設定</a>把「PPPoE 與 MAN 存取」設為「否」</div>';
@@ -81,16 +123,26 @@ function in_cgnat(r) {
 /* ---------- 業者精靈 ---------- */
 function in_isp_body() {
 	var U = TW;
-	return '<div class="tw-options" role="group" aria-label="業者">' + IN_ISP.map(function (o) {
-		return '<button type="button" class="tw-option" id="in-isp-' + o.id + '" aria-pressed="false" onclick="in_isp_pick(\'' + o.id + '\')">' +
-			'<span class="tw-option-title">' + U.esc(o.title) + (o.id == IN.isp ? ' ' + U.chip('info', '目前') : '') + '</span><span class="tw-option-desc">' + U.esc(o.desc) + '</span></button>';
-	}).join('') + '</div><div id="in-isp-form"></div>';
+	return '<div class="tw-options" role="group" aria-label="連線方式">' + IN_ISP.map(function (o) {
+		return '<button type="button" class="tw-option" id="in-isp-' + o.id + '" aria-pressed="false" onclick="in_isp_pick(\'' + o.id + '\');in_isp_show()">' +
+			'<span class="tw-option-title">' + U.esc(o.title) + '<span id="in-chip-' + o.id + '"></span></span><span class="tw-option-desc">' + U.esc(o.desc) + '</span></button>';
+	}).join('') + '</div><div id="in-isp-form" style="display:grid;gap:12px;margin-top:12px"></div>';
 }
+/* 目前是哪一個：手機 USB 打開但沒插手機時，實際上是網路線在用 */
+function in_chips(phone) {
+	var U = TW, wire = IN.isp == 'usb' && !phone ? IN.wire : '';
+	IN_ISP.forEach(function (o) {
+		U.set('in-chip-' + o.id, o.id == IN.isp ? ' ' + U.chip(wire ? 'off' : 'info', wire ? '等手機插上' : '目前') : o.id == wire ? ' ' + U.chip('info', '目前') : '');
+	});
+}
+/* 手機版選項排成一直排，選了以後把要填的欄位捲進畫面 */
+function in_isp_show() { var e = TW.$('in-isp-form'); if (e && e.scrollIntoView && e.getBoundingClientRect().bottom > window.innerHeight - 70) e.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
 function in_isp_pick(id, init) {
 	var U = TW, o = IN_ISP.filter(function (x) { return x.id == id; })[0];
 	IN.pick = o;
 	IN_ISP.forEach(function (x) { var b = U.$('in-isp-' + x.id); if (b) b.setAttribute('aria-pressed', x.id == id ? 'true' : 'false'); });
-	var same = NV.wan_proto == o.proto, h = '';
+	if (id == 'usb') { U.set('in-isp-form', in_usb_form()); return; }
+	var away = in_usb(), same = NV.wan_proto == o.proto, h = '';
 	if (o.proto == 'pppoe') {
 		h += '<div class="tw-fields"><div class="tw-field"><label for="in-user">PPPoE 帳號</label><input type="text" id="in-user" maxlength="64" autocomplete="off" value="' + U.esc(same ? NV.pppoe_user : '') + '" placeholder="' + (id == 'hinet_ip' ? '87654321@ip.hinet.net' : '87654321@hinet.net') + '">' +
 			'<div class="tw-help">在業者給的「用戶帳號密碼單」上；中華電信要加 @hinet.net' + (id == 'hinet_ip' ? '（固定 IP 是 @ip.hinet.net）' : '') + '。</div></div>' +
@@ -111,7 +163,7 @@ function in_isp_pick(id, init) {
 		h += '<div class="tw-small">不用填任何東西：路由器會自動向' + (id == 'modem' ? '前面的路由器' : '業者') + '取得位址。</div>';
 		if (id == 'modem') h += '<div class="tw-note tw-s-warn">接在別人的路由器後面是「雙層 NAT」：上網沒問題，但從外面連回家（WireGuard、連接埠轉送）要另外在前面那台設定。可以的話，請把前面的數據機改成橋接模式。</div>';
 	}
-	var cur = same && (o.proto != 'pppoe' || (id == 'hinet_ip') == /@ip\.hinet\.net$/i.test(NV.pppoe_user));
+	var cur = !away && same && (o.proto != 'pppoe' || (id == 'hinet_ip') == /@ip\.hinet\.net$/i.test(NV.pppoe_user));
 	h += '<div id="in-isp-err" class="tw-small" style="color:var(--bad)"></div><div class="tw-actions">' + U.button(cur ? '套用變更' : '改用這個連線方式', { primary: true, onclick: 'in_isp_apply()' }) +
 		'<span class="tw-cost">網際網路會中斷約 15～30 秒</span></div>';
 	U.set('in-isp-form', h);
@@ -152,11 +204,12 @@ function in_isp_apply() {
 	/* 沒有任何變更就不要嚇人說「會中斷」（httpd 也不會重啟 WAN） */
 	var nvOf = { wan_proto: NV.wan_proto, wan_pppoe_username: NV.pppoe_user, wan_pppoe_mtu: NV.pppoe_mtu, wan_pppoe_mru: NV.pppoe_mru, wan_dnsenable_x: NV.dns_auto,
 		wan_ipaddr: NV.wan_ip, wan_netmask: NV.wan_mask, wan_gateway: NV.wan_gw, wan_dns1_x: NV.dns1, wan_dns2_x: NV.dns2, ip6_service: NV.ipv6 };
-	if (Object.keys(f).every(function (k) { return k != 'wan_pppoe_passwd' && String(f[k]) == String(nvOf[k] == null ? '' : nvOf[k]); })) { U.toast('沒有變更'); return; }
+	var away = in_leave(f, imp);
+	if (!away && Object.keys(f).every(function (k) { return k != 'wan_pppoe_passwd' && String(f[k]) == String(nvOf[k] == null ? '' : nvOf[k]); })) { U.toast('沒有變更'); return; }
 	if (NV.wan_proto != o.proto) imp.push('連線方式從 ' + ({ pppoe: 'PPPoE', dhcp: '自動取得 IP', static: '固定 IP' }[NV.wan_proto] || NV.wan_proto) + ' 改成 ' + ({ pppoe: 'PPPoE', dhcp: '自動取得 IP', static: '固定 IP' }[o.proto]));
 	imp.push('設定錯了不會影響登入後台（區域網路不變），可以再改回來');
 	if (f.ip6_service != null && f.ip6_service != NV.ipv6) imp.push(f.ip6_service ? '開啟 IPv6（撥號後自動取得前綴）' : '關閉 IPv6');
-	U.apply({ sid: 'Layer3Forwarding;IPConnection;PPPConnection;' + (f.ip6_service != null ? 'IP6Connection;' : ''), fields: f, title: '套用連線方式？', impacts: imp });
+	U.apply({ sid: away + 'Layer3Forwarding;IPConnection;PPPConnection;' + (f.ip6_service != null ? 'IP6Connection;' : ''), fields: f, title: '套用連線方式？', impacts: imp });
 }
 function in_mtu_detect() {
 	var U = TW, b = U.$('in-mtu-btn'), r = U.$('in-mtu-res');

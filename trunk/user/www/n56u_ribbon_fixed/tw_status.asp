@@ -10,6 +10,7 @@ var tw_dhcp_static = [<% get_nvram_list("LANHostConfig", "ManualDHCPList"); %>];
 var tw_mf = [<% get_nvram_list("FirewallConfig", "MFList"); %>];
 var tw_nv = {
 link_internet: "<% nvram_get_x("", "link_internet"); %>",
+usb_drop: "<% nvram_get_x("", "usb_md_drop_t"); %>",
 man_err: "<% nvram_get_x("", "wanx_err"); %>",
 man_ip: "<% nvram_get_x("", "wanx_ipaddr"); %>",
 pppoe_man: "<% nvram_get_x("", "wan_pppoe_man"); %>",
