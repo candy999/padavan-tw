@@ -2086,6 +2086,14 @@ udhcpc_deconfig(char *wan_ifname, int is_zcip)
 	int unit, wan_proto, is_man;
 	char log_prefix[32], *udhcpc_state;
 
+#if defined (USE_USB_SUPPORT)
+	/* padavan-tw：手機 USB 線重接中，先不要當成斷線（udhcpc_bound 或 udhcpc_leasefail 再決定） */
+	if (is_usbnet_interface(wan_ifname) && nvram_match("usb_md_quick_t", "1")) {
+		ifconfig(wan_ifname, IFUP, "0.0.0.0", NULL);
+		return 0;
+	}
+#endif
+
 	unit = get_wan_unit(wan_ifname);
 	wan_proto = get_wan_proto(unit);
 	is_man = is_ifunit_man(wan_ifname, unit);
@@ -2126,6 +2134,40 @@ udhcpc_deconfig(char *wan_ifname, int is_zcip)
 	return 0;
 }
 
+#if defined (USE_USB_SUPPORT)
+/* padavan-tw：手機 USB 線重接後 IP、遮罩、閘道都沒變，只要把位址和路由放回去，防火牆、DNS、其他服務都不用動 */
+static int
+usb_rejoin_bound(char *wan_ifname, int unit)
+{
+	char *ip = getenv("ip"), *nm = getenv("subnet"), *gw = getenv("router"), prefix[16];
+
+	nvram_set_int_temp("usb_md_quick_t", 0);
+
+	if (!ip || !nm || !gw ||
+	    strcmp(trim_r(ip), get_wan_unit_value(unit, "ipaddr")) != 0 ||
+	    strcmp(trim_r(nm), get_wan_unit_value(unit, "netmask")) != 0 ||
+	    strcmp(trim_r(gw), get_wan_unit_value(unit, "gateway")) != 0) {
+		wan_down(wan_ifname, unit, 0);
+		return 0;
+	}
+
+	ifconfig(wan_ifname, IFUP, ip, nm);
+	if (!is_same_subnet(gw, ip, nm))
+		route_add(wan_ifname, 1, gw, NULL, "255.255.255.255");
+	route_add(wan_ifname, 1, "0.0.0.0", gw, "0.0.0.0");
+	add_static_wan_routes(wan_ifname);
+	snprintf(prefix, sizeof(prefix), "wan%d_", unit);
+	add_dhcp_routes_by_prefix(prefix, wan_ifname, 0);
+	/* 群播代理綁在舊的網卡上，網卡換了要重開 */
+	stop_igmpproxy(wan_ifname);
+	start_igmpproxy(wan_ifname);
+
+	logmessage("手機 USB 線", "重新接上，IP 不變（%s）", ip);
+
+	return 1;
+}
+#endif
+
 static int
 udhcpc_bound(char *wan_ifname, int is_renew_mode)
 {
@@ -2146,6 +2188,15 @@ udhcpc_bound(char *wan_ifname, int is_renew_mode)
 
 	snprintf(log_prefix, sizeof(log_prefix), "%s %s Client", "DHCP", (is_man) ? "MAN" : "WAN");
 	udhcpc_state = (is_renew_mode) ? "renew" : "bound";
+
+#if defined (USE_USB_SUPPORT)
+	if (is_usbnet_interface(wan_ifname)) {
+		if (nvram_match("usb_md_quick_t", "1") && usb_rejoin_bound(wan_ifname, unit))
+			return 0;
+		if ((value = getenv("ip")))
+			nvram_set_temp("usb_md_ip_t", trim_r(value));
+	}
+#endif
 
 	i_err = 0;
 	lease_dur = 0;
@@ -2480,6 +2531,13 @@ static int
 udhcpc_leasefail(char *wan_ifname)
 {
 	/* DHCP failed for INET */
+#if defined (USE_USB_SUPPORT)
+	/* padavan-tw：手機重接了但一直拿不到 IP，這時才當成斷線 */
+	if (is_usbnet_interface(wan_ifname) && nvram_match("usb_md_quick_t", "1")) {
+		nvram_set_int_temp("usb_md_quick_t", 0);
+		wan_down(wan_ifname, get_wan_unit(wan_ifname), 0);
+	}
+#endif
 	return 0;
 }
 
@@ -2617,6 +2675,7 @@ int start_udhcpc_wan(char *wan_ifname, int unit, int wait_lease)
 		NULL,
 		NULL, NULL,	/* -x hostname:hostname */
 		NULL, NULL,	/* -V vendorclass	*/
+		NULL, NULL,	/* -r 原本的 IP（手機） */
 		NULL,		/* -O mtu		*/
 		NULL,		/* -O routes		*/
 		NULL,		/* -O staticroutes	*/
@@ -2651,6 +2710,14 @@ int start_udhcpc_wan(char *wan_ifname, int unit, int wait_lease)
 		dhcp_argv[index++] = "-V";
 		dhcp_argv[index++] = wan_vci;
 	}
+
+#if defined (USE_USB_SUPPORT)
+	/* padavan-tw：手機重接時要求原本的 IP（只是希望，手機可以給別的） */
+	if (is_usbnet_interface(wan_ifname) && is_valid_ipv4(nvram_safe_get("usb_md_ip_t"))) {
+		dhcp_argv[index++] = "-r";
+		dhcp_argv[index++] = nvram_safe_get("usb_md_ip_t");
+	}
+#endif
 
 	dhcp_argv[index++] = "-O26";	/* "mtu" */
 

@@ -1493,6 +1493,10 @@ on_deferred_hotplug_dev(void)
 		nvram_set_int_temp("usb_hotplug_md", 0);
 	}
 
+	/* padavan-tw：斷掉的手機已經接回來了（插、拔兩個通知處理的先後不一定） */
+	if (unplug_modem && usb_modem_is_back())
+		unplug_modem = 0;
+
 	if (unplug_modem)
 	{
 		try_wan_reconnect(1, 0);

@@ -43,7 +43,8 @@ function ww_status() {
 		if (r.connected && r.internet != 'bad') h = U.conclusion({ state: 'ok', title: '正在用 Wi-Fi 上網：' + w.ssid, sub: (w.band == 5 ? '5G' : '2.4G') + (r.ip4 ? ' · 拿到的位址 ' + U.esc(r.ip4) : '') });
 		else if (r.connected) h = U.conclusion({ state: 'warn', title: '已接上 ' + w.ssid + '，但連不到外面', sub: '用手機連這台的 Wi-Fi 打開任一個網頁，看看是不是要先登入' });
 		else h = U.conclusion({ state: 'bad', title: '還沒接上 ' + w.ssid, sub: '正在自動搜尋所有頻道。一直接不上時，檢查密碼或移近一點' }) + (r.last_error ? '<div class="tw-note tw-s-bad">' + U.esc(r.last_error) + '</div>' : '');
-	} else h = U.conclusion({ state: r.connected ? 'ok' : 'bad', title: r.connected ? '正在用網路線上網' : '網路線目前沒有網路', sub: U.esc(WW_PROTO[NV.wan_proto] || NV.wan_proto) + (BK.r && BK.r.on ? ' · 斷線自動處理待命中' : '') });
+	} else if (r.connected && /USB/.test(r.proto_label || '')) h = U.conclusion({ state: 'ok', title: '正在用手機 USB 線上網', sub: '手機拔掉就自動回到網路線' });
+	else h = U.conclusion({ state: r.connected ? 'ok' : 'bad', title: r.connected ? '正在用網路線上網' : '網路線目前沒有網路', sub: U.esc(WW_PROTO[NV.wan_proto] || NV.wan_proto) + (BK.r && BK.r.on ? ' · 斷線自動處理待命中' : '') });
 	U.set('ww-now', h);
 }
 
@@ -53,7 +54,7 @@ function ww_render() {
 		return '<button type="button" class="tw-option" aria-pressed="' + (WW.how == o[0]) + '" onclick="ww_how(\'' + o[0] + '\')"><span class="tw-option-title"><span class="tw-inline">' + U.icon(o[1], 18) + o[2] + '</span>' + ((WW.now ? 'wifi' : 'wire') == o[0] ? bk_busy() ? BK.r.state == 'back' ? U.chip('ok', '已恢復') : U.chip('bad', '斷線') : U.chip('info', '目前') : '') + '</span><span class="tw-option-desc">' + o[3] + '</span></button>'; }).join('') + '</div>' });
 	if (WW.how == 'wifi') h += U.card({ title: '2. 選 Wi-Fi', bodyId: 'ul-pick', body: '' });
 	else if (WW.now) h += U.card({ title: '2. 改回網路線', body: '<p>會用原本的連線方式：<b>' + U.esc(WW_PROTO[ww_wire()] || ww_wire()) + '</b>，帳號密碼都還在。先把網路線接到 WAN 孔。</p>' });
-	else h += (bk_busy() ? '' : '<div class="tw-note tw-s-info">已經是網路線。要改撥號帳號或固定 IP，到<a href="tw_internet.asp#isp">連線方式</a>。</div>') + bk_card();
+	else h += (bk_busy() ? '' : '<div class="tw-note tw-s-info">已經是網路線。要改撥號帳號或固定 IP，或用手機 USB 線上網，到<a href="tw_internet.asp#isp">連線方式</a>。</div>') + bk_card();
 	h += '<div id="ul-err" role="alert"></div>';
 	if (WW.how == 'wifi' || WW.now) h += '<div class="tw-actions tw-ap-foot">' + U.button('取消', { href: 'tw_internet.asp' }) + U.button('套用', { primary: true, onclick: 'ww_apply()' }) + '</div>';
 	U.set('ul-body', h);
@@ -114,11 +115,13 @@ function ww_apply() {
 	if (/^[34]$/.test(NV[q + '_mode'])) f[q + '_mode_x'] = '0';
 	if (!WW.now) f.tw_wire_proto = NV.wan_proto;
 	f.wan_proto = 'dhcp';
+	/* 手機 USB 線優先於 Wi-Fi：沒關掉的話，插著手機就不會用 Wi-Fi 上網 */
+	if (NV.modem_rule == '1' && NV.modem_type == '3') f.modem_rule = '0';
 	if (UL.tw) { f.wl_country_code = 'TW'; f.rt_country_code = 'TW'; }
 	imp = ['Wi-Fi 會斷線約 30 秒，手機會自動連回來', '這台的 Wi-Fi 名稱和密碼不變'];
 	if (!WW.now) imp.push('網路線不再當上網來源。原本的連線方式（' + (WW_PROTO[NV.wan_proto] || NV.wan_proto) + '）會記住，隨時可以改回來');
 	ww_send(f, '改用「' + ssid + '」上網？', imp);
 }
 function ww_send(f, title, imp) {
-	TW.apply({ sid: 'WLANConfig11b;' + (ul_has5() ? 'WLANConfig11a;' : '') + 'Layer3Forwarding;IPConnection;', fields: f, title: title, impacts: imp });
+	TW.apply({ sid: (f.modem_rule ? 'General;' : '') + 'WLANConfig11b;' + (ul_has5() ? 'WLANConfig11a;' : '') + 'Layer3Forwarding;IPConnection;', fields: f, title: title, impacts: imp });
 }

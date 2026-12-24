@@ -679,13 +679,15 @@ var TW = (function () {
 					connected: b.wanlink_status === 0,
 					last_error: b.wanlink_status ? (WAN_ERR[b.wanlink_status] || '狀態代碼 ' + b.wanlink_status) : '',
 					internet: b.nv.link_internet == '1' ? 'ok' : (b.nv.link_internet == '2' ? 'warn' : 'bad'),
-					proto_label: ({ 'Automatic IP': '自動取得 IP', 'Static IP': '固定 IP' })[b.wanlink_type] || b.wanlink_type || '',
+					proto_label: ({ 'Automatic IP': '自動取得 IP', 'Static IP': '固定 IP', 'USB Modem (NDIS/RNDIS)': '手機 USB 線' })[b.wanlink_type] || b.wanlink_type || '',
 					ether: b.wanlink_etherlink || '',
 					ip4: b.wanlink_ip4_wan || '',
 					gw4: b.wanlink_gw4_wan || '',
 					ip6: b.wanlink_ip6_wan || '',
 					dns: b.wanlink_dns ? String(b.wanlink_dns).split(/<br\s*\/?>|\s+/i).filter(Boolean) : [],  // 韌體用 <br/> 分隔（舊頁面直接當 HTML 顯示）
 					uptime_s: b.wanlink_uptime || 0,
+					usb_drop: b.nv.usb_drop || '',	/* 手機 USB 線斷線次數（usb_modem.c） */
+					up_s: b.sys && b.sys.uptime ? (b.sys.uptime.days || 0) * 86400 + (b.sys.uptime.hours || 0) * 3600 + (b.sys.uptime.minutes || 0) * 60 + 59 : 0,
 					rx_kbps: b.rx_kbps == null ? null : b.rx_kbps,
 					tx_kbps: b.tx_kbps == null ? null : b.tx_kbps,
 					plan_down_kbps: null, plan_up_kbps: null,

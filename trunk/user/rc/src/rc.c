@@ -1063,15 +1063,20 @@ handle_notifications(void)
 		}
 		else if (!strcmp(entry->d_name, "on_hotplug_usb_modem"))
 		{
-			// deferred run usb modem to wan
-			nvram_set_int_temp("usb_hotplug_md", 1);
-			alarm(5);
+			/* padavan-tw：手機的線斷了又接，外網本來就是它：直接接回，不重新啟動外網 */
+			if (usb_modem_quick_rejoin()) {
+				nvram_set_int_temp("usb_unplug_md", 0);
+			} else {
+				// deferred run usb modem to wan
+				nvram_set_int_temp("usb_hotplug_md", 1);
+				alarm(5);
+			}
 		}
 		else if (!strcmp(entry->d_name, "on_unplug_usb_modem"))
 		{
 			// deferred restart wan
 			nvram_set_int_temp("usb_unplug_md", 1);
-			alarm(5);
+			alarm(usb_modem_note_drop());
 		}
 #endif
 #if defined (USE_STORAGE)

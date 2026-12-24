@@ -242,6 +242,7 @@
 			{"http_passwd", "", NULL, EVM_BLOCK_UNSAFE},
 			{"modem_rule", "", NULL, EVM_RESTART_MODEM},
 			{"modem_type", "", NULL, EVM_RESTART_MODEM},
+			{"modem_prio", "", NULL, FALSE},
 			{"modem_country", "", NULL, EVM_RESTART_MODEM},
 			{"modem_isp", "", NULL, EVM_RESTART_MODEM},
 			{"modem_apn", "", NULL, EVM_RESTART_MODEM},

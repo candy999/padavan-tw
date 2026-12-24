@@ -24,6 +24,8 @@ var NV = {
 	sw_mode: "<% nvram_get_x("", "sw_mode"); %>",
 	wan_proto: "<% nvram_get_x("", "wan_proto"); %>",
 	wire_proto: "<% nvram_get_x("", "tw_wire_proto"); %>",
+	modem_rule: "<% nvram_get_x("", "modem_rule"); %>",
+	modem_type: "<% nvram_get_x("", "modem_type"); %>",
 	rt_mode: "<% nvram_get_x("", "rt_mode_x"); %>",
 	wl_mode: "<% nvram_get_x("", "wl_mode_x"); %>",
 	rt_wisp: "<% nvram_get_x("", "rt_sta_wisp"); %>",

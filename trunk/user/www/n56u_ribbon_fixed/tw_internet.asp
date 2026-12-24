@@ -66,6 +66,10 @@ var NV = {
 	wl_wisp: "<% nvram_get_x("", "wl_sta_wisp"); %>",
 	rt_sta: decodeURIComponent("<% nvram_char_to_ascii("", "rt_sta_ssid"); %>"),
 	wl_sta: decodeURIComponent("<% nvram_char_to_ascii("", "wl_sta_ssid"); %>"),
+	modem_rule: "<% nvram_get_x("", "modem_rule"); %>",
+	modem_type: "<% nvram_get_x("", "modem_type"); %>",
+	modem_prio: "<% nvram_get_x("", "modem_prio"); %>",
+	wire_proto: "<% nvram_get_x("", "tw_wire_proto"); %>",
 	wan_mac_x: "<% nvram_get_x("", "wan_hwaddr_x"); %>",
 	lan_ip: "<% nvram_get_x("", "lan_ipaddr"); %>"
 };
