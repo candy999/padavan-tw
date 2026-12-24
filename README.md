@@ -31,12 +31,13 @@ padavan-tw 以目前仍持續維護的 [TurBoTse/padavan](https://github.com/Tur
 
 ### 正式維護
 
-每次修改都會自動編譯、發布 Release。Newifi D3 有實機驗證；**小米 CR6608 尚未實機測試**（維護者的 CR6608 是家裡正在用的主路由器，等 D3 接手後才會刷）。
+每次修改都會自動編譯，並發布 Release。三台都有實機驗證過；各版本驗到哪裡，寫在該版的發布說明。
 
 | 機型 | 編譯名稱 | 晶片 | 無線 |
 |---|---|---|---|
 | Newifi D3（新路由 3、OpenWrt 稱 Newifi D2） | `NEWIFI3` | MT7621A | MT7603E 2.4G＋MT7612E 5G |
 | 小米 CR6608（CR660x 系列） | `CR660x` | MT7621A | MT7905DAN＋MT7975DN（Wi-Fi 6 AX1800） |
+| 小米路由器 Mini（要先有 Breed；沒有硬體 NAT） | `MI-MINI` | MT7620A | 晶片內建 2.4G＋MT7612E 5G |
 
 CR660x 的設定檔理論上也適用 CR6606、CR6609。
 
@@ -146,13 +147,12 @@ CR660x 的設定檔理論上也適用 CR6606、CR6609。
 - 科學上網（Shadowsocks、Xray、V2Ray、Trojan、sing-box 等）
 - 廣告外掛（adbyby、AdGuardHome）：改由黑潮 DNS 負責過濾
 - 中國服務（阿里 DDNS、ddnsto、阿里雲盤）、校園網認證、KMS 模擬器
-- 預設超頻（另外提供 `-oc1000` 超頻版，自行選用）
 - SQM／QoS（軟體 cake、硬體 QDMA 都不提供）：見下方「使用建議」
 
 ## 下載與刷機
 
 1. 到 [Releases](https://github.com/candy999/padavan-tw/releases) 下載對應機型的 `.trx`，並用 `SHA256SUMS-*.txt` 核對檔案。
-   每個機型有兩種：標準版（CPU 880 MHz）與檔名有 `-oc1000` 的超頻版（1000 MHz，CPU 快約 13%，關閉硬體 NAT 走軟體路徑時較有餘裕）。不確定就用標準版。
+   D3 與 CR660x 的 CPU 用 1000 MHz（檔名有 `-oc1000`），小米 Mini 用 620 MHz，都只有一個版本。
    想試最新修改，可以到 [Actions](https://github.com/candy999/padavan-tw/actions) 下載 Artifacts（保留 14 天）。
 2. 刷機：
    - **Newifi D3**：先刷 Breed，再從 Breed 網頁刷入 `.trx`。
