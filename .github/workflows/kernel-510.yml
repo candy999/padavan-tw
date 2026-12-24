@@ -14,9 +14,9 @@ on:
   workflow_dispatch:
     inputs:
       board:
-        description: "機型（NEWIFI3、CR660x）"
+        description: "機型（NEWIFI3、CR660x；MI-MINI 測試中）"
         type: choice
-        options: [NEWIFI3, CR660x]
+        options: [NEWIFI3, CR660x, MI-MINI]
         default: NEWIFI3
 
 env:

@@ -44,6 +44,22 @@ config MT7621_L2_WT
 	bool "MT7621 L2 write-through for ER35 (padavan-tw)"
 	depends on SOC_MT7621
 	default n
+
+# 小米 Mini（MT7620A）：原廠驅動用的平台符號與內建 dts
+config RALINK_MT7620
+	def_bool SOC_MT7620
+
+config DTB_TW_MI_MINI
+	bool "Built-in Xiaomi MiWiFi Mini devicetree (padavan-tw)"
+	depends on SOC_MT7620
+	select BUILTIN_DTB
+
+# 小米 Mini：開機時把 CPU 從 580 拉到晶片上限 620 MHz。見 tools/kernel-510/mt7620-cpu620.py
+config MT7620_CPU_620MHZ
+	bool "MT7620 CPU at 620 MHz (padavan-tw)"
+	depends on SOC_MT7620
+	default n
+
 # 流量雜湊（RPS、fq_codel 每包算一次）改用 32 位元的 HalfSipHash。見 tools/kernel-510/tw-perf.py
 config TW_FLOW_HASH_HSIPHASH
 	bool "Flow hash with HalfSipHash on 32-bit (padavan-tw)"

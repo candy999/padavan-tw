@@ -33,6 +33,10 @@
   *
   ************************************************************************/  
 
+/* padavan-tw：4.4 沒有 surfboardint.h；MT7620 內建無線固定接 CPU 中斷 6（裝置樹 wmac 節點） */
+#ifndef SURFBOARDINT_WLAN
+#define SURFBOARDINT_WLAN		6
+#endif
 #define RTMP_MAC_IRQ_NUM		SURFBOARDINT_WLAN
 
 //#define DEFAULT_RF_OFFSET		0x40000

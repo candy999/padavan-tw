@@ -23,6 +23,7 @@ on:
       - "trunk/vendors/**"
       - "trunk/configs/templates/NEWIFI3-K510.config"
       - "trunk/configs/templates/CR660x-K510.config"
+      - "trunk/configs/templates/MI-MINI-K510.config"
       - "trunk/configs/tw/**"
       - "trunk/configs/boards/**"
       - "trunk/user/**"
@@ -38,6 +39,11 @@ on:
         description: "發布到 GitHub Releases"
         type: boolean
         default: false
+      board:
+        description: "只編一個機型（空白＝正式的全部機型）"
+        type: choice
+        default: ""
+        options: ["", "NEWIFI3", "CR660x", "MI-MINI"]
 
 concurrency:
   group: fw510-${{ github.ref }}
@@ -54,9 +60,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        board: [NEWIFI3, CR660x]
-        # 2026-12-18 起只有 oc1000（自動超頻：1000 MHz 是基準也是下限，標準版 880 MHz 不再出）
-        variant: [oc1000]
+        # Newifi3、CR660x：2026-12-18 起只有 oc1000（自動超頻：1000 MHz 是基準也是下限，標準版 880 MHz 不再出）
+        # 小米 Mini（MT7620A）：CPU 固定在晶片上限 620 MHz，沒有超頻版，版本叫 std；2026-12-24 起跟著正式版一起發布
+        include: ${{ fromJSON(github.event.inputs.board == 'MI-MINI' && '[{"board":"MI-MINI","variant":"std"}]' || github.event.inputs.board && format('[{{"board":"{0}","variant":"oc1000"}}]', github.event.inputs.board) || '[{"board":"NEWIFI3","variant":"oc1000"},{"board":"CR660x","variant":"oc1000"},{"board":"MI-MINI","variant":"std"}]') }}
     name: Build ${{ matrix.board }} (${{ matrix.variant }})
     env:
       # sched_clock 改用 CP0 count（tools/kernel-510/mt7621-sched-clock.py）：兩個機型一律開。
@@ -110,8 +116,9 @@ jobs:
         run: |
           mkdir -p out/fw510
           set -o pipefail
-          OC=1000
+          OC=1000; [ "${{ matrix.board }}" = MI-MINI ] && OC=
           make ${{ matrix.board }}-K510 TOOLCHAIN=$TOOLCHAIN TOOLCHAIN_URL=$TOOLCHAIN_URL OC=$OC 2>&1 | tee out/fw510/make.log
+          if [ "${{ matrix.board }}" != MI-MINI ]; then   # MT7621 專屬的檢查
           # 超頻沒進核心設定就算失敗（曾被設定檔裡的「is not set」蓋掉）
           if ! grep -q '^CONFIG_MT7621_OC=y' trunk/linux-5.10.x/.config; then
             echo "❌ OC=$OC 沒有進核心設定" | tee -a out/fw510/make.log; exit 1
@@ -139,17 +146,23 @@ jobs:
           ! grep -q '^CONFIG_MT7621_L2_WT=y' trunk/linux-5.10.x/.config || { echo "❌ ER35 write-through 被打開了" | tee -a out/fw510/make.log; exit 1; }
           # r4k sched_clock：一定要進核心設定
           grep -q '^CONFIG_MT7621_R4K_SCHED_CLOCK=y' trunk/linux-5.10.x/.config || { echo "❌ r4k sched_clock 沒有進核心設定" | tee -a out/fw510/make.log; exit 1; }
+          fi
           # make 會把韌體設定再套一次到核心設定，這些少一個就是開不了機或少功能，最後再對一次
           miss=""
           # 機型專屬：Newifi3 是 SPI flash＋MT7603E／MT7612E 模組；CR660x 是 NAND＋UBI（RWFS）＋MT7915 編進核心
           case "${{ matrix.board }}" in
           NEWIFI3) board_syms="DTB_TW_NEWIFI3=y JFFS2_FS=y"; FW_PART=$((0x17b0000)) ;;
           CR660x)  board_syms="DTB_TW_CR660X=y MTD_NAND_MT7621=y MTD_UBI=y UBIFS_FS=y MT7915_AP=y"; FW_PART=$((0x1800000)) ;;
+          MI-MINI) board_syms="DTB_TW_MI_MINI=y RALINK_MT7620=y RAETH_ESW=y RAETH_NAPI=y SPI_RT2880=y MT76X2_AP=m FIRST_IF_MT7620=y MT7620_CPU_620MHZ=y USB_EHCI_HCD_PLATFORM=m"; FW_PART=$((0xf30000)) ;;
           esac
-          for s in RAETH=y RAETH_MT7621_NAPI=y RA_HW_NAT=m SHORTCUT_FE=y MTD_SPLIT_UIMAGE_FW=y MTD_ROOTFS_ROOT_DEV=y SQUASHFS_XZ=y \
-                   PCI_MT7621=y PSTORE_RAM=y WIREGUARD=y NET_SCH_CAKE=m IP_SET=m NETFILTER_XT_SET=m $board_syms; do
+          LOADA=80001000
+          if [ "${{ matrix.board }}" = MI-MINI ]; then LOADA=80000000; else board_syms="$board_syms RAETH_MT7621_NAPI=y RA_HW_NAT=m PCI_MT7621=y PSTORE_RAM=y"; fi
+          for s in RAETH=y SHORTCUT_FE=y MTD_SPLIT_UIMAGE_FW=y MTD_ROOTFS_ROOT_DEV=y SQUASHFS_XZ=y \
+                   WIREGUARD=y NET_SCH_CAKE=m IP_SET=m NETFILTER_XT_SET=m $board_syms; do
             grep -qxF "CONFIG_$s" trunk/linux-5.10.x/.config || miss="$miss $s"
           done
+          # SPI Flash 要用 64 KB 擦除，不然 nvram 存檔會被拒絕（12/23 小米 Mini 實測：設定重開就不見）
+          ! grep -qxF CONFIG_MTD_SPI_NOR_USE_4K_SECTORS=y trunk/linux-5.10.x/.config || miss="$miss 要關掉MTD_SPI_NOR_USE_4K_SECTORS"
           [ -z "$miss" ] || { echo "❌ 核心最終設定少了：$miss" | tee -a out/fw510/make.log; exit 1; }
           # nvram 版面要跟 4.4 一樣（12/17 CR6608 實測：5.10 落到 SPI 的 64K／0x1000 版面，讀不到 4.4 的設定、寫回去 4.4 也讀不懂）。
           # 用核心最終設定展開 bcmnvram.h：NAND 機型 128K、從 0 開始；SPI 機型 64K、從 0x1000 開始
@@ -169,7 +182,7 @@ jobs:
             sz=$(stat -c %s "$f")
             [ "$sz" -le "$FW_PART" ] || { echo "❌ $f 有 $sz 位元組，超過 firmware 分割（$FW_PART）" | tee -a out/fw510/make.log; exit 1; }
             la=$(od -An -tx1 -j16 -N4 "$f" | tr -d ' \n')
-            [ "$la" = 80001000 ] || { echo "❌ $f 的載入位址是 0x$la，不是 0x80001000" | tee -a out/fw510/make.log; exit 1; }
+            [ "$la" = $LOADA ] || { echo "❌ $f 的載入位址是 0x$la，不是 0x$LOADA" | tee -a out/fw510/make.log; exit 1; }
           done
 
       - name: 整理結果
@@ -197,7 +210,7 @@ jobs:
             echo "## 大小（位元組）"
             ls -l trunk/images/ 2>/dev/null
             echo
-            if [ "${{ matrix.board }}" = CR660x ]; then echo "firmware 分割：$((0x1800000))"; else echo "firmware 分割：$((0x17b0000))"; fi
+            if [ "${{ matrix.board }}" = CR660x ]; then echo "firmware 分割：$((0x1800000))"; elif [ "${{ matrix.board }}" = MI-MINI ]; then echo "firmware 分割：$((0xf30000))"; else echo "firmware 分割：$((0x17b0000))"; fi
             # bootloader 要把核心解壓到記憶體，有的 U-Boot 限制解壓後大小（CONFIG_SYS_BOOTM_LEN，常見 8／16 MiB）。
             # lzma 標頭第 5～12 位元組是解壓後大小。CR660x 4.4 是 13306288（開得了機），5.10 第一版 16588656，離 16 MiB 只差 188 KB
             for f in trunk/images/*.trx; do
@@ -267,6 +280,7 @@ jobs:
           for b in NEWIFI3 CR660x; do
             ls out/padavan-tw-$b-K510-oc1000-[0-9]*.trx || { echo "❌ 少了 $b 的韌體"; exit 1; }
           done
+          ls out/padavan-tw-MI-MINI-K510-[0-9]*.trx || { echo "❌ 少了 MI-MINI 的韌體"; exit 1; }
           ! ls out/*-r4k-* 2>/dev/null || { echo "❌ 發布檔案混到試驗版"; exit 1; }
           ls -l out
       - name: 標籤名稱
@@ -286,9 +300,9 @@ jobs:
           files: out/*
           body: |
             padavan-tw 韌體（${{ env.TAG }}，Linux 5.10）
-            - 機型：Newifi D3 用 `padavan-tw-NEWIFI3-K510-*.trx`；小米 CR6606／CR6608／CR6609 用 `padavan-tw-CR660x-K510-*.trx`
+            - 機型：Newifi D3 用 `padavan-tw-NEWIFI3-K510-*.trx`；小米 CR6606／CR6608／CR6609 用 `padavan-tw-CR660x-K510-*.trx`；小米路由器 Mini 用 `padavan-tw-MI-MINI-K510-*.trx`
             - 其他機型請用 legacy/4.4 分支的版本（標籤 v4.4-*）
             - 原始碼：${{ github.sha }}
-            - CPU 開機用 1000 MHz；在後台「系統 → CPU 頻率」按「開始自動超頻」，會自己找出這台能穩定運作的最高頻率（約 2～4 小時，期間會重開好幾次）
+            - Newifi D3 與 CR660x 的 CPU 開機用 1000 MHz；在後台「系統 → CPU 頻率」按「開始自動超頻」，會自己找出這台能穩定運作的最高頻率（約 2～4 小時，期間會重開好幾次）
             - 刷機前請先比對 SHA256SUMS-<機型>-K510*.txt；刷機方式見 docs/INSTALL.md（CR660x 已經在跑 4.4 版的話，後台直接更新即可）
             - 韌體內含黑潮 DNS（GPL-3.0），對應版本的原始碼附在 kuroshio-dns-*-source.tar.xz

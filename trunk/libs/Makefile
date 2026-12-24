@@ -165,9 +165,7 @@ LIBS_INCLUDE_LIBNCURSES=y
 LIBS_INCLUDE_READLINE=y
 endif
 
-ifeq ($(CONFIG_FIRMWARE_ENABLE_FAT),y)
-LIBS_INCLUDE_LIBICONV=y
-endif
+# padavan-tw：dosfsck 不用 libiconv（只差顯示非英文的磁碟名稱），省 0.5 MB
 
 ifeq ($(CONFIG_FIRMWARE_INCLUDE_MTR),y)
 LIBS_INCLUDE_LIBNCURSES=y

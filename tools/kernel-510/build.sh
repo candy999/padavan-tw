@@ -1,6 +1,6 @@
 #!/bin/bash
 # build.sh：建 MT7621 機型的 5.10 核心樹並編譯（試驗用：只編核心與模組，不做韌體、不發布）
-# 機型用 BOARD 指定：NEWIFI3（預設）、CR660x。機型之間只差 dts、原廠 Wi-Fi 驅動、機型的 fragment 與 4.4 機型設定
+# 機型用 BOARD 指定：NEWIFI3（預設）、CR660x、MI-MINI（MT7620A，測試中）。機型之間只差 dts、原廠 Wi-Fi 驅動、機型的 fragment 與 4.4 機型設定
 #
 # 核心樹 = vanilla 5.10.$KV
 #        + OpenWrt 22.03 的 generic／ramips 補丁與檔案（MT7621 在 5.10 的平台支援，OpenWrt 上 Newifi D2 是開得了機的組合）
@@ -32,9 +32,18 @@ CR660x)
 	WIFI_AP="mt7915_ap"
 	WIFI_GLUE=wireless-mediatek-mt7915.Kconfig
 	;;
-*) echo "不支援的機型：$BOARD（可用 NEWIFI3、CR660x）"; exit 1 ;;
+MI-MINI)                                            # 小米 Mini：MT7620A 單核心，有線網路用 raeth_mt7620
+	DTS=mi-mini
+	SOC=mt7620
+	WIFI_DRV="mt76x2 mt76x2_ap mt76x3 mt76x3_ap"   # mt76x3 不編，只是 Kconfig 會引用
+	WIFI_AP="mt76x2_ap"
+	WIFI_GLUE=wireless-mediatek.Kconfig
+	;;
+*) echo "不支援的機型：$BOARD（可用 NEWIFI3、CR660x、MI-MINI）"; exit 1 ;;
 esac
-DTB_SYM=DTB_TW_$(echo "$BOARD" | tr a-z A-Z)
+SOC=${SOC:-mt7621}
+RAETH_DIR=raeth; [ "$SOC" = mt7620 ] && RAETH_DIR=raeth_mt7620
+DTB_SYM=DTB_TW_$(echo "$BOARD" | tr a-z- A-Z_)
 echo "機型：$BOARD（dts：$DTS.dts，Wi-Fi：$WIFI_DRV）"
 mkdir -p "$O/fail" "$W"
 : > "$O/patches.txt"
@@ -84,7 +93,7 @@ for f in $(ls "$OW/ramips/patches-5.10"/*.patch | sort); do apply_one ramips "$f
 git add -A && git -c user.name=k -c user.email=k@k commit -qm openwrt && git tag openwrt
 
 step "放 padavan 的驅動與檔案"
-cp -a "$PAD/drivers/net/ethernet/raeth" drivers/net/ethernet/
+cp -a "$PAD/drivers/net/ethernet/raeth" "$PAD/drivers/net/ethernet/raeth_mt7620" drivers/net/ethernet/
 mkdir -p net/nat && cp -a "$PAD/net/nat/foe_hook" "$PAD/net/nat/hw_nat" net/nat/
 for d in $WIFI_DRV; do cp -a "$PAD/drivers/net/wireless/mediatek/$d" drivers/net/wireless/mediatek/; done
 cp "$PAD/include/net/ra_nat.h" include/net/
@@ -102,7 +111,7 @@ cp -a "$PAD/net/shortcut-fe" net/
 # 原廠 Wi-Fi 驅動用了 __DATE__／__TIME__，5.10 預設把 -Wdate-time 當錯誤（4.4 試編時也是這樣處理）
 for d in $WIFI_AP; do echo 'ccflags-y += -Wno-error=date-time' >> drivers/net/wireless/mediatek/$d/Makefile; done
 # 5.10 的 Kconfig 不認 ---help---
-grep -rl -- '---help---' --include='Kconfig*' drivers/net/ethernet/raeth net/nat $(for d in $WIFI_DRV; do echo drivers/net/wireless/mediatek/$d; done) \
+grep -rl -- '---help---' --include='Kconfig*' drivers/net/ethernet/raeth drivers/net/ethernet/raeth_mt7620 net/nat $(for d in $WIFI_DRV; do echo drivers/net/wireless/mediatek/$d; done) \
 	| xargs -r sed -i 's/---help---/help/'
 
 step "接 Kconfig／Makefile"
@@ -118,9 +127,10 @@ PY
 }
 printf 'source "drivers/net/ethernet/raeth/Kconfig"\n' > "$W/eth.k"
 ins_before_last drivers/net/ethernet/Kconfig '^endif # ETHERNET' "$W/eth.k"
-echo 'obj-$(CONFIG_RAETH) += raeth/' >> drivers/net/ethernet/Makefile
+echo "obj-\$(CONFIG_RAETH) += $RAETH_DIR/" >> drivers/net/ethernet/Makefile
 cat "$T/glue/$WIFI_GLUE" >> drivers/net/wireless/mediatek/Kconfig
 case "$BOARD" in
+MI-MINI) printf 'obj-$(CONFIG_MT76X2_AP) += mt76x2_ap/\n' >> drivers/net/wireless/mediatek/Makefile ;;
 NEWIFI3) printf 'obj-$(CONFIG_MT76X3_AP) += mt76x3_ap/\nobj-$(CONFIG_MT76X2_AP) += mt76x2_ap/\n' >> drivers/net/wireless/mediatek/Makefile ;;
 CR660x) printf 'obj-$(CONFIG_MT7915_AP) += mt7915_ap/\n' >> drivers/net/wireless/mediatek/Makefile ;;
 esac
@@ -134,7 +144,7 @@ echo 'obj-y += nvram/' >> drivers/Makefile
 echo 'obj-y += wifi_utility/' >> drivers/net/wireless/Makefile
 echo 'obj-y += gpio-button-hotplug.o' >> drivers/gpio/Makefile
 cat "$T/glue/ralink.Kconfig" >> arch/mips/ralink/Kconfig
-cp "$OW/ramips/dts/mt7621.dtsi" "$T/dts/$DTS.dts" "$T/dts/mt7621-spi-32m-layout.dtsi" arch/mips/boot/dts/ralink/
+cp "$OW/ramips/dts/mt7621.dtsi" "$OW/ramips/dts/mt7620a.dtsi" "$T/dts/$DTS.dts" "$T/dts/mt7621-spi-32m-layout.dtsi" arch/mips/boot/dts/ralink/
 sed -i "1a dtb-\$(CONFIG_$DTB_SYM)\t+= $DTS.dtb" arch/mips/boot/dts/ralink/Makefile
 
 step "套硬體 NAT 核心掛勾"
@@ -146,6 +156,7 @@ echo $? > "$O/sfe-hooks.rc"
 cat "$O/sfe-hooks.log"
 python3 "$T/uimage-ksz.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
 python3 "$T/mt7621-oc.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
+python3 "$T/mt7620-cpu620.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
 python3 "$T/mt7621-er35.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
 python3 "$T/wext-olddrv.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
 python3 "$T/mt7621-sched-clock.py" . >> "$O/sfe-hooks.log" 2>&1 || echo 1 > "$O/sfe-hooks.rc"
@@ -170,24 +181,24 @@ overlay() {   # overlay <檔案> [排除規則檔]：後蓋前
 		sed -i "/^$s=/d;/^# $s is not set/d" "$CFG"; echo "$l" >> "$CFG"
 	done < "$1"
 }
-overlay "$R/trunk/configs/tw/kernel-$BOARD.config"
-overlay "$OW/ramips/mt7621/config-5.10" "$T/openwrt-drop.txt"
-overlay "$T/mt7621.fragment"
+[ -f "$R/trunk/configs/tw/kernel-$BOARD.config" ] && overlay "$R/trunk/configs/tw/kernel-$BOARD.config"
+overlay "$OW/ramips/$SOC/config-5.10" "$T/openwrt-drop.txt"
+overlay "$T/$SOC.fragment"
 overlay "$T/$DTS.fragment"
 cp "$CFG" .config
-mk olddefconfig > "$O/config.log" 2>&1 || { echo 設定失敗; tail -20 "$O/config.log"; }
+mk olddefconfig > "$O/config.log" 2>&1 || { echo 設定失敗; tail -20 "$O/config.log"; exit 1; }
 cp .config "$O/config-final"
 # fragment 裡的設定有沒有留下來（被依賴關係關掉的要列出來）。平台與機型 fragment 都查；
 # 同一個符號兩份都有時以機型的為準（overlay 後蓋前），平台那行跳過
 board_syms=$(sed -nE 's/^(# )?(CONFIG_[A-Za-z0-9_]+)( is not set|=).*/\2/p' "$T/$DTS.fragment")
-for frag in "$T/mt7621.fragment" "$T/$DTS.fragment"; do
+for frag in "$T/$SOC.fragment" "$T/$DTS.fragment"; do
 	while read -r l; do
 		case "$l" in
 		"# CONFIG_"*" is not set") s=${l#\# }; s=${s% is not set} ;;
 		CONFIG_*=*) s=${l%%=*} ;;
 		*) continue ;;
 		esac
-		[ "$frag" = "$T/mt7621.fragment" ] && echo "$board_syms" | grep -qxF "$s" && continue
+		[ "$frag" = "$T/$SOC.fragment" ] && echo "$board_syms" | grep -qxF "$s" && continue
 		case "$l" in
 		"# CONFIG_"*) grep -q "^$s=[ym]" .config && echo "要關沒關：$s（$(basename "$frag")）" ;;
 		*) grep -qxF "$l" .config || echo "沒生效：$l（$(basename "$frag")；實際：$(grep -E "^$s=|^# $s is not set" .config)）" ;;
@@ -230,7 +241,7 @@ for k in $(cat "$O/modules.txt"); do
 done | sort -rn > "$O/modules-size.txt"
 cp arch/mips/boot/dts/ralink/$DTS.dtb "$O/" 2>/dev/null
 # 重點目標有沒有編出來
-for f in drivers/net/ethernet/raeth net/nat/foe_hook net/nat/hw_nat $(for d in $WIFI_AP; do echo drivers/net/wireless/mediatek/$d; done) drivers/mtd/nand/raw/mt7621_nand drivers/mtd/ubi fs/ubifs 	drivers/nvram drivers/net/wireless/wifi_utility drivers/gpio/gpio-button-hotplug net/netfilter/xt_webstr net/netfilter/xt_quota2 net/netfilter/xt_FULLCONENAT net/shortcut-fe 	drivers/staging/mt7621-pci drivers/spi/spi-mt7621 drivers/watchdog/mt7621_wdt drivers/gpio/gpio-mt7621 drivers/mtd/mtdsplit; do
+for f in drivers/net/ethernet/$RAETH_DIR net/nat/foe_hook net/nat/hw_nat $(for d in $WIFI_AP; do echo drivers/net/wireless/mediatek/$d; done) drivers/mtd/nand/raw/mt7621_nand drivers/mtd/ubi fs/ubifs 	drivers/nvram drivers/net/wireless/wifi_utility drivers/gpio/gpio-button-hotplug net/netfilter/xt_webstr net/netfilter/xt_quota2 net/netfilter/xt_FULLCONENAT net/shortcut-fe 	drivers/staging/mt7621-pci drivers/spi/spi-mt7621 drivers/watchdog/mt7621_wdt drivers/gpio/gpio-mt7621 drivers/mtd/mtdsplit; do
 	out=$(ls -d $f.o $f.ko $f/built-in.a $f/*.ko 2>/dev/null | tr '
 ' ' ')
 	printf '%s	%s

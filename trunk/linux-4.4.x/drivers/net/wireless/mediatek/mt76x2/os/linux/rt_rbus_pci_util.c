@@ -23,6 +23,34 @@
 
 #ifdef RTMP_MAC_PCI
 
+#if defined(RTMP_RBUS_SUPPORT) && LINUX_VERSION_CODE >= KERNEL_VERSION(5,0,0)
+#include <linux/dma-mapping.h>
+/*
+ * padavan-tw：MT7620 內建的 2.4G 不是 PCI 裝置，這裡拿到的 pPciDev 是 NULL。4.4 的 DMA API 接受 NULL，
+ * 5.x 會直接解參考 dev->dma_ops 而當機，所以給一個只有 32 位元 DMA 遮罩的代用裝置。
+ */
+static u64 tw_rbus_dma_mask = DMA_BIT_MASK(32);
+static struct device tw_rbus_dma_dev = {
+	.init_name = "mt7620-wmac",
+	.dma_mask = &tw_rbus_dma_mask,
+	.coherent_dma_mask = DMA_BIT_MASK(32),
+};
+
+static inline struct device *tw_dma_dev(void *pPciDev)
+{
+	return pPciDev ? &((struct pci_dev *)pPciDev)->dev : &tw_rbus_dma_dev;
+}
+
+#undef pci_alloc_consistent
+#undef pci_free_consistent
+#undef pci_map_single
+#undef pci_unmap_single
+#define pci_alloc_consistent(_d, _s, _h)	dma_alloc_coherent(tw_dma_dev(_d), _s, _h, GFP_ATOMIC)
+#define pci_free_consistent(_d, _s, _v, _h)	dma_free_coherent(tw_dma_dev(_d), _s, _v, _h)
+#define pci_map_single(_d, _p, _s, _dir)	dma_map_single(tw_dma_dev(_d), _p, _s, (enum dma_data_direction)(_dir))
+#define pci_unmap_single(_d, _h, _s, _dir)	dma_unmap_single(tw_dma_dev(_d), _h, _s, (enum dma_data_direction)(_dir))
+#endif
+
 /* Function for Tx/Rx/Mgmt Desc Memory allocation. */
 void RtmpAllocDescBuf(
 	IN PPCI_DEV pPciDev,

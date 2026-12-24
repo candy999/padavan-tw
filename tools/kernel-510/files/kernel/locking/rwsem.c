@@ -38,10 +38,12 @@
 #define trace_contention_begin(lock, flags)	do { } while (0)
 #define trace_contention_end(lock, ret)		do { } while (0)
 
+#ifdef CONFIG_SMP	/* 單核心（MT7620）沒有 on_cpu，也用不到（RWSEM_SPIN_ON_OWNER 需要 SMP） */
 static inline bool owner_on_cpu(struct task_struct *owner)
 {
 	return owner->on_cpu && !vcpu_is_preempted(task_cpu(owner));
 }
+#endif
 
 #ifndef CONFIG_PREEMPT_RT
 #include "lock_events.h"
