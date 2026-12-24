@@ -683,7 +683,9 @@ int rt2880_qdma_eth_send(struct END_DEVICE *ei_local, struct net_device *dev,
 		}
 	}
 #if defined(CONFIG_RA_HW_NAT) || defined(CONFIG_RA_HW_NAT_MODULE)
-	if (IS_MAGIC_TAG_PROTECT_VALID_HEAD(skb)) {
+	if (!ra_sw_nat_hook_rx) {
+		/* padavan-tw：硬體 NAT 沒開時下面都不會做事，不要去讀封包頭尾的標記（剛清出快取，讀了要等記憶體） */
+	} else if (IS_MAGIC_TAG_PROTECT_VALID_HEAD(skb)) {
 		if (FOE_MAGIC_TAG_HEAD(skb) == FOE_MAGIC_PPE) {
 			if (ra_sw_nat_hook_rx) {
 				cpu_ptr->txd_info4.FPORT = 4;	/* PPE */
@@ -860,7 +862,9 @@ int rt2880_qdma_eth_send_tso(struct END_DEVICE *ei_local,
 	init_qid = cpu_ptr->txd_info3.QID;
 	init_qid1 = cpu_ptr->txd_info4.QID;
 #if defined(CONFIG_RA_HW_NAT) || defined(CONFIG_RA_HW_NAT_MODULE)
-	if (IS_MAGIC_TAG_PROTECT_VALID_HEAD(skb)) {
+	if (!ra_sw_nat_hook_rx) {
+		/* padavan-tw：硬體 NAT 沒開時下面都不會做事，不要去讀封包頭尾的標記（剛清出快取，讀了要等記憶體） */
+	} else if (IS_MAGIC_TAG_PROTECT_VALID_HEAD(skb)) {
 		if (FOE_MAGIC_TAG_HEAD(skb) == FOE_MAGIC_PPE) {
 			if (ra_sw_nat_hook_rx) {
 				cpu_ptr->txd_info4.FPORT = 4;	/* PPE */

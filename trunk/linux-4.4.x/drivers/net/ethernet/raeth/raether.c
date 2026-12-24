@@ -244,6 +244,8 @@ static int rt2880_eth_recv(struct net_device *dev,
 	unsigned int length = 0;
 	int rx_processed = 0;
 	struct PDMA_rxdesc *rx_ring, *rx_ring_next;
+	struct PDMA_rxdesc rxd;	/* padavan-tw：描述子的副本，見下面 */
+	bool kick = false;
 	unsigned int rx_dma_owner_idx, rx_next_idx;
 	void *rx_data, *rx_data_next, *new_data;
 	unsigned int skb_size;
@@ -265,9 +267,15 @@ static int rt2880_eth_recv(struct net_device *dev,
 	for (;;) {
 		dma_addr_t dma_addr;
 
-		if ((rx_processed++ > budget) ||
-		    (rx_ring->rxd_info2.DDONE_bit == 0))
+		if (rx_processed++ > budget)
 			break;
+		/* padavan-tw：接收環在不經快取的記憶體，每讀一次 CPU 都要停下來等。原本每包讀七、八次，
+		 * 改成確認收好（DDONE）之後各讀一次、放在區域變數（2026-12-24 熱點取樣：收包函式的時間大多停在這些讀取後面） */
+		*(u32 *)&rxd.rxd_info2 = READ_ONCE(*(u32 *)&rx_ring->rxd_info2);
+		if (rxd.rxd_info2.DDONE_bit == 0)
+			break;
+		rmb();
+		*(u32 *)&rxd.rxd_info4 = READ_ONCE(*(u32 *)&rx_ring->rxd_info4);
 
 		rx_next_idx = (rx_dma_owner_idx + 1) % num_rx_desc;
 		rx_ring_next = &ei_local->rx_ring[0][rx_next_idx];
@@ -306,7 +314,7 @@ static int rt2880_eth_recv(struct net_device *dev,
 		}
 		skb_reserve(rx_skb, NET_SKB_PAD + NET_IP_ALIGN);
 
-		length = rx_ring->rxd_info2.PLEN0;
+		length = rxd.rxd_info2.PLEN0;
 		dma_unmap_single(dev->dev.parent,
 				 rx_ring->rxd_info1.PDP0,
 				 length, DMA_FROM_DEVICE);
@@ -317,7 +325,7 @@ static int rt2880_eth_recv(struct net_device *dev,
 		skb_put(rx_skb, length);
 
 		/* rx packet from GE2 */
-		if (rx_ring->rxd_info4.SP == 2) {
+		if (rxd.rxd_info4.SP == 2) {
 			if (likely(ei_local->pseudo_dev)) {
 				rx_skb->dev = ei_local->pseudo_dev;
 				rx_skb->protocol =
@@ -333,7 +341,7 @@ static int rt2880_eth_recv(struct net_device *dev,
 		}
 
 		/* rx checksum offload */
-		if (rx_ring->rxd_info4.L4VLD)
+		if (rxd.rxd_info4.L4VLD)
 			rx_skb->ip_summed = CHECKSUM_UNNECESSARY;
 		else
 			rx_skb->ip_summed = CHECKSUM_NONE;
@@ -342,14 +350,14 @@ static int rt2880_eth_recv(struct net_device *dev,
 		if (ra_sw_nat_hook_rx) {
 			if (IS_SPACE_AVAILABLE_HEAD(rx_skb)) {
 				*(uint32_t *)(FOE_INFO_START_ADDR_HEAD(rx_skb)) =
-					*(uint32_t *)&rx_ring->rxd_info4;
+					*(uint32_t *)&rxd.rxd_info4;
 				FOE_ALG_HEAD(rx_skb) = 0;
 				FOE_MAGIC_TAG_HEAD(rx_skb) = FOE_MAGIC_GE;
 				FOE_TAG_PROTECT_HEAD(rx_skb) = TAG_PROTECT;
 			}
 			if (IS_SPACE_AVAILABLE_TAIL(rx_skb)) {
 				*(uint32_t *)(FOE_INFO_START_ADDR_TAIL(rx_skb) + 2) =
-					*(uint32_t *)&rx_ring->rxd_info4;
+					*(uint32_t *)&rxd.rxd_info4;
 				FOE_ALG_TAIL(rx_skb) = 0;
 				FOE_MAGIC_TAG_TAIL(rx_skb) = FOE_MAGIC_GE;
 				FOE_TAG_PROTECT_TAIL(rx_skb) = TAG_PROTECT;
@@ -358,7 +366,7 @@ static int rt2880_eth_recv(struct net_device *dev,
 #endif
 
 	if (ei_local->features & FE_HW_VLAN_RX) {
-		if (rx_ring->rxd_info2.TAG)
+		if (rxd.rxd_info2.TAG)
 			__vlan_hwaccel_put_tag(rx_skb,
 					       htons(ETH_P_8021Q),
 					       rx_ring->rxd_info3.VID);
@@ -406,7 +414,7 @@ static int rt2880_eth_recv(struct net_device *dev,
 		}
 #endif
 
-		if (rx_ring->rxd_info4.SP == 2) {
+		if (rxd.rxd_info4.SP == 2) {
 			p_ad->stat.rx_packets++;
 			p_ad->stat.rx_bytes += length;
 		} else {
@@ -418,14 +426,22 @@ static int rt2880_eth_recv(struct net_device *dev,
 		fe_rx_desc_init(rx_ring, dma_addr);
 		ei_local->netrx_skb_data[0][rx_dma_owner_idx] = new_data;
 
+#ifdef CONFIG_RAETH_RW_PDMAPTR_FROM_VAR
+		/* padavan-tw：還給硬體的位置每 16 包通知一次（離開迴圈時補），不用每包寫一次暫存器 */
+		ei_local->rx_calc_idx[0] = rx_dma_owner_idx;
+		kick = true;
+		if ((rx_processed & 15) == 0) {
+			wmb();
+			sys_reg_write(RAETH_RX_CALC_IDX0, rx_dma_owner_idx);
+			kick = false;
+		}
+#else
 		/* make sure that all changes to the dma ring are flushed before
 		 * we continue
 		 */
 		wmb();
 
 		sys_reg_write(RAETH_RX_CALC_IDX0, rx_dma_owner_idx);
-#ifdef CONFIG_RAETH_RW_PDMAPTR_FROM_VAR
-		ei_local->rx_calc_idx[0] = rx_dma_owner_idx;
 #endif
 
 		/* Update to Next packet point that was received.
@@ -441,6 +457,11 @@ static int rt2880_eth_recv(struct net_device *dev,
 		rx_ring = rx_ring_next;
 		rx_data = rx_data_next;
 	}			/* for */
+
+	if (kick) {
+		wmb();
+		sys_reg_write(RAETH_RX_CALC_IDX0, ei_local->rx_calc_idx[0]);
+	}
 
 	if (lro_flush_needed) {
 #ifdef TW_SW_LRO
