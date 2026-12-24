@@ -5,7 +5,7 @@
 **為台灣網路環境打造的 Padavan 路由器韌體**，專門支援 **Newifi D3**、**小米 CR6608** 與**小米路由器 Mini**。
 
 > **這是 `legacy/4.4` 分支（Linux 4.4）。** 2026-12 起新功能都在 [`main`](https://github.com/candy999/padavan-tw)（Linux 5.10，三台都支援），
-> 這條分支維護三台的 4.4 版與 50 多個社群機型，**只修 bug、更新黑潮 DNS**（多台 AP 是例外，2026-12 帶了過來）。
+> **這條分支持續維護**：三台的 4.4 版與 50 多個社群機型，**只修 bug、更新黑潮 DNS**（多台 AP 是例外，2026-12 帶了過來）。
 > 兩個版本的差異（實測數字）與怎麼選，見 main 的 README「為什麼要換 5.10」與 [實測數據](https://github.com/candy999/padavan-tw/blob/main/docs/PERFORMANCE.md)。
 
 Padavan 用的是聯發科原廠的閉源無線與硬體 NAT 驅動，長年以「刷了就不用管」的穩定度著稱。
