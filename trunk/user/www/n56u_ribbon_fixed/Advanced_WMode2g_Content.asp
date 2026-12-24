@@ -200,7 +200,7 @@ function setClientIP(num){
 	if (mode == "1" || mode == "2")
 		document.form.rt_wdslist_x_0.value = smac[0] + smac[1] + smac[2] + smac[3] + smac[4] + smac[5];
 	else if (mode == "3" || mode == "4")
-		document.form.rt_sta_ssid.value = wds_aplist[num][0];
+		document.form.rt_sta_ssid.value = wds_aplist[num][0] == '(hidden)' ? '' : wds_aplist[num][0];	/* 隱藏名稱要自己填 */
 	if (parseInt(wds_aplist[num][2]) > 0)
 		document.form.rt_channel.value = wds_aplist[num][2];
 	hideClients_Block();
@@ -320,6 +320,7 @@ function hideClients_Block(){
                     <div class="span12">
                         <div class="box well grad_colour_dark_blue">
                             <h2 class="box_head round_top"><#menu5_1#> - <#menu5_1_3#> (2.4GHz)</h2>
+                            <div class="tw-note tw-s-info" style="margin:12px"><b>要把這台接到另一台路由器？</b>用新的<a href="tw_uplink.asp">「接回主路由器」</a>頁：只選 Wi-Fi 名稱，2.4G 和 5G 一起設好，頻道自動找。下面是進階設定。</div>
                             <div class="round_bottom">
                                 <div class="row-fluid">
                                     <div id="tabMenu" class="submenuBlock"></div>

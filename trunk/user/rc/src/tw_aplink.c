@@ -13,6 +13,7 @@
  * 不用 STP：上層可能不轉送 BPDU（本韌體的 Wi-Fi 介面預設就擋，見 tw_wifibpdu.c），看不到迴圈。
  *
  * nvram tw_apcli_guard：0＝關閉（照原本，一律放進 br0）；其他或空白＝開啟（預設）
+ * nvram tw_uplink：both＝有線為主、Wi-Fi 備援；wire＝只用有線；wifi＝只用 Wi-Fi（空白＝沒用新頁面設定過）
  * nvram tw_apcli_loop（暫存，給後台看）：bit0＝2.4G、bit1＝5G 因為會成環而沒放進 br0
  */
 
@@ -35,6 +36,8 @@
 
 #ifndef TW_APLINK_TEST
 #include "rc.h"
+#include "switch.h"
+#include <tw_ap.h>
 #endif
 
 #define TWA_ETHERTYPE	0x88B5
@@ -324,6 +327,8 @@ tw_apcli_check(void)
 
 			if (!ap[i])
 				continue;
+			if (twa_clean[i] >= TWA_CLEAN_NEED && !twa_is_bridged(ap[i]))
+				twa_clean[i] = 0;	/* 剛插上網路線、被 tw_apcli_cable_up() 拿掉：重新確認 */
 			loop = (seen[i] & 0x80) != 0;
 			if (i == 1 && ap[0] && !twa_blocked[0] && (seen[1] & 0x01))
 				loop = 1;	/* 5G 中繼已經接到同一個上層 */
@@ -355,6 +360,164 @@ tw_apcli_check(void)
 	/* 上層剛接通：請 DHCP 用戶端馬上要 IP，不等下一次重試 */
 	if (added)
 		kill_pidfile_s("/var/run/udhcpc_lan.pid", SIGUSR1);
+}
+
+/*
+ * AP 模式精簡（docs/MULTI-AP.md 第 6 節）：AP 只負責有線交換與 Wi-Fi，上網、DNS、統計、分享都交給主路由器。
+ * 回傳 1＝非必要的背景程式一律不啟動（設定保留，改回主路由器就恢復）。
+ * 要在 AP 模式用 USB 硬碟、印表機或自己裝的服務：nvram set tw_ap_lean=0; nvram commit; reboot
+ */
+int
+tw_ap_lean(void)
+{
+	return get_ap_mode() && !nvram_match("tw_ap_lean", "0");
+}
+
+/*
+ * 上層 Wi-Fi 斷了就自己重新搜尋（watchdog 每輪約 10 秒呼叫，主路由器與 AP 模式都要）
+ *
+ * 上層換頻道（自動選頻、避讓雷達）或重開時，中繼會斷線。驅動裡「斷線後重新掃描」的程式只有開 MAC Repeater
+ * 時才會跑（mt7915 的 RTMPRepeaterReconnectionCheck()），我們沒開，所以斷了就一直斷著。
+ * 做法：斷線約 20 秒後請驅動重新掃描一次（所有頻道），接回去時自己的 AP 會跟著上層的頻道。
+ * 掃描時自己的 AP 會離開頻道幾秒，所以一直找不到時越找越慢：20 秒→每 30 秒（5 次）→每分鐘（10 次）→每 5 分鐘；
+ * 另一個頻段或網路線還通著時不急，直接用每 5 分鐘。
+ */
+void
+tw_apcli_keep(void)
+{
+	static int down[2], next[2], tries[2], hold;
+	const char *ifn[2] = { IFNAME_2G_APCLI, NULL };
+	int i, on[2] = { 0, 0 }, conn[2] = { 0, 0 };
+
+#if BOARD_HAS_5G_RADIO
+	ifn[1] = IFNAME_5G_APCLI;
+#endif
+	for (i = 0; i < 2; i++) {
+		int m = nvram_wlan_get_int(i, "mode_x");
+
+		if (!ifn[i] || (m != 3 && m != 4) || !nvram_wlan_get_int(i, "sta_auto") ||
+		    !nvram_wlan_get_int(i, "radio_x") || !nvram_wlan_get(i, "sta_ssid")[0] || !is_interface_up(ifn[i])) {
+			down[i] = next[i] = tries[i] = 0;
+			continue;
+		}
+		on[i] = 1;
+		conn[i] = get_apcli_connected(ifn[i]);
+	}
+	/*
+	 * 一次只找一個頻段，5G 先：兩個頻段同一顆晶片，一邊重新搜尋會把另一邊剛連好的打斷。
+	 * 5G 掃完全部頻道（含要先聽的 DFS）約 25 秒，所以每次間隔至少 40 秒，不然會打斷自己（CR6608 實測 2026-12-22）
+	 */
+	if (hold > 0)
+		hold--;
+	for (i = 1; i >= 0; i--) {
+		int other;
+
+		if (!on[i])
+			continue;
+		if (conn[i]) {
+			if (tries[i])
+				logmessage("Uplink", "%s: connected to %s again", i ? "5G" : "2.4G", nvram_wlan_get(i, "sta_ssid"));
+			down[i] = next[i] = tries[i] = 0;
+			continue;
+		}
+		if (!next[i])
+			next[i] = 2;
+		if (++down[i] < next[i] || hold > 0)
+			continue;
+		other = conn[!i];
+		if (!other && get_ap_mode() && nvram_match("tw_uplink", "both")) {
+			unsigned int link = 0;
+			if (phy_status_port_link_lan_all(&link) == 0 && link)
+				other = 1;
+			if (phy_status_port_link_wan_all(&link) == 0 && link)
+				other = 1;
+		}
+		tries[i]++;
+		next[i] = down[i] + ((other && tries[i] > 2) || tries[i] > 15 ? 30 : tries[i] > 5 ? 6 : 4);
+		hold = 4;
+		if (tries[i] == 1)
+			logmessage("Uplink", "%s: lost %s, searching all channels", i ? "5G" : "2.4G", nvram_wlan_get(i, "sta_ssid"));
+		reconnect_apcli(ifn[i], 0);
+	}
+}
+
+/*
+ * AP 模式有孔剛接上網路線（detect_link 呼叫，另一個行程）：先把中繼移出 br0，不等下一輪檢查。
+ * 這條線如果通往同一個上層，兩條一起在 br0 裡就會成環；確認不會之後 tw_apcli_check() 約 20 秒再放回來
+ */
+void
+tw_apcli_cable_up(void)
+{
+	const char *ifn[2] = { IFNAME_2G_APCLI, NULL };
+	int i;
+
+	if (!get_ap_mode() || !tw_apcli_guard())
+		return;
+#if BOARD_HAS_5G_RADIO
+	ifn[1] = IFNAME_5G_APCLI;
+#endif
+	for (i = 0; i < 2; i++)
+		if (ifn[i] && twa_is_bridged(ifn[i])) {
+			br_add_del_if(IFNAME_BR, ifn[i], 0);
+			logmessage("AP mode", "cable plugged in: %s repeater taken out of %s until checked", i ? "5G" : "2.4G", IFNAME_BR);
+		}
+}
+
+/*
+ * 切換角色後連不到主路由器就自動還原（docs/MULTI-AP.md 第 2 節）
+ * httpd 套用時把原本的值存成 twp_<名稱>、tw_ap_try=1（tw_api_ap.c）。需要重開的切換：開機後 5 分鐘內要連到；
+ * 不用重開的（只換上層 Wi-Fi）：tw_ap_try_until（暫存，開機秒數）之前要連到
+ */
+void
+tw_ap_try_check(void)
+{
+	static const char *keys[] = { TW_AP_TRY_KEYS, NULL };
+	const char *gw;
+	char name[64];
+	long until;
+	int i;
+
+	if (!nvram_match("tw_ap_try", "1"))
+		return;
+	until = nvram_get_int("tw_ap_try_until");
+	if (nvram_match("tw_ap_try_boot", "1"))
+		return;		/* 已經送出重開，等新的一次開機再看 */
+
+	if (!get_ap_mode())
+		goto done;
+	/* 剛套用：無線要先重新啟動、連上，太早檢查會把舊的連線當成成功 */
+	if (until && uptime() < until - 300 + 40)
+		return;
+	gw = nvram_safe_get("lan_gateway_t");
+	if (is_valid_ipv4(gw) && strcmp(gw, nvram_safe_get("lan_ipaddr")) != 0 &&
+	    doSystem("ping -c 1 -W 1 %s >/dev/null 2>&1", gw) == 0) {
+		logmessage("AP mode", "main router %s reachable, keeping the new settings", gw);
+		goto done;
+	}
+	if (uptime() < (until ? until : 300))
+		return;
+
+	logmessage("AP mode", "main router not reachable, going back to the previous settings");
+	for (i = 0; keys[i]; i++) {
+		snprintf(name, sizeof(name), "twp_%s", keys[i]);
+		nvram_set(keys[i], nvram_safe_get(name));
+	}
+	nvram_set("tw_ap_reverted", "1");
+	for (i = 0; keys[i]; i++) {
+		snprintf(name, sizeof(name), "twp_%s", keys[i]);
+		nvram_unset(name);
+	}
+	nvram_unset("tw_ap_try");
+	nvram_commit();
+	sys_exit();
+	return;
+done:
+	for (i = 0; keys[i]; i++) {
+		snprintf(name, sizeof(name), "twp_%s", keys[i]);
+		nvram_unset(name);
+	}
+	nvram_unset("tw_ap_try");
+	nvram_commit();
 }
 
 #endif /* !TW_APLINK_TEST */

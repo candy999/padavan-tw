@@ -4863,6 +4863,24 @@ BOOLEAN ascii2int(RTMP_STRING *in, UINT32 *out)
 }
 
 #if defined(AP_SCAN_SUPPORT) || defined(CONFIG_STA_SUPPORT)
+#if defined(APCLI_SUPPORT) && defined(CONFIG_STA_SUPPORT) && defined(APCLI_AUTO_CONNECT_SUPPORT)
+/* padavan-tw: is an ApCli on the same band scanning in order to auto connect? */
+static BOOLEAN site_survey_auto_connecting(PRTMP_ADAPTER pAd, struct wifi_dev *wdev)
+{
+	INT i;
+
+	for (i = 0; i < MAX_APCLI_NUM; i++) {
+		if (pAd->StaCfg[i].ApCliAutoConnectRunning == TRUE &&
+			HcGetBandByWdev(&pAd->StaCfg[i].wdev) == HcGetBandByWdev(wdev))
+			return TRUE;
+	}
+
+	return FALSE;
+}
+#else
+#define site_survey_auto_connecting(_pAd, _wdev)	FALSE
+#endif
+
 VOID RTMPIoctlGetSiteSurvey(
 	IN	PRTMP_ADAPTER	pAdapter,
 	IN	RTMP_IOCTL_INPUT_STRUCT	 *wrq)
@@ -4955,7 +4973,16 @@ VOID RTMPIoctlGetSiteSurvey(
 	pAdapter->StaCfg[pObj->ioctl_if].bSkipAutoScanConn = TRUE;
 #endif /* CONFIG_STA_SUPPORT */
 
-	while ((scan_in_run_state(pAdapter, wdev) == TRUE) && (WaitCnt++ < 200)) {
+	/*
+		padavan-tw: this ioctl runs with the RTNL lock held. When the scan was started by ApCli
+		auto connect, the MLME thread needs the same lock at the end of the scan
+		(ApCliAutoConnectExec), so the scan can not finish while we wait here: every network
+		ioctl hangs and the client never connects. Do not wait for such a scan, and never
+		wait long for the others; return what has been found so far.
+	*/
+	while ((scan_in_run_state(pAdapter, wdev) == TRUE) && (WaitCnt++ < 12)) {
+		if (site_survey_auto_connecting(pAdapter, wdev))
+			break;
 #if defined(APCLI_SUPPORT) && defined(CONFIG_STA_SUPPORT)
 		if (pApCliEntry && (pApCliEntry->ApcliInfStat.Enable == TRUE)) {
 			Set_ApCli_Enable_Proc(pAdapter, "0");
@@ -4965,7 +4992,9 @@ VOID RTMPIoctlGetSiteSurvey(
 			OS_WAIT(500);
 	}
 
-	BssTableSortByRssi(ScanTab,FALSE);
+	/* the MLME thread is still filling the table when the scan has not finished */
+	if (scan_in_run_state(pAdapter, wdev) == FALSE)
+		BssTableSortByRssi(ScanTab, FALSE);
 
 	for (i = bss_start_idx; i < ScanTab->BssNr; i++) {
 		pBss = &ScanTab->BssEntry[i];

@@ -251,6 +251,7 @@ function tw_icon(name, size){
 		save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7"/><path d="M8 20v-6h8v6"/>',
 		wifi: '<path d="M4 14a8 8 0 0 1 16 0"/><path d="M8 14a4 4 0 0 1 8 0"/><circle cx="12" cy="14" r="1"/><path d="M5 19h14"/>',
 		devices: '<rect x="3" y="4" width="13" height="10" rx="2"/><rect x="15" y="9" width="6" height="11" rx="1"/><path d="M7 18h5"/>',
+		router: '<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01"/><path d="M12 13V8"/><path d="M8.5 6a5 5 0 0 1 7 0"/>',
 		gauge: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/>',
 		search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
 		sliders: '<path d="M4 6h10"/><path d="M18 6h2"/><circle cx="16" cy="6" r="2"/><path d="M4 12h4"/><path d="M12 12h8"/><circle cx="10" cy="12" r="2"/><path d="M4 18h12"/><circle cx="18" cy="18" r="2"/>',
@@ -324,7 +325,7 @@ function show_banner(L3){
 		bc += '</span>\n';
 		bc += '<span class="tw-top-sep tw-hide-sm"></span>\n';
 	}
-	bc += '<a class="tw-stat tw-firm tw-hide-sm" href="/Advanced_FirmwareUpgrade_Content.asp" title="'+tw_label('<#General_x_FirmwareVersion_itemname#>')+'"><span id="firmver" class="time"></span></a>\n';
+	bc += '<a class="tw-stat tw-firm tw-hide-sm" href="/tw_firmware.asp" title="'+tw_label('<#General_x_FirmwareVersion_itemname#>')+'"><span id="firmver" class="time"></span></a>\n';
 	bc += '<button type="button" id="commit_btn" class="btn btn-mini" style="'+enabledBtnCommit+'" onclick="commit();" title="<#CTL_Commit#>">'+tw_icon('save', 16)+'<#CTL_Commit#></button>\n';
 	bc += '<button type="button" id="freememory_btn" class="tw-icon-btn tw-hide-sm" title="<#BTN_FREEMEMORY#>" aria-label="<#BTN_FREEMEMORY#>" onclick="freememory();">'+tw_icon('trash')+'</button>\n';
 	bc += '<button type="button" id="logout_btn" class="tw-icon-btn" title="<#t1Logout#>" aria-label="<#t1Logout#>" onclick="logout();">'+tw_icon('logout')+'</button>\n';
@@ -400,7 +401,7 @@ if (typeof found_app_kuroshio == "function" && found_app_kuroshio()){
 }
 tablink[4] = new Array("", "Advanced_BasicFirewall_Content.asp", "Advanced_Netfilter_Content.asp", "Advanced_URLFilter_Content.asp", "Advanced_MACFilter_Content.asp", "Advanced_Firewall_Content.asp");
 tablink[5] = new Array("", "Advanced_AiDisk_others.asp", "Advanced_AiDisk_samba.asp", "Advanced_AiDisk_ftp.asp", "Advanced_Modem_others.asp", "Advanced_Printer_others.asp");
-tablink[6] = new Array("", "Advanced_System_Content.asp", "Advanced_Services_Content.asp", "Advanced_OperationMode_Content.asp", "Advanced_FirmwareUpgrade_Content.asp", "Advanced_SettingBackup_Content.asp", "Advanced_Console_Content.asp");
+tablink[6] = new Array("", "Advanced_System_Content.asp", "Advanced_Services_Content.asp", "Advanced_OperationMode_Content.asp", "tw_firmware.asp", "Advanced_SettingBackup_Content.asp", "Advanced_Console_Content.asp");
 tablink[7] = new Array("", "Advanced_Tweaks_Content.asp", "Advanced_Scripts_Content.asp", "Advanced_InetDetect_Content.asp");
 tablink[8] = new Array("", "Main_WStatus2g_Content.asp", "Main_WStatus_Content.asp", "", "", "", "", "", "", "", "");
 tablink[9] = new Array("", "Main_LogStatus_Content.asp", "Main_DHCPStatus_Content.asp", "Main_IPTStatus_Content.asp", "Main_RouteStatus_Content.asp", "Main_CTStatus_Content.asp");
@@ -731,12 +732,16 @@ var tw_nav_items = [
 	['home', 'index.asp', '總覽', 'home'],
 	['devices', 'tw_devices.asp', '裝置', 'devices'],
 	['wifi', 'tw_wifi.asp', 'Wi-Fi', 'wifi'],
+	['ap', 'tw_ap.asp', '多台 AP', 'router'],
 	['internet', 'tw_internet.asp', '網際網路', 'globe'],
 	['remote', 'tw_remote.asp', '遠端與分享', 'vpn'],
 	['diag', 'tw_diag.asp', '診斷', 'search'],
 	['system', 'tw_system.asp', '系統', 'gear'],
 	['adv', 'tw_advanced.asp', '進階設定', 'sliders']
 ];
+/* AP 模式：上網、分享、流量、裝置都由主路由器負責，選單只留用得到的；首頁就是「這台 AP」 */
+if (sw_mode == '3')
+	tw_nav_items = [['ap', 'tw_ap.asp', '這台 AP', 'router'], ['wifi', 'tw_wifi.asp', 'Wi-Fi', 'wifi'], ['system', 'tw_system.asp', '系統', 'gear'], ['adv', 'tw_advanced.asp', '進階設定', 'sliders']];
 
 function tw_nav_code(active){
 	var h = '';
@@ -768,7 +773,19 @@ function tw_side_brand(){
 	nav.insertBefore(b, nav.firstChild);
 }
 
+/* padavan-tw：原始頁面的下拉清單（掃描到的 AP、裝置）是浮在上面的，列表長時會被卡片下緣切掉、點不到。
+ * 搬到輸入框後面、改成佔版面（樣式在 tw.css），清單自己可以捲動 */
+function tw_ddown_fix(){
+	var l = document.querySelectorAll('.ddown-list');
+	for (var i = 0; i < l.length; i++) {
+		var n = l[i].nextElementSibling;
+		if (n && n.className.indexOf('input-append') >= 0)
+			n.parentNode.insertBefore(l[i], n.nextSibling);
+	}
+}
+
 function show_footer(){
+	tw_ddown_fix();
 	footer_code = '<div align="center" class="bottom-image"></div>\n';
 	footer_code +='<div align="center" class="copyright"><#footer_copyright_desc#></div>\n';
 	footer_code +='<div align="center">\n';
@@ -1712,6 +1729,8 @@ function tw_tabbar(){
 		['tw_wifi.asp', 'wifi', 'Wi-Fi'],
 		['tw_diag.asp', 'search', '診斷']
 	];
+	if (sw_mode == '3')
+		tabs = [['tw_ap.asp', 'router', '這台 AP'], ['tw_wifi.asp', 'wifi', 'Wi-Fi'], ['tw_system.asp', 'gear', '系統']];
 	var h = '', inTabs = false;
 	for (var i = 0; i < tabs.length; i++) {
 		var on = (here == tabs[i][0]);
@@ -1720,7 +1739,7 @@ function tw_tabbar(){
 	}
 	h += '<button type="button" onclick="tw_nav(true);" aria-controls="tw-side"'+(inTabs ? '' : ' aria-current="page"')+'>'+tw_icon('more', 22)+'<span>更多</span></button>';
 	var bar = document.createElement('nav');
-	bar.className = 'tw-tabbar';
+	bar.className = 'tw-tabbar' + (sw_mode == '3' ? ' tw-tabbar-ap' : '');
 	bar.setAttribute('aria-label', '主要分頁');
 	bar.innerHTML = h;
 	document.body.appendChild(bar);

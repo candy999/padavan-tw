@@ -85,6 +85,7 @@ STATIC_CLIENTS = [
 SCAN_2G = [('CHT-Wi-Fi-8F21', 'C0:00:00:00:00:01', '6', '92'), ('TP-Link_5A10', 'C0:00:00:00:00:02', '6', '81'), ('ASUS_2G', 'C0:00:00:00:00:03', '1', '66'),
            ('Xiaomi_3F', 'C0:00:00:00:00:04', '6', '60'), ('MOD-2.4G', 'C0:00:00:00:00:05', '11', '44'), ('FET-家', 'C0:00:00:00:00:06', '6', '40'),
            ('D-Link', 'C0:00:00:00:00:07', '3', '35'), ('HP-Print-B2', 'C0:00:00:00:00:08', '6', '30'), ('TOTOLINK', 'C0:00:00:00:00:09', '11', '22')]
+SCAN_2G += [('(hidden)', 'C0:00:00:00:00:%02X' % (0x10 + i), '6', '28') for i in range(6)] + [('王小明家的無線網路', 'C0:00:00:00:00:20', '1', '21')]
 SCAN_5G = [('CHT-Wi-Fi-8F21_5G', 'C0:00:00:00:01:01', '36', '55'), ('ASUS_5G', 'C0:00:00:00:01:02', '157', '41'), ('Xiaomi_3F_5G', 'C0:00:00:00:01:03', '44', '30')]
 WL_RSSI = {
     '7C:1E:52:00:00:A4': -78, 'A4:83:E7:00:00:21': -52, '3C:06:30:00:00:35': -61, '00:1A:2B:00:00:44': -70,
@@ -457,6 +458,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             n = int(self.headers.get('Content-Length') or 0)
             body = self.rfile.read(n).decode('utf-8', 'replace')
             self._send(kuroshio_api(body, True).encode('utf-8'), 'application/json')
+            return
+        if url.path == '/tw_ap_api.cgi':
+            self.rfile.read(int(self.headers.get('Content-Length') or 0))
+            self._send(b'{"ok":1}', 'application/json')
             return
         self.send_response(204)
         self.end_headers()

@@ -51,6 +51,7 @@
 
 #include "rc.h"
 #include "tw_roam.h"
+#include "tw_sync.h"
 
 #define TWR_GROUP		"239.255.77.77"
 #define TWR_PORT		27330
@@ -60,7 +61,7 @@
 #define TWR_ROAM_WINDOW		30	/* 裝置在別台消失後幾秒內出現在這台，算漫遊 */
 #define TWR_GONE_POLLS		2	/* 連續幾次讀不到才算離開 */
 #define TWR_MAX_LOCAL		128
-#define TWR_MAX_PEERS		8
+#define TWR_MAX_PEERS		32
 #define TWR_MAX_PEER_CLI	96
 #define TWR_MAX_EVENTS		100
 #ifndef TWR_TEST
@@ -70,6 +71,7 @@
 #define TWR_EVAC_DONE		"/tmp/tw-roamd.evacuated"	/* 結果：done 送出 N 不支援 N 未送 N */
 #define TWR_RETURN_REQ		"/tmp/tw-roamd.return"	/* tw-wifi-acs 換好頻道後寫：內容「5」，把剛才請走的裝置請回 5G */
 #define TWR_SCAN5_REQ		"/tmp/tw-roamd.scan5"	/* tw-wifi-acs 開始掃描 5G 前寫：掃描期間掉到 2.4G 的裝置記下來，之後一起請回 5G */
+#define TWR_FORGET_REQ		"/tmp/tw-roamd.forget"	/* 後台「從圖上移除」：內容是那台的 MAC（httpd 寫） */
 #define TWR_PID_FILE		"/var/run/tw-roamd.pid"
 #else
 #define TWR_STATUS_FILE		"tw-roamd.status"	/* 測試：寫在目前目錄 */
@@ -78,6 +80,7 @@
 #define TWR_EVAC_DONE		"tw-roamd.evacuated"
 #define TWR_RETURN_REQ		"tw-roamd.return"
 #define TWR_SCAN5_REQ		"tw-roamd.scan5"
+#define TWR_FORGET_REQ		"tw-roamd.forget"
 #define TWR_PID_FILE		"tw-roamd.pid"
 #endif
 
@@ -134,8 +137,29 @@ struct twr_radio {
 	char cap[4];			/* k／v／r，沒有就是 "-" */
 };
 
+/* 這台怎麼接回主路由器：I 行（docs/MULTI-AP.md 第 3 節） */
+#define TWI_LOOP	1	/* 有線和 Wi-Fi 通往同一處，已擋下 Wi-Fi */
+#define TWI_FAILOVER	2	/* 有線為主，現在改用 Wi-Fi */
+#define TWI_BACKUP	4	/* 有開 Wi-Fi 備援 */
+#define TWI_READY	8	/* 備援的 Wi-Fi 已經連著上層，隨時可以接手 */
+#define TWI_SYNCSRC	32	/* Wi-Fi 同步的來源（tw_sync.c） */
+#define TWI_PAIRING	64	/* 來源正開放加入 */
+#define TWI_WIFIONLY	16	/* 設成只用 Wi-Fi 接回（還沒連上時 wifi=0，靠這個分辨） */
+struct twr_info {
+	int ok;				/* 0＝舊版，沒有送 I 行 */
+	int ap;				/* 1＝AP 模式、0＝主路由器 */
+	int wifi;			/* 1＝用 Wi-Fi 接回 */
+	unsigned char pbssid[6];	/* Wi-Fi 接到哪一台（全 0＝沒有） */
+	int band, rssi;
+	int inet;			/* 這台自己確認得到網路：1 有、0 沒有、-1 不知道 */
+	int flags;
+	char model[24], fw[32];
+};
+
 struct twr_peer {
 	unsigned char node[6];
+	struct twr_info info;
+	long failover_at;
 	char ip[16];
 	char name[33];
 	int ver;			/* 1＝TWR1（沒有 R 行）、2＝TWR2 */
@@ -157,6 +181,11 @@ static struct twr_peer g_peer[TWR_MAX_PEERS];
 #define TWR_SEEN5_MAX		128
 #define TWR_SEEN5_KEEP		86400
 static struct { unsigned char mac[6]; long at; } g_seen5[TWR_SEEN5_MAX];
+static struct twr_info g_info;		/* 這台自己的 */
+static long g_failover_at;
+static char g_bcast[16];
+static unsigned char g_forget[6];	/* 剛被移除的 AP：接下來一分鐘用 X 行通知其他台一起忘掉 */
+static long g_forget_until;
 static struct twr_radio g_radio[2];	/* 這台自己的頻段 */
 static int g_nradio;
 static char g_events[TWR_MAX_EVENTS][192];
@@ -337,6 +366,27 @@ entry_rssi(const struct twr_mac_entry *e)
 	if (e->AvgRssi2 && e->AvgRssi2 > r) r = e->AvgRssi2;
 	return r;
 }
+
+#ifndef TWR_TEST
+/* 中繼介面收到上層的訊號（dBm）；讀不到回 0 */
+static int
+apcli_rssi(const char *ifname)
+{
+	struct iw_statistics st;
+	struct iwreq wrq;
+	int v;
+
+	memset(&st, 0, sizeof(st));
+	memset(&wrq, 0, sizeof(wrq));
+	wrq.u.data.pointer = &st;
+	wrq.u.data.length = sizeof(st);
+	wrq.u.data.flags = 1;
+	if (iw_ioctl(ifname, SIOCGIWSTATS, &wrq) < 0)
+		return 0;
+	v = (signed char)st.qual.level;
+	return (v < -10 && v > -110) ? v : 0;
+}
+#endif
 
 typedef void (*twr_entry_cb)(const struct twr_mac_entry *e, int band, int guest, long now);
 
@@ -769,6 +819,160 @@ update_radios(void)
 #endif
 }
 
+/* br0 現在的位址。AP 模式的 IP 是上層發的，跟 nvram lan_ipaddr 不同：
+ * 2026-12-22 實測用 lan_ipaddr 加入群播會失敗，AP 之間收不到彼此的報告 */
+static void
+br_addr(char *ip, char *bcast)
+{
+#ifdef TWR_TEST
+	snprintf(ip, 16, "%s", nvram_safe_get("lan_ipaddr"));
+	bcast[0] = 0;
+#else
+	struct ifreq ifr;
+	int s = socket(AF_INET, SOCK_DGRAM, 0);
+
+	ip[0] = bcast[0] = 0;
+	if (s < 0)
+		return;
+	memset(&ifr, 0, sizeof(ifr));
+	strncpy(ifr.ifr_name, IFNAME_BR, sizeof(ifr.ifr_name) - 1);
+	if (ioctl(s, SIOCGIFADDR, &ifr) == 0)
+		snprintf(ip, 16, "%s", inet_ntoa(((struct sockaddr_in *)&ifr.ifr_addr)->sin_addr));
+	if (ioctl(s, SIOCGIFBRDADDR, &ifr) == 0)
+		snprintf(bcast, 16, "%s", inet_ntoa(((struct sockaddr_in *)&ifr.ifr_broadaddr)->sin_addr));
+	close(s);
+#endif
+}
+
+/* 欄位之間用空白隔開：內容裡的空白、控制字元換成 _ */
+static void
+one_word(char *dst, size_t len, const char *src)
+{
+	size_t i;
+
+	for (i = 0; src[i] && i < len - 1; i++)
+		dst[i] = ((unsigned char)src[i] <= ' ' || src[i] == '"' || src[i] == '\\') ? '_' : src[i];
+	dst[i] = 0;
+	if (!i)
+		snprintf(dst, len, "-");
+}
+
+#if !defined (TWR_TEST) && (BOARD_HAS_5G_RADIO || !defined (USE_RT3352_MII))
+#define TWR_HAS_APCLI	1
+#endif
+
+/* 這台的名字：在後台改了不用重開就生效 */
+static void
+load_name(void)
+{
+	snprintf(g_name, sizeof(g_name), "%s", nvram_safe_get("tw_ap_name"));
+	if (!g_name[0])
+		snprintf(g_name, sizeof(g_name), "%s", nvram_safe_get("computer_name"));
+	if (!g_name[0])
+		snprintf(g_name, sizeof(g_name), "%s", BOARD_NAME);
+}
+
+static void
+update_info(long now)
+{
+	struct twr_info n;
+	const char *up = nvram_safe_get("tw_uplink");
+	const char *inet = nvram_safe_get("link_internet");
+
+	load_name();
+	memset(&n, 0, sizeof(n));
+	n.ok = 1;
+	n.ap = nvram_get_int("sw_mode") == 3;
+	n.inet = inet[0] == '1' ? 1 : inet[0] == '0' ? 0 : -1;
+	one_word(n.model, sizeof(n.model), BOARD_NAME);
+	one_word(n.fw, sizeof(n.fw), nvram_safe_get("firmver_sub"));
+	n.flags = tw_sync_flags(now, TWI_SYNCSRC, TWI_PAIRING);
+	if (n.ap) {
+		if (nvram_get_int("tw_apcli_loop") && strcmp(up, "both") != 0)
+			n.flags |= TWI_LOOP;	/* 有開備援時，擋著待命是正常的 */
+		if (strcmp(up, "both") == 0)
+			n.flags |= TWI_BACKUP;
+		else if (strcmp(up, "wifi") == 0)
+			n.flags |= TWI_WIFIONLY;
+#ifdef TWR_HAS_APCLI
+		{
+			static const struct { const char *ifname; int band; } c[] = {
+#if BOARD_HAS_5G_RADIO
+				{ IFNAME_5G_APCLI, 5 },
+#endif
+#if !defined (USE_RT3352_MII)
+				{ IFNAME_2G_APCLI, 2 },
+#endif
+			};
+			size_t i;
+
+			for (i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
+				struct iwreq wrq;
+				char path[64];
+				int bridged;
+
+				snprintf(path, sizeof(path), "/sys/class/net/%s/brport", c[i].ifname);
+				bridged = access(path, F_OK) == 0;
+				if (n.wifi || (!bridged && n.band))
+					continue;
+				memset(&wrq, 0, sizeof(wrq));
+				if (iw_ioctl(c[i].ifname, SIOCGIWAP, &wrq) < 0 ||
+				    memcmp(wrq.u.ap_addr.sa_data, "\0\0\0\0\0\0", 6) == 0)
+					continue;
+				n.wifi = bridged;
+				n.band = c[i].band;
+				memcpy(n.pbssid, wrq.u.ap_addr.sa_data, 6);
+				n.rssi = apcli_rssi(c[i].ifname);
+			}
+		}
+#endif
+		if (n.band && !n.wifi && (n.flags & TWI_BACKUP))
+			n.flags |= TWI_READY;
+		if (n.wifi && (n.flags & TWI_BACKUP))
+			n.flags |= TWI_FAILOVER;
+	}
+	if ((n.flags & TWI_FAILOVER) && !(g_info.flags & TWI_FAILOVER)) {
+		g_failover_at = now;
+		event(1, "網路線不通，改用 %s Wi-Fi 接回", band_str(n.band));
+	} else if (!(n.flags & TWI_FAILOVER) && (g_info.flags & TWI_FAILOVER))
+		event(1, "網路線恢復，換回有線");
+	g_info = n;
+}
+
+/* 忘掉一台離線的 AP。還在線上的不動（下一次報告又會出現，沒有意義） */
+static int
+forget_peer(const unsigned char *mac, long now)
+{
+	int i;
+
+	for (i = 0; i < TWR_MAX_PEERS; i++)
+		if (g_peer[i].used && memcmp(g_peer[i].node, mac, 6) == 0 && now - g_peer[i].last_seen > TWR_PEER_EXPIRE) {
+			event(1, "已移除離線的 AP：%s", g_peer[i].name);
+			memset(&g_peer[i], 0, sizeof(g_peer[i]));
+			return 1;
+		}
+	return 0;
+}
+
+static int
+forget_step(long now)
+{
+	char m[24] = "";
+	FILE *fp = fopen(TWR_FORGET_REQ, "r");
+	int ok;
+
+	if (!fp)
+		return 0;
+	ok = fgets(m, sizeof(m), fp) != NULL;
+	fclose(fp);
+	unlink(TWR_FORGET_REQ);
+	m[strcspn(m, "\r\n")] = 0;
+	if (!ok || str2mac(m, g_forget) != 0)
+		return 0;
+	g_forget_until = now + 60;
+	return forget_peer(g_forget, now);
+}
+
 static int
 make_socket(void)
 {
@@ -793,6 +997,7 @@ make_socket(void)
 		close(s);
 		return -1;
 	}
+	setsockopt(s, SOL_SOCKET, SO_BROADCAST, &on, sizeof(on));
 	inet_aton(g_ip, &ifaddr);
 	memset(&mr, 0, sizeof(mr));
 	inet_aton(TWR_GROUP, &mr.imr_multiaddr);
@@ -841,6 +1046,14 @@ send_report(int s, long now)
 #endif
 	mac2str(g_node, m);
 	len = snprintf(buf, sizeof(buf), "TWR2 %s %s %d %d\nN %s\n", m, g_ip, ch2, ch5, g_name);
+	mac2str(g_info.pbssid, m);
+	len += snprintf(buf + len, sizeof(buf) - len, "I %s %s %s %d %d %d %d %s %s\n", g_info.ap ? "ap" : "main",
+			g_info.wifi ? "wifi" : "wire", m, g_info.band, g_info.rssi, g_info.inet, g_info.flags,
+			g_info.model, g_info.fw);
+	if (now < g_forget_until) {
+		mac2str(g_forget, m);
+		len += snprintf(buf + len, sizeof(buf) - len, "X %s\n", m);
+	}
 	for (i = 0; i < g_nradio; i++) {
 		mac2str(g_radio[i].bssid, m);
 		len += snprintf(buf + len, sizeof(buf) - len, "R %d %s %d %d %d %08x %s\n", g_radio[i].band, m,
@@ -865,6 +1078,10 @@ send_report(int s, long now)
 	to.sin_port = htons(TWR_PORT);
 	inet_aton(TWR_GROUP, &to.sin_addr);
 	sendto(s, buf, len, 0, (struct sockaddr *)&to, sizeof(to));
+	/* 主路由器是別的韌體（OpenWrt…）時，中間的交換器可能因為 IGMP snooping 擋掉群播：同一份再用廣播送。
+	 * 收到兩次沒有副作用（內容相同，直接覆蓋） */
+	if (g_bcast[0] && inet_aton(g_bcast, &to.sin_addr))
+		sendto(s, buf, len, 0, (struct sockaddr *)&to, sizeof(to));
 }
 
 static void
@@ -877,11 +1094,15 @@ recv_report(int s, long now)
 	int n, i, ch2, ch5, ver, free_i = -1;
 	struct twr_radio prev[2];
 	int nprev;
+	struct sockaddr_in from;
+	socklen_t fl = sizeof(from);
 
-	n = recv(s, buf, sizeof(buf) - 1, MSG_DONTWAIT);
+	n = recvfrom(s, buf, sizeof(buf) - 1, MSG_DONTWAIT, (struct sockaddr *)&from, &fl);
 	if (n <= 0)
 		return;
 	buf[n] = 0;
+	if (tw_sync_recv(s, buf, &from, now))
+		return;
 	if (sscanf(buf, "TWR%d %23s %23s %d %d", &ver, m, ip, &ch2, &ch5) != 5 || ver < 1 || str2mac(m, node) != 0)
 		return;
 	if (memcmp(node, g_node, 6) == 0)
@@ -892,7 +1113,12 @@ recv_report(int s, long now)
 			p = &g_peer[i];
 			break;
 		}
-		if ((!g_peer[i].used || now - g_peer[i].last_seen > 300) && free_i < 0)
+		/* 離線的一直留著（圖上看得到壞掉的那台），要空位時先用沒用過的，再用離線最久的 */
+		if (!g_peer[i].used) {
+			if (free_i < 0 || g_peer[free_i].used)
+				free_i = i;
+		} else if (now - g_peer[i].last_seen > 300 && (free_i < 0 ||
+			   (g_peer[free_i].used && g_peer[i].last_seen < g_peer[free_i].last_seen)))
 			free_i = i;
 	}
 	if (!p) {
@@ -925,6 +1151,28 @@ recv_report(int s, long now)
 
 		if (line[0] == 'N' && line[1] == ' ') {
 			snprintf(p->name, sizeof(p->name), "%s", line + 2);
+		} else if (line[0] == 'X' && line[1] == ' ') {
+			unsigned char x[6];
+			if (str2mac(line + 2, x) == 0 && memcmp(x, node, 6) != 0)
+				forget_peer(x, now);
+		} else if (line[0] == 'I' && line[1] == ' ') {
+			struct twr_info v;
+			char role[8], up[8];
+
+			memset(&v, 0, sizeof(v));
+			if (sscanf(line, "I %7s %7s %23s %d %d %d %d %23s %31s", role, up, cm, &v.band, &v.rssi, &v.inet,
+				   &v.flags, v.model, v.fw) == 9 && str2mac(cm, v.pbssid) == 0) {
+				one_word(v.model, sizeof(v.model), v.model);
+				one_word(v.fw, sizeof(v.fw), v.fw);
+				v.ok = 1;
+				v.ap = strcmp(role, "ap") == 0;
+				v.wifi = strcmp(up, "wifi") == 0;
+				p->info = v;
+				if (!(v.flags & TWI_FAILOVER))
+					p->failover_at = 0;
+				else if (!p->failover_at)
+					p->failover_at = now;
+			}
 		} else if (sscanf(line, "R %d %23s %d %d %d %x %7s", &band, cm, &rch, &rbw, &rn, &rh, cap) == 7 &&
 			   str2mac(cm, cmac) == 0 && (band == 2 || band == 5)) {
 			if (p->nradio < 2) {
@@ -2105,6 +2353,80 @@ write_neighbors(long now)
 	rename(TWR_NEIGHBORS_FILE ".tmp", TWR_NEIGHBORS_FILE);
 }
 
+/* 裝置清單（AP 拓樸圖點開看的） */
+static void
+json_dev(FILE *fp, int *first, const unsigned char *mac, int band, int rssi)
+{
+	char m[18], host[64];
+
+	mac2str(mac, m);
+	client_host(mac, host, sizeof(host));
+	fprintf(fp, "%s{\"name\":", *first ? "" : ",");
+	json_str(fp, host[0] ? host : m);
+	fprintf(fp, ",\"band\":%d,\"rssi\":%d}", band, rssi);
+	*first = 0;
+}
+
+/* 一台 AP 的角色與接回方式。parent＝接到哪一台（Wi-Fi 用 BSSID 對照得出來；有線看不出來，不寫） */
+static void
+json_info(FILE *fp, const unsigned char *node, const struct twr_info *v, const struct twr_radio *r, int nr, long failover)
+{
+	const struct twr_radio *mine = g_radio;
+	char m[18];
+	int i, j, k, same = -1, ch2 = 0, ch5 = 0;
+
+	mac2str(node, m);
+	fprintf(fp, ",\"id\":\"%s\"", m);
+	for (i = 0; i < nr; i++) {
+		if (r[i].band == 5)
+			ch5 = r[i].ch;
+		else
+			ch2 = r[i].ch;
+		mac2str(r[i].bssid, m);
+		fprintf(fp, ",\"bssid_%s\":\"%s\"", r[i].band == 5 ? "5" : "24", m);
+		for (j = 0; j < g_nradio; j++)
+			if (mine[j].band == r[i].band)
+				same = same == 0 ? 0 : mine[j].ssid_hash == r[i].ssid_hash;
+	}
+	fprintf(fp, ",\"ch24\":%d,\"ch5\":%d", ch2, ch5);
+	if (same >= 0)
+		fprintf(fp, ",\"same_ssid\":%s", same ? "true" : "false");
+	if (!v->ok)
+		return;
+	fprintf(fp, ",\"role\":\"%s\",\"fw\":", !v->ap ? "router" : (v->flags & TWI_WIFIONLY) || (v->wifi && !(v->flags & TWI_BACKUP)) ? "wifi" : "wire");
+	json_str(fp, v->fw);
+	if (v->inet >= 0)
+		fprintf(fp, ",\"inet\":%s", v->inet ? "true" : "false");
+	if (v->flags & TWI_SYNCSRC)
+		fprintf(fp, ",\"sync_src\":true,\"pairing\":%s", (v->flags & TWI_PAIRING) ? "true" : "false");
+	if (!v->ap)
+		return;
+	fprintf(fp, ",\"uplink\":\"%s\",\"loop\":%s,\"backup\":{\"on\":%s,\"ready\":%s}", v->wifi || (v->flags & TWI_WIFIONLY) ? "wifi" : "wire",
+		(v->flags & TWI_LOOP) ? "true" : "false", (v->flags & TWI_BACKUP) ? "true" : "false",
+		(v->flags & TWI_READY) ? "true" : "false");
+	if (v->band) {
+		mac2str(v->pbssid, m);
+		fprintf(fp, ",\"up_band\":%d,\"up_rssi\":%d,\"up_bssid\":\"%s\"", v->band, v->rssi, m);
+	}
+	if (v->flags & TWI_FAILOVER)
+		fprintf(fp, ",\"failover\":%ld", failover);
+	if (v->wifi) {
+		const unsigned char *pn = NULL;
+
+		for (j = 0; j < g_nradio; j++)
+			if (memcmp(g_radio[j].bssid, v->pbssid, 6) == 0)
+				pn = g_node;
+		for (k = 0; k < TWR_MAX_PEERS && !pn; k++)
+			for (j = 0; g_peer[k].used && j < g_peer[k].nradio; j++)
+				if (memcmp(g_peer[k].radio[j].bssid, v->pbssid, 6) == 0)
+					pn = g_peer[k].node;
+		if (pn && memcmp(pn, node, 6) != 0) {
+			mac2str(pn, m);
+			fprintf(fp, ",\"parent\":\"%s\"", m);
+		}
+	}
+}
+
 /* 漫遊頁的資料（/tw_api.asp?q=roam，欄位見 docs/HANDOFF-UI.md 第 6 節） */
 static void
 write_json(long now)
@@ -2135,16 +2457,26 @@ write_json(long now)
 	fprintf(fp, "},\"stats\":{\"ask\":%d,\"report\":%d,\"suggest\":%d,\"moved\":%d,\"back5\":%d,\"ignored\":%d,\"rejected\":%d,\"hour\":%d,\"hour_max\":%d},",
 		g_st.ask, g_st.rep, g_st.sug, g_st.ok, g_st.back5, g_st.ign, g_st.rej, g_hour_n, TWR_HOUR_MAX);
 
+	fprintf(fp, "\"gateway\":\"%s\",", g_info.ap ? nvram_safe_get("lan_gateway_t") : g_ip);
+	if (g_info.inet >= 0)
+		fprintf(fp, "\"internet\":%s,", g_info.inet ? "true" : "false");
+	tw_sync_json(fp, now);
 	/* AP 清單：這台在最前面 */
-	fprintf(fp, "\"aps\":[{\"name\":");
+	fprintf(fp, ",\"aps\":[{\"name\":");
 	json_str(fp, g_name);
-	fprintf(fp, ",\"model\":\"%s\",\"ip\":\"%s\",\"online\":true,\"self\":true,\"clients_24\":%d,\"clients_5\":%d,\"steer_capable\":%s,\"ft\":%s}",
+	fprintf(fp, ",\"model\":\"%s\",\"ip\":\"%s\",\"online\":true,\"self\":true,\"clients_24\":%d,\"clients_5\":%d,\"steer_capable\":%s,\"ft\":%s",
 		BOARD_NAME, g_ip, n24, n5, (g_caps.btm[0] || g_caps.btm[1]) ? "true" : "false",
 		((r2 && strchr(r2->cap, 'r')) || (r5 && strchr(r5->cap, 'r'))) ? "true" : "false");
+	json_info(fp, g_node, &g_info, g_radio, g_nradio, now - g_failover_at);
+	fprintf(fp, ",\"devs\":[");
+	for (i = 0, first = 1; i < TWR_MAX_LOCAL; i++)
+		if (g_local[i].used && !g_local[i].missing && !g_local[i].guest)
+			json_dev(fp, &first, g_local[i].mac, g_local[i].band, g_local[i].ema);
+	fprintf(fp, "]}");
 	for (i = 0; i < TWR_MAX_PEERS; i++) {
 		const struct twr_peer *p = &g_peer[i];
 		int c24 = 0, c5 = 0, v = 0, ft = 0;
-		if (!p->used || now - p->last_seen > 300)
+		if (!p->used)
 			continue;
 		for (j = 0; j < p->ncli; j++) {
 			if (p->cli[j].band == 5)
@@ -2160,8 +2492,17 @@ write_json(long now)
 		}
 		fprintf(fp, ",{\"name\":");
 		json_str(fp, p->name);
-		fprintf(fp, ",\"model\":\"\",\"ip\":\"%s\",\"online\":%s,\"self\":false,\"clients_24\":%d,\"clients_5\":%d,\"steer_capable\":%s,\"ft\":%s}",
-			p->ip, now - p->last_seen <= TWR_PEER_EXPIRE ? "true" : "false", c24, c5, v ? "true" : "false", ft ? "true" : "false");
+		fprintf(fp, ",\"model\":");
+		json_str(fp, p->info.ok ? p->info.model : "");
+		fprintf(fp, ",\"ip\":");
+		json_str(fp, p->ip);
+		fprintf(fp, ",\"online\":%s,\"self\":false,\"clients_24\":%d,\"clients_5\":%d,\"steer_capable\":%s,\"ft\":%s",
+			 now - p->last_seen <= TWR_PEER_EXPIRE ? "true" : "false", c24, c5, v ? "true" : "false", ft ? "true" : "false");
+		json_info(fp, p->node, &p->info, p->radio, p->nradio, now - p->failover_at);
+		fprintf(fp, ",\"devs\":[");
+		for (j = 0, first = 1; j < p->ncli; j++)
+			json_dev(fp, &first, p->cli[j].mac, p->cli[j].band, p->cli[j].rssi);
+		fprintf(fp, "]}");
 	}
 
 	/* 事件：新的在前 */
@@ -2399,6 +2740,13 @@ write_status(long now)
 
 /* ---------- 主程式 ---------- */
 
+/* tw_sync.c 的訊息記到同一份事件 */
+void
+twr_note(const char *msg)
+{
+	event(1, "%s", msg);
+}
+
 static void
 on_term(int sig)
 {
@@ -2496,10 +2844,9 @@ tw_roamd_main(int argc, char **argv)
 		fprintf(stderr, "tw-roamd：讀不到 %s 的 MAC\n", IFNAME_BR);
 		return 1;
 	}
-	snprintf(g_ip, sizeof(g_ip), "%s", nvram_safe_get("lan_ipaddr"));
-	snprintf(g_name, sizeof(g_name), "%s", nvram_safe_get("computer_name"));
-	if (!g_name[0])
-		snprintf(g_name, sizeof(g_name), "%s", BOARD_NAME);
+	br_addr(g_ip, g_bcast);
+	/* 名稱：「多台 AP」頁取的名字（可用中文）優先；computer_name 會拿去當主機名稱，只能用英文 */
+	load_name();
 	i = nvram_get_int("tw_roam_weak");
 	if (i <= -50 && i >= -95)
 		g_weak_dbm = i;
@@ -2517,6 +2864,7 @@ tw_roamd_main(int argc, char **argv)
 	signal(SIGINT, on_term);
 	signal(SIGPIPE, SIG_IGN);
 
+	tw_sync_init(g_node);
 	s = make_socket();
 	g_mode_cfg = nvram_get_int("tw_roam_enable") >= TWR_MODE_SUGGEST ? TWR_MODE_SUGGEST : TWR_MODE_OBSERVE;
 	twr_drv_init(&g_caps);
@@ -2536,6 +2884,8 @@ tw_roamd_main(int argc, char **argv)
 			for (i = 0; i < TWR_MAX_LOCAL; i++)
 				before[i] = g_local[i].used;
 			scan5_step(now);
+			if (forget_step(now))
+				write_json(now);
 			poll_local(now);
 			for (i = 0; i < TWR_MAX_LOCAL; i++)
 				if (before[i] && !g_local[i].used) {
@@ -2550,11 +2900,25 @@ tw_roamd_main(int argc, char **argv)
 			next_poll = now + TWR_POLL_SEC;
 		}
 		if (s >= 0 && now >= next_report) {
+			char ip[16], bc[16];
+
+			br_addr(ip, bc);
+			if (ip[0] && strcmp(ip, g_ip) != 0) {
+				event(0, "這台的位址換成 %s", ip);
+				snprintf(g_ip, sizeof(g_ip), "%s", ip);
+				close(s);
+				s = make_socket();
+			}
+			snprintf(g_bcast, sizeof(g_bcast), "%s", bc);
 			update_radios();
-			send_report(s, now);
+			update_info(now);
+			if (s >= 0)
+				send_report(s, now);
 			feed_neighbors(now);
 			next_report = now + TWR_REPORT_SEC;
 		}
+		if (s >= 0)
+			tw_sync_step(s, g_bcast, now);
 		if (now >= next_status) {
 			write_status(now);
 			next_status = now + TWR_REPORT_SEC;
