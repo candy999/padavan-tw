@@ -7,7 +7,7 @@
 - 🧭 **看得懂的後台**：台灣用語、手機好操作，一眼看出網路哪一段出問題
 - 🌊 **黑潮 DNS 內建**：連到台灣的 CDN 節點、擋廣告與詐騙網站
 - 🎮 **封包排序（SQM）**：有人在大量下載，遊戲、視訊照樣順
-- 🛡️ **穩定優先**：每個修改都在實機上長時間測過才發布
+- 🛡️ **穩定優先**：修改先在實機測過才發布；哪一台驗到哪裡，寫在每版的發布說明
 
 [**⬇ 下載最新版**](https://github.com/candy999/padavan-tw/releases/latest) · [刷機步驟](docs/INSTALL.md) · [所有截圖](docs/SCREENSHOTS.md) · [全部功能](docs/FEATURES.md)
 
@@ -34,7 +34,7 @@
 | 其他 50 多個 MT7621 機型 | [`legacy/4.4`](https://github.com/candy999/padavan-tw/tree/legacy/4.4)：Linux 4.4 | [Releases](https://github.com/candy999/padavan-tw/releases) 裡標籤是 `v4.4-*` 的版本 |
 
 - D3 與 CR660x 的韌體預設 CPU 1000 MHz（檔名有 `-oc1000`）；5.10 可以在後台「系統 → CPU 頻率」按「開始自動超頻」，自己找出穩定的最高頻率。小米 Mini 固定在晶片上限 620 MHz。
-- 小米 Mini 要先有 Breed，從 Breed 網頁刷入 `.trx`；目前沒有硬體 NAT，燈號與按鈕還沒全部驗證。
+- 小米 Mini 要先有 Breed，從 Breed 網頁刷入 `.trx`；目前沒有硬體 NAT，燈號與按鈕還沒全部驗證。要當 AP 用，請裝 v2026.12.24.2 以後的版本（之前的版本切成 AP 後網路線收不到資料）。
 - CR6608 已在實機上驗證 5.10（開機、快閃記憶體、設定保留、有線、2.4G／5G、硬體 NAT、黑潮 DNS 壓測）；CR6606、CR6609 跟 CR6608 用同一個韌體，但還沒有實機測過。
 - 想留在 4.4：D3、CR6608、小米 Mini 在 `legacy/4.4` 也有 4.4 版（只修 bug、更新黑潮 DNS）。
 
@@ -57,6 +57,7 @@ Newifi D3（同一台機器、同樣 1000 MHz）：
 |---|---|---|
 | CR6608 不加速，下載／上傳 | 475／380 Mbps | **715／642 Mbps** |
 | CR6608 軟體加速（SFE），下載／上傳 | 840／840 Mbps，CPU 35% | 874／836 Mbps，CPU 33% |
+| CR6608 出廠設定（自動超頻到 1100 MHz、封包排序開），下載／上傳 | 沒有這些功能 | 890／855 Mbps，CPU 37% |
 | 小米 Mini 不加速，CPU（都跑滿 100 Mbps 網路孔） | 60% | **48%** |
 | 小米 Mini 軟體加速（SFE），CPU | 35% | **12%** |
 
@@ -105,6 +106,12 @@ QR 碼分享給客人；舊家電用獨立的 IoT 網路；多台 AP 互助漫�
 </td>
 </tr>
 </table>
+
+**多台 AP 與斷線備援（2026-12 新增）**
+
+- **多台 AP**：總覽直接看到所有 AP 的拓樸圖；一鍵把舊路由器變成 AP（有線為主、Wi-Fi 備援）；Wi-Fi 名稱與密碼同步；換頻道、改名、重新開機都能從主路由器操作 → [docs/MULTI-AP.md](docs/MULTI-AP.md)
+- **斷線備援**：網路線斷了，自動改用登記過的手機熱點，恢復就切回來 → [docs/WAN-BACKUP.md](docs/WAN-BACKUP.md)
+- **用 Wi-Fi 上網**：把別人的 Wi-Fi 當外線，自己的裝置在路由器後面 → [docs/TRAVEL-MODE.md](docs/TRAVEL-MODE.md)
 
 其他也有：中華電信 MOD 自動設定、WireGuard 外出連回家、DDNS 與憑證、深色模式。
 
