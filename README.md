@@ -30,11 +30,13 @@
 |---|---|---|
 | **Newifi D3**（新路由 3） | **`main`：Linux 5.10** | [最新版](https://github.com/candy999/padavan-tw/releases/latest)的 `padavan-tw-NEWIFI3-K510-*.trx` |
 | **小米 CR6608**（CR6606、CR6609 同一個韌體） | **`main`：Linux 5.10** | [最新版](https://github.com/candy999/padavan-tw/releases/latest)的 `padavan-tw-CR660x-K510-*.trx` |
+| **小米路由器 Mini**（MT7620A） | **`main`：Linux 5.10** | [最新版](https://github.com/candy999/padavan-tw/releases/latest)的 `padavan-tw-MI-MINI-K510-*.trx` |
 | 其他 50 多個 MT7621 機型 | [`legacy/4.4`](https://github.com/candy999/padavan-tw/tree/legacy/4.4)：Linux 4.4 | [Releases](https://github.com/candy999/padavan-tw/releases) 裡標籤是 `v4.4-*` 的版本 |
 
-- 檔名有 `-oc1000` 的是**超頻版**（CPU 1000 MHz，標準版 880 MHz）：CPU 快約 13%，關掉硬體 NAT、開 SQM 或黑潮 DNS 很忙時比較有餘裕；每顆晶片體質不同，不穩定就換回標準版。**不確定就選沒有 `-oc1000` 的標準版。**
+- D3 與 CR660x 的韌體預設 CPU 1000 MHz（檔名有 `-oc1000`）；5.10 可以在後台「系統 → CPU 頻率」按「開始自動超頻」，自己找出穩定的最高頻率。小米 Mini 固定在晶片上限 620 MHz。
+- 小米 Mini 要先有 Breed，從 Breed 網頁刷入 `.trx`；目前沒有硬體 NAT，燈號與按鈕還沒全部驗證。
 - CR6608 已在實機上驗證 5.10（開機、快閃記憶體、設定保留、有線、2.4G／5G、硬體 NAT、黑潮 DNS 壓測）；CR6606、CR6609 跟 CR6608 用同一個韌體，但還沒有實機測過。
-- 想留在 4.4：D3、CR6608 在 `legacy/4.4` 也有 4.4 版（只修 bug、更新黑潮 DNS）。
+- 想留在 4.4：D3、CR6608、小米 Mini 在 `legacy/4.4` 也有 4.4 版（只修 bug、更新黑潮 DNS）。
 
 ### 為什麼要換 5.10
 
@@ -49,7 +51,18 @@ Newifi D3（同一台機器、同樣 1000 MHz）：
 
 小米 CR6608：一樣多了 SQM 與之後的安全修正；黑潮 DNS 在大量新網域時的回應延遲 5.10 比較短（中位數 299 → 169 ms）。可用記憶體 5.10 少約 20 MB（原因還在查），黑潮 DNS 的記憶體上限會依開機後實際可用的量自動調低，不會拖垮整台。
 
-完整比較、實測數據與機型分組 → [docs/BRANCHES.md](docs/BRANCHES.md)
+#### 速度與 CPU（2026-12-24 實測，同一台機器輪流刷兩版）
+
+| 有線轉送 | 4.4 | **5.10** |
+|---|---|---|
+| CR6608 不加速，下載／上傳 | 475／380 Mbps | **715／642 Mbps** |
+| CR6608 軟體加速（SFE），下載／上傳 | 840／840 Mbps，CPU 35% | 874／836 Mbps，CPU 33% |
+| 小米 Mini 不加速，CPU（都跑滿 100 Mbps 網路孔） | 60% | **48%** |
+| 小米 Mini 軟體加速（SFE），CPU | 35% | **12%** |
+
+手機從 Wi-Fi 上傳時，5.10 有些情況比 4.4 多用一點 CPU。Wi-Fi、中華電信 PPPoE、反應時間與原因 → [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
+
+完整比較與機型分組 → [docs/BRANCHES.md](docs/BRANCHES.md)
 
 ## 功能一覽
 
@@ -115,7 +128,7 @@ Newifi D3（5.10）實測：電腦從另一條中華電信光纖連回家裡的 
 
 ## 三步驟開始
 
-1. 到 [Releases](https://github.com/candy999/padavan-tw/releases/latest) 下載**自己機型**的 `.trx`（看上面的表），用同一頁的 `SHA256SUMS-*.txt` 核對（不確定就選**沒有** `-oc1000` 的標準版）
+1. 到 [Releases](https://github.com/candy999/padavan-tw/releases/latest) 下載**自己機型**的 `.trx`（看上面的表），用同一頁的 `SHA256SUMS-*.txt` 核對
 2. 刷入：
    - 已經在跑 Padavan（包括 4.4 版）：後台「系統 → 韌體更新」上傳
    - Newifi D3 第一次刷：先刷 Breed，再從 Breed 網頁刷入

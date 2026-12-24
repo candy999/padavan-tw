@@ -8,9 +8,10 @@
 |---|---|
 | Newifi D3 | `padavan-tw-NEWIFI3-K510-<日期>-<提交>.trx` |
 | 小米 CR6606／CR6608／CR6609 | `padavan-tw-CR660x-K510-<日期>-<提交>.trx` |
+| 小米路由器 Mini | `padavan-tw-MI-MINI-K510-<日期>-<提交>.trx` |
 | 其他機型（Linux 4.4） | [Releases](https://github.com/candy999/padavan-tw/releases) 裡標籤是 `v4.4-*` 的版本，檔名是 `padavan-tw-<機型>-<日期>-<提交>.trx` |
 
-- 每個機型有兩種：標準版（CPU 880 MHz）與檔名有 `-oc1000` 的**超頻版**（1000 MHz，CPU 快約 13%，關閉硬體 NAT 走軟體路徑、開 SQM 或黑潮 DNS 很忙時較有餘裕）。每顆晶片體質不同，超頻版不穩定就換回標準版。**不確定就用標準版。**
+- D3 與 CR660x 的韌體 CPU 用 1000 MHz（檔名有 `-oc1000`），小米 Mini 用 620 MHz（晶片上限），都只有一個版本。5.10 的 D3 與 CR660x 可以在後台按「開始自動超頻」再往上找。
 - 想試最新修改，可以到 [Actions](https://github.com/candy999/padavan-tw/actions) 下載 Artifacts（保留 14 天）；名稱有 `-r4k` 的是試驗版，不要拿來日常使用。
 - CR6606、CR6609 跟 CR6608 用同一個韌體（4.4 也是），但只有 CR6608 在實機上驗證過。
 
@@ -23,6 +24,10 @@
 ### Newifi D3
 
 第一次刷：先刷 Breed，再從 Breed 網頁刷入 `.trx`。之後一樣可以從後台更新；刷壞了就進 Breed 重刷。
+
+### 小米路由器 Mini
+
+先有 Breed，再從 Breed 網頁刷入 `.trx`（這一步要先取得原廠韌體的權限，本專案不提供教學）。之後從後台更新；刷壞了就進 Breed 重刷。目前沒有硬體 NAT，燈號與按鈕還沒全部驗證。
 
 ### 小米 CR6608（CR660x）
 
