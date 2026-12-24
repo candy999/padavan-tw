@@ -14,8 +14,10 @@
 # 4. br0 與 VLAN 介面可以整串往下傳，到實體網卡才拆。
 # 5. shortcut-fe 的 UDP：合併封包比 MTU 長是正常的，不能因此把連線踢出加速（TCP 本來就有這個判斷）。
 #
-# 6. Wi-Fi 收進來的封包（手機上傳）：舊款 Wi-Fi 驅動用 netif_rx 送上來，不經過 NAPI，所以在 process_backlog 裡合併。
-#    無線介面都打開串列合併（MT7915 的驅動本來就走 NAPI，只差這個旗標）。網卡沒驗過的檢查碼，合併前照樣會用軟體驗。
+# 6. Wi-Fi 收進來的封包（手機上傳）：只對走 NAPI 的驅動有效（MT7915），CR6608 實測不加速時 CPU 55% → 46%。
+#    MT7603／MT7612 的舊驅動用 netif_rx 送上來。2026-12-24 試過在 process_backlog 裡合併：這些驅動沒有硬體驗過檢查碼，
+#    合併前要用 CPU 逐包驗算，小米 Mini 開 SFE 時反而從 60% 變 75%，所以不做。
+#    （做的話還要注意：合併完不能再走 RPS，否則會排回同一個佇列一直繞圈，多核心機型 Wi-Fi 完全不通）
 #
 # 開關（執行中可改）：/sys/module/raeth/parameters/gro（0＝照原本一包一包送）、
 #                     /sys/module/tcp_offload/parameters/flist_max（一串最多幾包）
@@ -222,7 +224,7 @@ static inline bool tcp_flist_dev(const struct net_device *dev)
 '''))
 
 # ---- Wi-Fi 收進來的封包 ----
-# 用介面名稱認（ra0、rai0、rax0、apcli…）：MT7612 的驅動在 AP 模式沒有設 wireless_handlers，不能拿來判斷
+# 用介面名稱認（ra0、rai0、rax0、apcli…）：有些驅動在 AP 模式沒有設 wireless_handlers，不能拿來判斷
 edit('include/linux/netdevice.h',
  ('static inline bool netif_elide_gro(const struct net_device *dev)\n', '''/* padavan-tw：tw-gro.py。是不是 Wi-Fi 介面 */
 static inline bool tw_wifi_dev(const struct net_device *dev)
@@ -234,74 +236,6 @@ static inline bool tw_wifi_dev(const struct net_device *dev)
 static inline bool netif_elide_gro(const struct net_device *dev)
 '''))
 edit('net/core/dev.c',
- # process_backlog 合併完的要直接往上送。照原本會再做一次 RPS，又排回 backlog，一直繞圈（2026-12-24 CR6608 實測 Wi-Fi 完全不通）
- ('''	netif_receive_skb_list_internal(&napi->rx_list);
-	INIT_LIST_HEAD(&napi->rx_list);
-''', '''	if (!napi->dev) {	/* padavan-tw：tw-gro.py。只有 backlog 沒有 dev；這裡已經分散過了 */
-		rcu_read_lock();
-		__netif_receive_skb_list(&napi->rx_list);
-		rcu_read_unlock();
-	} else {
-		netif_receive_skb_list_internal(&napi->rx_list);
-	}
-	INIT_LIST_HEAD(&napi->rx_list);
-'''),
- ('static int process_backlog(struct napi_struct *napi, int quota)\n{\n', '''/* padavan-tw：tw-gro.py。Wi-Fi 驅動用 netif_rx 送上來的封包也成批處理；只合併佇列裡已經到的，不等 */
-extern int tw_wifi_gro;
-
-static inline bool backlog_gro_ok(const struct sk_buff *skb)
-{
-	return READ_ONCE(tw_wifi_gro) && tw_wifi_dev(skb->dev) &&
-	       !is_multicast_ether_addr(eth_hdr(skb)->h_dest) &&
-#ifdef CONFIG_NET_RX_BUSY_POLL
-	       skb->napi_id < MIN_NAPI_ID &&	/* 驅動已經在自己的 NAPI 裡合併過，分散（RPS）過來的不再做一次 */
-#endif
-	       !skb_is_gso(skb) && !skb_has_frag_list(skb);
-}
-
-static inline void backlog_gro_flush(struct napi_struct *napi)
-{
-	napi_gro_flush(napi, false);
-	gro_normal_list(napi);
-}
-
-static int process_backlog(struct napi_struct *napi, int quota)
-{
-	bool held = false;
-'''),
- ('''			rcu_read_lock();
-			__netif_receive_skb(skb);
-			rcu_read_unlock();
-			input_queue_head_incr(sd);
-			if (++work >= quota)
-				return work;
-
-		}
-''', '''			rcu_read_lock();
-			if (backlog_gro_ok(skb)) {
-				napi_gro_receive(napi, skb);
-				held = true;
-			} else {
-				if (held) {
-					backlog_gro_flush(napi);
-					held = false;
-				}
-				__netif_receive_skb(skb);
-			}
-			rcu_read_unlock();
-			input_queue_head_incr(sd);
-			if (++work >= quota) {
-				if (held)
-					backlog_gro_flush(napi);
-				return work;
-			}
-		}
-		if (held) {
-			backlog_gro_flush(napi);
-			held = false;
-		}
-'''),
- ('		init_gro_hash(&sd->backlog);\n', '		init_gro_hash(&sd->backlog);\n		INIT_LIST_HEAD(&sd->backlog.rx_list);\n		sd->backlog.rx_count = 0;\n'),
  ('	dev->features |= NETIF_F_SOFT_FEATURES;\n', '	dev->features |= NETIF_F_SOFT_FEATURES;\n	if (tw_wifi_dev(dev))	/* padavan-tw：tw-gro.py */\n		dev->features |= NETIF_F_GRO_FRAGLIST;\n'))
 
 # ---- IPv6 ----
