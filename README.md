@@ -2,11 +2,11 @@
 
 # padavan-tw
 
-**為台灣網路環境打造的 Padavan 路由器韌體**，專門支援 **Newifi D3** 與**小米 CR6608**。
+**為台灣網路環境打造的 Padavan 路由器韌體**，專門支援 **Newifi D3**、**小米 CR6608** 與**小米路由器 Mini**。
 
-> **這是 `legacy/4.4` 分支（Linux 4.4）。** 2026-12 起新功能都在 [`main`](https://github.com/candy999/padavan-tw)（Linux 5.10，目前只支援 Newifi D3），
-> 這條分支維護小米 CR6608、Newifi D3 的 4.4 版與 50 多個社群機型，**只修 bug、更新黑潮 DNS，不加新功能**。
-> 兩個版本的差異（實測數字）與怎麼選，見 main 的 README「兩條分支」。
+> **這是 `legacy/4.4` 分支（Linux 4.4）。** 2026-12 起新功能都在 [`main`](https://github.com/candy999/padavan-tw)（Linux 5.10，三台都支援），
+> 這條分支維護三台的 4.4 版與 50 多個社群機型，**只修 bug、更新黑潮 DNS**（多台 AP 是例外，2026-12 帶了過來）。
+> 兩個版本的差異（實測數字）與怎麼選，見 main 的 README「為什麼要換 5.10」與 [實測數據](https://github.com/candy999/padavan-tw/blob/main/docs/PERFORMANCE.md)。
 
 Padavan 用的是聯發科原廠的閉源無線與硬體 NAT 驅動，長年以「刷了就不用管」的穩定度著稱。
 padavan-tw 以目前仍持續維護的 [TurBoTse/padavan](https://github.com/TurBoTse/padavan) 為基底，
@@ -18,13 +18,13 @@ padavan-tw 以目前仍持續維護的 [TurBoTse/padavan](https://github.com/Tur
 |---|---|
 | **真正修好「有標示、沒作用」的功能** | 逐一實測後台標示的功能，修好切了沒作用、設定值寫錯的部分：802.11k/v 開關在網頁上切了沒作用、CR6608 的 802.11r 設定值錯誤、「硬體看門狗」要載入的模組這版核心根本沒有（等於沒開，現在系統卡死 60 秒真的會重開，D3 開機還會記下上次重開的原因）、硬體 NAT 選「只卸載有線」在 Wi-Fi 重啟後又被卸載 |
 | **Wi-Fi 小封包掉包、延遲修好了** | 上游核心把硬體 NAT 表開到 16K，但硬體把送往 Wi-Fi 的封包交回 CPU 時，條目編號只帶得了 12 位元（最多 4096）：編號超過的連線被查成錯的條目、送到有線介面丟掉，Wi-Fi 裝置下載小檔案偶爾卡 14～60 秒。在轉送路徑加上計數器與追蹤記錄抓到原因後，改回 MTK 預設的 4K 並鎖死（選別的大小編譯會直接失敗）。D3 實測：修正前 228 次下載卡住 11 次，修正後 459 次 0 次；Wi-Fi 也走硬體 NAT、不佔 CPU（代價是有線同時加速的連線數 16K → 4K，家用足夠，超過的改走 CPU、不會斷） |
-| **穩定優先** | 沿用 hanwckf 系列長期驗證過的閉源驅動與舊版硬體 NAT；不收實驗性驅動、預設不超頻 |
-| **兩台做到好，其他機型也能用** | 正式維護 Newifi D3、小米 CR6608，每次修改都會編譯這兩台確認；其他 50 多個機型可以開 Issue 請求或自己一鍵編譯 |
+| **穩定優先** | 沿用 hanwckf 系列長期驗證過的閉源驅動與舊版硬體 NAT；不收實驗性驅動。D3、CR660x 的韌體預設 1000 MHz（檔名有 `-oc1000`，原廠 880 MHz），小米 Mini 是 620 MHz |
+| **三台做到好，其他機型也能用** | 正式維護 Newifi D3、小米 CR6608、小米路由器 Mini，每次修改都會編譯這三台確認；其他 50 多個機型可以開 Issue 請求或自己一鍵編譯 |
 | **真正的台灣中文** | 介面 2,037 條全部以英文原文重新翻譯成台灣網通用語，不是簡轉繁；同時修正簡中版本的大量錯譯（例如把「穿透」譯成「通道」、把「數據機」譯成「網卡」、單位與預設值寫錯等） |
 | **台灣預設值** | 時區臺北、NTP 用國家時間與頻率標準實驗室、斷線偵測改用 HiNet 與 TWNIC，不再依賴中國的 DNS 與網站 |
 | **乾淨** | 移除科學上網、廣告外掛、中國雲端服務、校園網認證、KMS 等與台灣網路無關的功能 |
 | **補安全漏洞** | OpenSSH 從 9.7p1 升到 9.9p2（修補 regreSSHion 等漏洞）、miniupnpd 從 2.0 升到 2.3.7（CVE-2019-12107～12111、CallStranger）；其餘套件跟著 TurBoTse 的版本（OpenSSL 3.0、curl 8.21、dnsmasq 2.90） |
-| **自動編譯** | GitHub Actions 每次修改都自動編譯兩台的韌體；發布版附 SHA256 校驗 |
+| **自動編譯** | GitHub Actions 每次修改都自動編譯三台的韌體；發布版附 SHA256 校驗 |
 | **修補有紀錄** | 收了什麼、沒收什麼、為什麼，都寫在 [docs/PATCH-REVIEW.md](docs/PATCH-REVIEW.md) |
 
 ## 支援機型
@@ -37,7 +37,7 @@ padavan-tw 以目前仍持續維護的 [TurBoTse/padavan](https://github.com/Tur
 |---|---|---|---|
 | Newifi D3（新路由 3、OpenWrt 稱 Newifi D2） | `NEWIFI3` | MT7621A | MT7603E 2.4G＋MT7612E 5G |
 | 小米 CR6608（CR660x 系列） | `CR660x` | MT7621A | MT7905DAN＋MT7975DN（Wi-Fi 6 AX1800） |
-| 小米路由器 Mini（要先有 Breed；沒有硬體 NAT） | `MI-MINI` | MT7620A | 晶片內建 2.4G＋MT7612E 5G |
+| 小米路由器 Mini（要先有 Breed；沒有硬體 NAT；當 AP 用要 v4.4-2026.12.24.2 以後） | `MI-MINI` | MT7620A | 晶片內建 2.4G＋MT7612E 5G |
 
 CR660x 的設定檔理論上也適用 CR6606、CR6609。
 
