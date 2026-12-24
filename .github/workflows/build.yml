@@ -58,6 +58,7 @@ on:
           - MI-R3P
           - MI-R3P-PB
           - MI-R3P-SPI
+          - MI-MINI
           - MI-R4A
           - MR2600
           - MSG1500
@@ -111,7 +112,7 @@ jobs:
         run: |
           t="${{ github.event.inputs.target }}"
           if [ -z "$t" ] || [ "$t" = "all" ]; then
-            echo 'targets=["NEWIFI3","CR660x"]' >> "$GITHUB_OUTPUT"
+            echo 'targets=["NEWIFI3","CR660x","MI-MINI"]' >> "$GITHUB_OUTPUT"
           else
             echo "targets=[\"$t\"]" >> "$GITHUB_OUTPUT"
           fi
@@ -152,7 +153,8 @@ jobs:
             autoconf automake liblzma-dev libltdl-dev liblzo2-dev
           echo "BUILD_DATE=$(TZ='Asia/Taipei' date +%Y%m%d)" >> "$GITHUB_ENV"
           echo "SHORT_SHA=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
-          if [ "${{ matrix.variant }}" = "oc1000" ]; then
+          # 小米 Mini（MT7620A）沒有超頻版：CPU 固定在晶片上限 620 MHz
+          if [ "${{ matrix.variant }}" = "oc1000" ] && [ "${{ matrix.target }}" != "MI-MINI" ]; then
             echo "OC_ARG=OC=1000" >> "$GITHUB_ENV"; echo "SUFFIX=-oc1000" >> "$GITHUB_ENV"
           else
             echo "OC_ARG=" >> "$GITHUB_ENV"; echo "SUFFIX=" >> "$GITHUB_ENV"
@@ -218,11 +220,13 @@ jobs:
           tag_name: ${{ env.TAG }}
           name: ${{ env.TAG }}
           prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          # 「最新版」固定是 main（5.10）的標籤
+          make_latest: false
           files: out/*
           body: |
             padavan-tw 韌體（${{ env.TAG }}）
-            - 機型：${{ github.event.inputs.target == '' && 'all' || github.event.inputs.target }}（all = Newifi D3（NEWIFI3）、小米 CR6608（CR660x））
+            - 機型：${{ github.event.inputs.target == '' && 'all' || github.event.inputs.target }}（all = Newifi D3（NEWIFI3）、小米 CR6608（CR660x）、小米路由器 Mini（MI-MINI））
             - 原始碼：${{ github.sha }}
-            - 檔名有 -oc1000 的是超頻版（CPU 1000 MHz），其餘為標準版（880 MHz）；不確定就用標準版
+            - Newifi D3 與 CR660x 只有 -oc1000（CPU 1000 MHz）；小米路由器 Mini 固定 620 MHz
             - 刷機前請先比對 SHA256SUMS
             - 韌體內含黑潮 DNS（GPL-3.0），對應版本的原始碼附在 kuroshio-dns-*-source.tar.xz

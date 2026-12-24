@@ -1,0 +1,50 @@
+# padavan-tw：MT7620 內建交換器（ESW）用的 raeth，取自 padavan 3.4 核心的驅動。
+# 埠號（RAETH_ESW_PORT_*）、IGMP、GE1_MAC_ESW 等選項沿用 ../raeth/Kconfig，這裡只放那邊沒有的
+
+config RAETH_NAPI
+	bool "Use NAPI for IRQ processing (instead of Tasklets)"
+	default y
+
+config RAETH_NAPI_GRO
+	bool "Use NAPI Generic Receive Offload (GRO)"
+	depends on RAETH_NAPI && RAETH_CHECKSUM_OFFLOAD
+	default n
+
+config RAETH_BQL
+	bool "Support Tx Byte Queue Limit (BQL)"
+	depends on BQL
+	default n
+
+config RAETH_JUMBOFRAME
+	bool "Jumbo Frames up to 2K bytes"
+	default n
+
+config RAETH_HW_VLAN_TX
+	bool "Transmit VLAN HW (DoubleVLAN is not supported)"
+	default y
+
+config RAETH_CHECKSUM_OFFLOAD
+	bool "TCP/UDP/IP checksum offload"
+	default y
+
+config RAETH_SG_DMA_TX
+	bool "Transmit scatter-gather (fragmented) packets"
+	depends on RAETH_CHECKSUM_OFFLOAD
+	default y
+
+config RAETH_ESW
+	bool "Ralink Embedded Switch"
+	depends on GE1_MAC_ESW
+	default y
+
+config RAETH_READ_MAC_FROM_MTD
+	bool "Read MAC address from MTD flash at boot time"
+	default y
+
+config RAETH_MEMORY_OPTIMIZATION
+	bool "Decrease memory usage (shrink ring size). Need for < 64Mb RAM devices"
+	default n
+
+config RAETH_DEBUG
+	bool "Include additional debug messages and ring dump feature"
+	default n

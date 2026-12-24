@@ -779,11 +779,22 @@ guard() {
 
 # ---------- 存檔 ----------
 
+# 只有學習資料放記憶體的機型（例如小米 Mini）用得到。/etc/storage 整包壓縮後要塞進 Storage 分割區（多半 512 KB），
+# 超過就整包都存不進去，連使用者的設定一起；所以備份最多用四分之三，太大就沿用上一份，不換
 save_backup() {
-	local tmp="$BACKUP.tmp"
-	$BIN export -o "$tmp" --uci >/dev/null 2>&1 || { rm -f "$tmp"; return 1; }
+	local tmp="$RUN/backup.tmp" part z
+	(umask 077; $BIN export -o "$tmp" --uci >/dev/null 2>&1) || { rm -f "$tmp"; return 1; }
+	part=$(awk '$4 == "\"Storage\"" { print $2; exit }' /proc/mtd 2>/dev/null)
+	z=$(bzip2 -9 < "$tmp" 2>/dev/null | wc -c)
+	if [ -n "$part" ] && [ "$z" -gt $((0x$part * 3 / 4)) ]; then
+		rm -f "$tmp"
+		log "學習資料備份壓縮後有 $((z / 1024)) KB，Storage 分割區放不下，沿用上一份備份（使用中的學習資料不受影響）"
+		return 1
+	fi
 	chmod 600 "$tmp"
-	mv "$tmp" "$BACKUP"
+	if cp -f "$tmp" "$BACKUP.tmp" && mv "$BACKUP.tmp" "$BACKUP"; then rm -f "$tmp"; return 0; fi
+	rm -f "$tmp" "$BACKUP.tmp"
+	return 1
 }
 
 save() {

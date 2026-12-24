@@ -1695,6 +1695,9 @@ usbnet_probe (struct usb_interface *udev, const struct usb_device_id *prod)
 		    ((dev->driver_info->flags & FLAG_POINTTOPOINT) == 0 ||
 		     (net->dev_addr [0] & 0x02) == 0))
 			strcpy (net->name, "eth%d");
+		/* padavan-tw: phone tethering and HiLink sticks, rc only knows weth%d */
+		if ((dev->driver_info->flags & FLAG_POINTTOPOINT) != 0)
+			strcpy(net->name, "weth%d");
 		/* WLAN devices should always be named "wlan%d" */
 		if ((dev->driver_info->flags & FLAG_WLAN) != 0)
 			strcpy(net->name, "wlan%d");

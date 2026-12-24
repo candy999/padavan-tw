@@ -11,6 +11,10 @@ config RAETH
 
 if RAETH
 
+if RALINK_MT7620
+source "drivers/net/ethernet/raeth_mt7620/Kconfig"
+endif
+
 config RAETH_ESW_SINGLE_GMAC
 	bool "MT7530: WAN and LAN both via GMAC1 / P6 with VLAN tags (padavan-tw)"
 	default n

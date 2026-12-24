@@ -25,6 +25,11 @@ config IRQ_INTC
 config RALINK_MT7621
 	bool
 	default n
+
+# padavan-tw：MT7620（小米 Mini），raeth_mt7620 與使用者端工具用這個符號分支
+config RALINK_MT7620
+	bool
+	default n
 	
 config MT7621_OC
 	bool "cpu oc"
@@ -55,6 +60,8 @@ choice
 	config SOC_MT7620
 		bool "MT7620/8"
 		select HW_HAS_PCI
+		select RALINK_MT7620
+		select BUILTIN_DTB
 
 	config SOC_MT7621
 		bool "MT7621"
@@ -79,5 +86,11 @@ config RALINK_BUILTIN_DTB_NAME
 	string "Built in DTB"
 	help
 	  Set the name of the DTB to embed in the vmlinux binary
+
+# 小米 Mini：開機時把 CPU 從 580 拉到晶片上限 620 MHz（arch/mips/ralink/mt7620.c）
+config MT7620_CPU_620MHZ
+	bool "MT7620 CPU at 620 MHz (padavan-tw)"
+	depends on SOC_MT7620
+	default n
 
 endif

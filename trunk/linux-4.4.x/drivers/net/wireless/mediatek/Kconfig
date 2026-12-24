@@ -24,6 +24,11 @@ choice
 	config FIRST_IF_MT7603E
 	bool "MT7603E"
 
+	config FIRST_IF_MT7620
+	bool "MT7620 (SoC 2.4G, padavan-tw)"
+	depends on SOC_MT7620
+	select RT_FIRST_IF_MT7620
+
 	config FIRST_IF_MT7615E
 	bool "MT7615E"
 	select WIFI_MT_MAC
@@ -73,10 +78,15 @@ choice
 
 endchoice
 
+# padavan-tw：mt76x2_ap 的 Kconfig 用這個名字判斷 MT7620 內建 2.4G
+config RT_FIRST_IF_MT7620
+	bool
+
 config RT_FIRST_CARD
 	int
 	depends on !FIRST_IF_NONE
 	default 7602 if FIRST_IF_MT7602E
+	default 7620 if FIRST_IF_MT7620
 	default 7603 if FIRST_IF_MT7603E	
 	default 7615 if FIRST_IF_MT7615E
 	default 7622 if FIRST_IF_MT7622
