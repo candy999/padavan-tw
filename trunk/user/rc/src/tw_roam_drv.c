@@ -9,6 +9,7 @@
  * | CR6608 2.4G／5G     | MT7915  | OID 0x894C 子命令 5   | 事件 0x094D              | OID 0x894A 子命令 6（參數） | 0x5102（KVRH）    | 程式回答      |
  * | D3 2.4G（ra0）      | MT7603E | OID 0x894C 子命令 5   | 事件 0x094D              | OID 0x894A 子命令 5（原始） | 0x494A／0x494C    | 程式回答      |
  * | D3 5G（rai0）       | MT7612E | iwpriv BcnReq（字串） | 事件 0x0950（padavan-tw）| OID 0x8928（padavan-tw）    | 不知道（看回報）  | 驅動用掃描表  |
+ * | 小米 Mini 兩個頻段 | MT7620／MT7612E（同一個驅動） | 同 D3 5G  | 同 D3 5G                 | 同 D3 5G                    | 不知道（看回報）  | 驅動用掃描表  |
  *
  * 不踢人的保證：所有 BTM 的 Disassociation Timer 都是 0、Request Mode 不設 Disassociation Imminent
  * （MT7915／MT7603 的參數版在 timer 為 0 時自己清掉該位元、不設斷線倒數；原始版只有我們設了 0x04 才會倒數）。
@@ -37,6 +38,11 @@
 #define TWR_DRV_MT7915
 #elif !defined (TWR_TEST) && defined (BOARD_NEWIFI3)
 #define TWR_DRV_D3
+#elif !defined (TWR_TEST) && defined (BOARD_MI_MINI)
+#define TWR_DRV_MINI
+#endif
+#if defined (TWR_DRV_D3) || defined (TWR_DRV_MINI)
+#define TWR_HAS_MT7612		/* mt76x2 驅動：D3 的 5G、小米 Mini 的兩個頻段 */
 #endif
 
 /* rtnetlink 的幾個常數與結構（ABI 固定；自己定義，避免 <linux/rtnetlink.h> 跟 iwlib 的標頭打架） */
@@ -566,9 +572,16 @@ mt7603_caps(const unsigned char *sta, int *k, int *v)
 }
 
 
+#endif /* TWR_DRV_D3 */
+
+#ifdef TWR_HAS_MT7612
+/* ======================================================================
+ * mt76x2 驅動：MT7612E（D3、小米 Mini 的 5G）與 MT7620（小米 Mini 的 2.4G）
+ * ====================================================================== */
+
 /* MT7612 的 BcnReq 第一個欄位是 WCID（MAC table 的 Aid，十六進位） */
 static int
-mt7612_aid(const unsigned char *sta)
+mt7612_aid(int band, const unsigned char *sta)
 {
 	static unsigned char buf[4096];
 	struct iwreq wrq;
@@ -580,7 +593,7 @@ mt7612_aid(const unsigned char *sta)
 		return -1;
 	memset(buf, 0, sizeof(buf));
 	memset(&wrq, 0, sizeof(wrq));
-	strncpy(wrq.ifr_name, ifname_of(5), IFNAMSIZ - 1);
+	strncpy(wrq.ifr_name, ifname_of(band), IFNAMSIZ - 1);
 	wrq.u.data.pointer = buf;
 	wrq.u.data.length = sizeof(buf);
 	if (ioctl(s, MT_GET_MAC_TABLE, &wrq) == 0) {
@@ -603,13 +616,13 @@ mt7612_aid(const unsigned char *sta)
  * BcnReq=<WCID 十六進位>-<量測時間 TU>-<Operating Class>-<BSSID>-<SSID>-<頻道>-<模式>-<頻道報告的 Class>
  * 欄位用「-」分隔，SSID 有「-」就不帶（量所有 SSID）；給滿 8 個欄位，避開解析器沒有 break 的地方 */
 static int
-mt7612_bcn_req(const unsigned char *sta, int ch, const unsigned char *bssid)
+mt7612_bcn_req(int band, const unsigned char *sta, int ch, const unsigned char *bssid)
 {
 	char cmd[160], ssid[40];
-	const char *s = nvram_wlan_get(1, "ssid");
+	const char *s = nvram_wlan_get(band == 5, "ssid");
 	/* 要量的頻道可能是 2.4G（從 5G 問「回 2.4G 好不好」）：Class 要依頻道算。2026-11-22 以前一律用 5G 的算法，
 	 * 量 2.4G 頻道 2 時送出「Class 125＋頻道 2」這種不存在的組合，手機、電腦都不回（ROAM-COOP「從 D3 的 5G 問，手機都沒回」） */
-	int aid = mt7612_aid(sta), oc = op_class(ch > 14 ? 5 : 2, ch);
+	int aid = mt7612_aid(band, sta), oc = op_class(ch > 14 ? 5 : 2, ch);
 	unsigned char bc[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
 	const unsigned char *b = bssid ? bssid : bc;
 
@@ -618,12 +631,12 @@ mt7612_bcn_req(const unsigned char *sta, int ch, const unsigned char *bssid)
 	snprintf(ssid, sizeof(ssid), "%s", (strchr(s, '-') || strchr(s, ',') || strlen(s) > 32) ? "" : s);
 	snprintf(cmd, sizeof(cmd), "BcnReq=%x-50-%d-%02x:%02x:%02x:%02x:%02x:%02x-%s-%d-1-%d",
 		 aid, oc, b[0], b[1], b[2], b[3], b[4], b[5], ssid, ch, oc);
-	return priv_ioctl(ifname_of(5), MT_RTPRIV_IOCTL_SET, 0, cmd, strlen(cmd) + 1);
+	return priv_ioctl(ifname_of(band), MT_RTPRIV_IOCTL_SET, 0, cmd, strlen(cmd) + 1);
 }
 
 /* MT7612 BTM：OID 0x8928，struct btm_req_data（沒有 packed）：ifindex@0、peer_mac@4、btm_req_len@12、本體@16 */
 static int
-mt7612_btm(const unsigned char *sta, const struct twr_nbr *cand, int n)
+mt7612_btm(int band, const unsigned char *sta, const struct twr_nbr *cand, int n)
 {
 	unsigned char b[16 + 4 + MT_MAX_CAND * 18];
 	int blen;
@@ -634,15 +647,15 @@ mt7612_btm(const unsigned char *sta, const struct twr_nbr *cand, int n)
 	blen = btm_body(b + 16, sizeof(b) - 16, cand, n);
 	if (blen < 0)
 		return -1;
-	put32(b, g_ifidx[1]);
+	put32(b, g_ifidx[band == 5 ? 1 : 0]);
 	memcpy(b + 4, sta, 6);
 	put32(b + 12, blen);
-	return priv_ioctl(ifname_of(5), MT_RT_PRIV_IOCTL, MT_OID_BTM_REQ_7612, b, 16 + blen);
+	return priv_ioctl(ifname_of(band), MT_RT_PRIV_IOCTL, MT_OID_BTM_REQ_7612, b, 16 + blen);
 }
 
 /* 事件：MT7603 走共用格式；MT7612 是 padavan-tw 補的 0x0950：裝置 MAC 6、BSSID 6、Class、頻道、RCPI、RSNI */
 static int
-d3_custom(int band, unsigned int flags, const unsigned char *d, int len, struct twr_drv_ev *ev)
+mt7612_custom(int band, unsigned int flags, const unsigned char *d, int len, struct twr_drv_ev *ev)
 {
 	if (flags == MT_EV_BCN_7612 && len >= 16) {
 		int dbm = rcpi_dbm(d[14]);
@@ -657,9 +670,13 @@ d3_custom(int band, unsigned int flags, const unsigned char *d, int len, struct 
 		ev->rcpi = d[14];
 		return 1;
 	}
+#ifdef TWR_DRV_D3
 	return oid_custom(band, flags, d, len, ev);
+#else
+	return 0;
+#endif
 }
-#endif /* TWR_DRV_D3 */
+#endif /* TWR_HAS_MT7612 */
 
 /* ======================================================================
  * 對外的函式（tw_roam.h）
@@ -694,6 +711,12 @@ twr_drv_init(struct twr_drv_caps *caps)
 	caps->nbr[0] = 1;
 	caps->sta_caps = 1;	/* 只有 2.4G；5G 從回報推斷 */
 	open_netlink();
+#elif defined (TWR_DRV_MINI)
+	caps->name = "MT7620＋MT7612E";
+	caps->bcn_req[0] = caps->bcn_req[1] = 1;
+	caps->bcn_rep[0] = caps->bcn_rep[1] = 1;
+	caps->btm[0] = caps->btm[1] = 1;	/* 鄰居清單由驅動用掃描表回答；裝置能力從回報推斷 */
+	open_netlink();
 #endif
 #if defined (TWR_DRV_MT7915) || defined (TWR_DRV_D3)
 	/* 上次 tw-roamd 沒有正常結束時，驅動可能還在等程式回答鄰居詢問：先交回驅動，建議模式需要時再接手 */
@@ -726,7 +749,9 @@ twr_drv_bcn_req(int band, const unsigned char *sta, int ch, const unsigned char 
 #if defined (TWR_DRV_MT7915)
 	return oid_bcn_req(band, sta, ch, bssid);
 #elif defined (TWR_DRV_D3)
-	return band == 5 ? mt7612_bcn_req(sta, ch, bssid) : oid_bcn_req(2, sta, ch, bssid);
+	return band == 5 ? mt7612_bcn_req(5, sta, ch, bssid) : oid_bcn_req(2, sta, ch, bssid);
+#elif defined (TWR_DRV_MINI)
+	return mt7612_bcn_req(band, sta, ch, bssid);
 #else
 	(void)band; (void)sta; (void)ch; (void)bssid;
 	return -1;
@@ -739,7 +764,10 @@ twr_drv_btm_req(int band, const unsigned char *sta, const struct twr_nbr *cand, 
 #if defined (TWR_DRV_MT7915)
 	return mt7915_btm(band, sta, cand, n, token);
 #elif defined (TWR_DRV_D3)
-	return band == 5 ? mt7612_btm(sta, cand, n) : mt7603_btm(sta, cand, n, token);
+	return band == 5 ? mt7612_btm(5, sta, cand, n) : mt7603_btm(sta, cand, n, token);
+#elif defined (TWR_DRV_MINI)
+	(void)token;
+	return mt7612_btm(band, sta, cand, n);
 #else
 	(void)band; (void)sta; (void)cand; (void)n; (void)token;
 	return -1;
@@ -792,8 +820,8 @@ twr_drv_read(struct twr_drv_ev *ev, int max)
 {
 #if defined (TWR_DRV_MT7915)
 	return read_netlink(oid_custom, ev, max);
-#elif defined (TWR_DRV_D3)
-	return read_netlink(d3_custom, ev, max);
+#elif defined (TWR_HAS_MT7612)
+	return read_netlink(mt7612_custom, ev, max);
 #else
 	(void)ev; (void)max;
 	return 0;
