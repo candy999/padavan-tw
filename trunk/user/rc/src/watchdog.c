@@ -661,6 +661,11 @@ watchdog_on_timer(void)
 
 	inet_handler(is_ap_mode);
 
+#if defined (USE_USB_SUPPORT)
+	if (!is_ap_mode)
+		usb_modem_power_check();
+#endif
+
 	tw_acs_daily_check();
 	tw_roamd_check();
 	tw_stats_check();
