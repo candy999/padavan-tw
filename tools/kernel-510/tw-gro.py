@@ -217,11 +217,22 @@ extern int tw_wifi_gro;
 static inline bool tcp_flist_dev(const struct net_device *dev)
 {
 	return (dev->features & NETIF_F_GRO_FRAGLIST) &&
-	       (!dev->wireless_handlers || READ_ONCE(tw_wifi_gro));
+	       (!tw_wifi_dev(dev) || READ_ONCE(tw_wifi_gro));
 }
 '''))
 
 # ---- Wi-Fi 收進來的封包 ----
+# 用介面名稱認（ra0、rai0、rax0、apcli…）：MT7612 的驅動在 AP 模式沒有設 wireless_handlers，不能拿來判斷
+edit('include/linux/netdevice.h',
+ ('static inline bool netif_elide_gro(const struct net_device *dev)\n', '''/* padavan-tw：tw-gro.py。是不是 Wi-Fi 介面 */
+static inline bool tw_wifi_dev(const struct net_device *dev)
+{
+	return (dev->name[0] == 'r' && dev->name[1] == 'a') ||
+	       (dev->name[0] == 'a' && dev->name[1] == 'p' && dev->name[2] == 'c');
+}
+
+static inline bool netif_elide_gro(const struct net_device *dev)
+'''))
 edit('net/core/dev.c',
  # process_backlog 合併完的要直接往上送。照原本會再做一次 RPS，又排回 backlog，一直繞圈（2026-12-24 CR6608 實測 Wi-Fi 完全不通）
  ('''	netif_receive_skb_list_internal(&napi->rx_list);
@@ -240,7 +251,7 @@ extern int tw_wifi_gro;
 
 static inline bool backlog_gro_ok(const struct sk_buff *skb)
 {
-	return READ_ONCE(tw_wifi_gro) && skb->dev->wireless_handlers &&
+	return READ_ONCE(tw_wifi_gro) && tw_wifi_dev(skb->dev) &&
 	       !is_multicast_ether_addr(eth_hdr(skb)->h_dest) &&
 #ifdef CONFIG_NET_RX_BUSY_POLL
 	       skb->napi_id < MIN_NAPI_ID &&	/* 驅動已經在自己的 NAPI 裡合併過，分散（RPS）過來的不再做一次 */
@@ -291,7 +302,7 @@ static int process_backlog(struct napi_struct *napi, int quota)
 		}
 '''),
  ('		init_gro_hash(&sd->backlog);\n', '		init_gro_hash(&sd->backlog);\n		INIT_LIST_HEAD(&sd->backlog.rx_list);\n		sd->backlog.rx_count = 0;\n'),
- ('	dev->features |= NETIF_F_SOFT_FEATURES;\n', '	dev->features |= NETIF_F_SOFT_FEATURES;\n	if (dev->wireless_handlers)	/* padavan-tw：tw-gro.py */\n		dev->features |= NETIF_F_GRO_FRAGLIST;\n'))
+ ('	dev->features |= NETIF_F_SOFT_FEATURES;\n', '	dev->features |= NETIF_F_SOFT_FEATURES;\n	if (tw_wifi_dev(dev))	/* padavan-tw：tw-gro.py */\n		dev->features |= NETIF_F_GRO_FRAGLIST;\n'))
 
 # ---- IPv6 ----
 edit('net/ipv6/tcpv6_offload.c',
