@@ -14,8 +14,12 @@
 # 4. br0 與 VLAN 介面可以整串往下傳，到實體網卡才拆。
 # 5. shortcut-fe 的 UDP：合併封包比 MTU 長是正常的，不能因此把連線踢出加速（TCP 本來就有這個判斷）。
 #
+# 6. Wi-Fi 收進來的封包（手機上傳）：舊款 Wi-Fi 驅動用 netif_rx 送上來，不經過 NAPI，所以在 process_backlog 裡合併。
+#    無線介面都打開串列合併（MT7915 的驅動本來就走 NAPI，只差這個旗標）。網卡沒驗過的檢查碼，合併前照樣會用軟體驗。
+#
 # 開關（執行中可改）：/sys/module/raeth/parameters/gro（0＝照原本一包一包送）、
 #                     /sys/module/tcp_offload/parameters/flist_max（一串最多幾包）
+#                     /sys/module/tcp_offload/parameters/wifi（0＝Wi-Fi 收進來的不合併）
 import sys, os
 K = sys.argv[1]
 n = 0
@@ -37,6 +41,8 @@ edit('net/ipv4/tcp_offload.c',
 /* padavan-tw：tw-gro.py。一串最多幾包：16 包約 24 KB，在 100 Mbps 的網路孔上是 2 毫秒，再大省不了多少 */
 static int tcp_flist_max __read_mostly = 16;
 module_param_named(flist_max, tcp_flist_max, int, 0644);
+int tw_wifi_gro __read_mostly = 1;
+module_param_named(wifi, tw_wifi_gro, int, 0644);
 '''),
  ('static struct sk_buff *tcp4_gso_segment(struct sk_buff *skb,\n', '''static void __tcpv4_gso_segment_csum(struct sk_buff *seg,
 				     __be32 *oldip, __be32 newip,
@@ -169,7 +175,7 @@ static void tcp4_check_fraglist_gro(struct list_head *head, struct sk_buff *skb)
 	struct sock *sk;
 
 	NAPI_GRO_CB(skb)->is_flist = 0;
-	if (!(skb->dev->features & NETIF_F_GRO_FRAGLIST) || NAPI_GRO_CB(skb)->flush)
+	if (!tcp_flist_dev(skb->dev) || NAPI_GRO_CB(skb)->flush)
 		return;
 	th = tcp_gro_flist_lookup(head, skb);
 	if (!th)
@@ -205,7 +211,72 @@ struct sk_buff *tcp4_gro_receive('''),
 edit('include/net/tcp.h',
  ('struct sk_buff *tcp_gro_receive(struct list_head *head, struct sk_buff *skb);\n',
   'struct sk_buff *tcp_gro_receive(struct list_head *head, struct sk_buff *skb);\n'
-  'struct tcphdr *tcp_gro_flist_lookup(struct list_head *head, struct sk_buff *skb);\n'))
+  'struct tcphdr *tcp_gro_flist_lookup(struct list_head *head, struct sk_buff *skb);\n'
+  '''/* padavan-tw：tw-gro.py。這個介面收的 TCP 可不可以串列合併 */
+extern int tw_wifi_gro;
+static inline bool tcp_flist_dev(const struct net_device *dev)
+{
+	return (dev->features & NETIF_F_GRO_FRAGLIST) &&
+	       (!dev->wireless_handlers || READ_ONCE(tw_wifi_gro));
+}
+'''))
+
+# ---- Wi-Fi 收進來的封包 ----
+edit('net/core/dev.c',
+ ('static int process_backlog(struct napi_struct *napi, int quota)\n{\n', '''/* padavan-tw：tw-gro.py。Wi-Fi 驅動用 netif_rx 送上來的封包也成批處理；只合併佇列裡已經到的，不等 */
+extern int tw_wifi_gro;
+
+static inline bool backlog_gro_ok(const struct sk_buff *skb)
+{
+	return READ_ONCE(tw_wifi_gro) && skb->dev->wireless_handlers &&
+	       !is_multicast_ether_addr(eth_hdr(skb)->h_dest) &&
+	       !skb_is_gso(skb) && !skb_has_frag_list(skb);
+}
+
+static inline void backlog_gro_flush(struct napi_struct *napi)
+{
+	napi_gro_flush(napi, false);
+	gro_normal_list(napi);
+}
+
+static int process_backlog(struct napi_struct *napi, int quota)
+{
+	bool held = false;
+'''),
+ ('''			rcu_read_lock();
+			__netif_receive_skb(skb);
+			rcu_read_unlock();
+			input_queue_head_incr(sd);
+			if (++work >= quota)
+				return work;
+
+		}
+''', '''			rcu_read_lock();
+			if (backlog_gro_ok(skb)) {
+				napi_gro_receive(napi, skb);
+				held = true;
+			} else {
+				if (held) {
+					backlog_gro_flush(napi);
+					held = false;
+				}
+				__netif_receive_skb(skb);
+			}
+			rcu_read_unlock();
+			input_queue_head_incr(sd);
+			if (++work >= quota) {
+				if (held)
+					backlog_gro_flush(napi);
+				return work;
+			}
+		}
+		if (held) {
+			backlog_gro_flush(napi);
+			held = false;
+		}
+'''),
+ ('		init_gro_hash(&sd->backlog);\n', '		init_gro_hash(&sd->backlog);\n		INIT_LIST_HEAD(&sd->backlog.rx_list);\n		sd->backlog.rx_count = 0;\n'),
+ ('	dev->features |= NETIF_F_SOFT_FEATURES;\n', '	dev->features |= NETIF_F_SOFT_FEATURES;\n	if (dev->wireless_handlers)	/* padavan-tw：tw-gro.py */\n		dev->features |= NETIF_F_GRO_FRAGLIST;\n'))
 
 # ---- IPv6 ----
 edit('net/ipv6/tcpv6_offload.c',
@@ -219,7 +290,7 @@ static void tcp6_check_fraglist_gro(struct list_head *head, struct sk_buff *skb)
 	struct sock *sk;
 
 	NAPI_GRO_CB(skb)->is_flist = 0;
-	if (!(skb->dev->features & NETIF_F_GRO_FRAGLIST) || NAPI_GRO_CB(skb)->flush)
+	if (!tcp_flist_dev(skb->dev) || NAPI_GRO_CB(skb)->flush)
 		return;
 	th = tcp_gro_flist_lookup(head, skb);
 	if (!th)
