@@ -2670,8 +2670,8 @@ write_status(long now)
 	else
 		fprintf(fp, "觀察模式：只記錄，不引導裝置。弱訊號門檻 %d dBm\n", g_weak_dbm);
 	fprintf(fp, "驅動：%s｜2.4G 問 %s 回報 %s 建議 %s 鄰居清單 %s｜5G 問 %s 回報 %s 建議 %s 鄰居清單 %s\n", g_caps.name,
-		g_caps.bcn_req[0] ? "✓" : "✗", g_caps.bcn_rep[0] ? "✓" : "✗", g_caps.btm[0] ? "✓" : "✗", g_caps.nbr[0] ? "✓" : "✗",
-		g_caps.bcn_req[1] ? "✓" : "✗", g_caps.bcn_rep[1] ? "✓" : "✗", g_caps.btm[1] ? "✓" : "✗", g_caps.nbr[1] ? "✓" : "✗");
+		g_caps.bcn_req[0] ? "✓" : "✗", g_caps.bcn_rep[0] ? "✓" : "✗", g_caps.btm[0] ? "✓" : "✗", g_caps.nbr[0] ? "✓" : g_caps.btm[0] ? "驅動自動" : "✗",
+		g_caps.bcn_req[1] ? "✓" : "✗", g_caps.bcn_rep[1] ? "✓" : "✗", g_caps.btm[1] ? "✓" : "✗", g_caps.nbr[1] ? "✓" : g_caps.btm[1] ? "驅動自動" : "✗");
 	fprintf(fp, "開機以來：問 %d 次、收到回報 %d 筆、建議 %d 次、換過去 %d 次（回 5G %d 次）、不理會 %d 次、拒絕 %d 次；這一小時建議 %d／%d 次\n",
 		g_st.ask, g_st.rep, g_st.sug, g_st.ok, g_st.back5, g_st.ign, g_st.rej, g_hour_n, TWR_HOUR_MAX);
 	for (i = 0; i < g_nradio; i++)
