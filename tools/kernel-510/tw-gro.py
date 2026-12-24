@@ -305,6 +305,53 @@ edit('net/ipv6/ip6_offload.c',
  ('	ipv6h = ipv6_hdr(skb);\n	__skb_pull(skb, sizeof(*ipv6h));\n	segs = ERR_PTR(-EPROTONOSUPPORT);\n', '	ipv6h = ipv6_hdr(skb);\n	flist = !!(skb_shinfo(skb)->gso_type & SKB_GSO_FRAGLIST);\n	flow = *(__be32 *)ipv6h;\n	hop = ipv6h->hop_limit;\n	__skb_pull(skb, sizeof(*ipv6h));\n	segs = ERR_PTR(-EPROTONOSUPPORT);\n'),
  ('		ipv6h->payload_len = htons(payload_len);\n		skb->network_header', '		ipv6h->payload_len = htons(payload_len);\n		if (flist) {\n			*(__be32 *)ipv6h = flow;\n			ipv6h->hop_limit = hop;\n		}\n		skb->network_header'))
 
+# ---- UDP：不能合併的封包（太短被補零、檢查碼狀態不同）不可以越過同一條連線還沒送出的 ----
+# 上游直接送走這一包、留著前面的，順序就反了（2026-12-24 實測大小混合的 UDP 有 1.7% 亂序）。改成先讓前面的送出去。
+edit('net/ipv4/udp_offload.c',
+ ('static struct sk_buff *udp_gro_receive_segment(struct list_head *head,\n', '''/* padavan-tw：tw-gro.py。同一條連線還留著沒送出的那一串 */
+static struct sk_buff *udp_gro_held(struct list_head *head, struct udphdr *uh)
+{
+	struct sk_buff *p;
+
+	list_for_each_entry(p, head, list) {
+		if (NAPI_GRO_CB(p)->same_flow &&
+		    *(u32 *)&uh->source == *(u32 *)&udp_hdr(p)->source)
+			return p;
+	}
+	return NULL;
+}
+
+static struct sk_buff *udp_gro_receive_segment(struct list_head *head,
+'''),
+ ('''	if (!uh->check) {
+		NAPI_GRO_CB(skb)->flush = 1;
+		return NULL;
+''', '''	if (!uh->check) {
+		NAPI_GRO_CB(skb)->flush = 1;
+		return udp_gro_held(head, uh);
+'''),
+ ('''	if (ulen <= sizeof(*uh) || ulen != skb_gro_len(skb)) {
+		NAPI_GRO_CB(skb)->flush = 1;
+		return NULL;
+''', '''	if (ulen <= sizeof(*uh) || ulen != skb_gro_len(skb)) {
+		NAPI_GRO_CB(skb)->flush = 1;
+		return udp_gro_held(head, uh);
+'''),
+ ('''				if (!pskb_may_pull(skb, skb_gro_offset(skb))) {
+					NAPI_GRO_CB(skb)->flush = 1;
+					return NULL;
+''', '''				if (!pskb_may_pull(skb, skb_gro_offset(skb))) {
+					NAPI_GRO_CB(skb)->flush = 1;
+					return p;
+'''),
+ ('''				    (skb->csum_level != p->csum_level)) {
+					NAPI_GRO_CB(skb)->flush = 1;
+					return NULL;
+''', '''				    (skb->csum_level != p->csum_level)) {
+					NAPI_GRO_CB(skb)->flush = 1;
+					return p;
+'''))
+
 # ---- br0、VLAN 整串往下傳 ----
 edit('net/bridge/br_if.c',
  ('	features = netdev_add_tso_features(features, mask);\n', '	features = netdev_add_tso_features(features, mask);\n	/* padavan-tw：tw-gro.py，串列合併的封包整串交給下面的埠，到實體網卡才拆 */\n	features |= mask & (NETIF_F_FRAGLIST | NETIF_F_GSO_FRAGLIST);\n'))

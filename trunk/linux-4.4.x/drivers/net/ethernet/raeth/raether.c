@@ -229,8 +229,11 @@ static inline void raeth_rx_up(struct napi_struct *napi, struct sk_buff *skb, bo
 		return;
 	}
 	if (skb->ip_summed != CHECKSUM_UNNECESSARY ||
-	    is_multicast_ether_addr(eth_hdr(skb)->h_dest))
+	    is_multicast_ether_addr(eth_hdr(skb)->h_dest)) {
+		/* 這個不合併；先把手上還沒送完的往上送，免得它插到同一條連線前面去（實測 UDP 會亂序） */
+		napi_gro_flush(napi, false);
 		skb->gro_skip = 1;
+	}
 	napi_gro_receive(napi, skb);
 }
 #endif
@@ -1278,21 +1281,21 @@ static irqreturn_t ei_interrupt_napi_rx_only(int irq, void *dev_id)
 	unsigned int reg_int_mask;
 	unsigned long flags;
 
-	if (likely(napi_schedule_prep(&ei_local->napi_rx))) {
-		spin_lock_irqsave(&ei_local->irq_lock, flags);
+	/* padavan-tw：先關中斷再排 NAPI，理由見 raeth_mt7620/raether.c 的 ei_interrupt */
+	spin_lock_irqsave(&ei_local->irq_lock, flags);
 
-		/* Clear RX interrupt status */
-		sys_reg_write(ei_local->fe_rx_int_status, RX_INT_ALL);
+	/* Clear RX interrupt status */
+	sys_reg_write(ei_local->fe_rx_int_status, RX_INT_ALL);
 
-		/* Disable RX interrupt */
-		reg_int_mask = sys_reg_read(ei_local->fe_rx_int_enable);
-		sys_reg_write(ei_local->fe_rx_int_enable,
-			      reg_int_mask & ~(RX_INT_ALL));
+	/* Disable RX interrupt */
+	reg_int_mask = sys_reg_read(ei_local->fe_rx_int_enable);
+	sys_reg_write(ei_local->fe_rx_int_enable,
+		      reg_int_mask & ~(RX_INT_ALL));
 
-		spin_unlock_irqrestore(&ei_local->irq_lock, flags);
+	spin_unlock_irqrestore(&ei_local->irq_lock, flags);
 
+	if (likely(napi_schedule_prep(&ei_local->napi_rx)))
 		__napi_schedule(&ei_local->napi_rx);
-	}
 
 	return IRQ_HANDLED;
 }
@@ -1303,18 +1306,18 @@ static irqreturn_t ei_interrupt_napi(int irq, void *dev_id)
 	struct END_DEVICE *ei_local = netdev_priv(dev);
 	unsigned long flags;
 
-	if (likely(napi_schedule_prep(&ei_local->napi))) {
-		spin_lock_irqsave(&ei_local->irq_lock, flags);
+	/* padavan-tw：先關中斷再排 NAPI，理由見 raeth_mt7620/raether.c 的 ei_interrupt */
+	spin_lock_irqsave(&ei_local->irq_lock, flags);
 
-		/* Disable TX interrupt */
-		sys_reg_write(ei_local->fe_tx_int_enable, 0);
-		/* Disable RX interrupt */
-		sys_reg_write(ei_local->fe_rx_int_enable, 0);
+	/* Disable TX interrupt */
+	sys_reg_write(ei_local->fe_tx_int_enable, 0);
+	/* Disable RX interrupt */
+	sys_reg_write(ei_local->fe_rx_int_enable, 0);
 
-		spin_unlock_irqrestore(&ei_local->irq_lock, flags);
+	spin_unlock_irqrestore(&ei_local->irq_lock, flags);
 
+	if (likely(napi_schedule_prep(&ei_local->napi)))
 		__napi_schedule(&ei_local->napi);
-	}
 
 	return IRQ_HANDLED;
 }

@@ -246,6 +246,12 @@ fill_dev_features(struct net_device *dev)
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5,10,0)
 	dev->features |= NETIF_F_GRO_FRAGLIST;	/* padavan-tw：tw-gro.py */
 	dev->wanted_features |= NETIF_F_GRO_FRAGLIST;
+	/* 百兆網路孔的封包一個一個來（每包約 120 微秒），CPU 處理得比較快，手上永遠只有一包、合併不起來。
+	 * 有流量時改成每 200 微秒收一次；閒著時照樣用中斷，第一包不會等。
+	 * 2026-12-24 實測：不加速轉送的 CPU 用量少約三分之一，等更久沒有更好。
+	 * 執行中可改：/sys/class/net/eth2/gro_flush_timeout（奈秒）、napi_defer_hard_irqs（都寫 0＝照原本） */
+	dev->gro_flush_timeout = 200000;
+	dev->napi_defer_hard_irqs = 2;
 #endif
 }
 
@@ -430,8 +436,11 @@ static inline void raeth_rx_up(struct napi_struct *napi, struct sk_buff *skb, bo
 		return;
 	}
 	if (skb->ip_summed != CHECKSUM_UNNECESSARY ||
-	    is_multicast_ether_addr(eth_hdr(skb)->h_dest))
+	    is_multicast_ether_addr(eth_hdr(skb)->h_dest)) {
+		/* 這個不合併；先把手上還沒送完的往上送，免得它插到同一條連線前面去（實測 UDP 會亂序） */
+		napi_gro_flush(napi, false);
 		skb->gro_skip = 1;
+	}
 	napi_gro_receive(napi, skb);
 }
 #endif
@@ -775,20 +784,22 @@ ei_interrupt(int irq, void *dev_id)
 	ei_local = netdev_priv(dev);
 
 #if defined (CONFIG_RAETH_NAPI)
-	if (napi_schedule_prep(&ei_local->napi)) {
-		/* disable all interrupts */
+	/* padavan-tw：不管排不排得進去都先關中斷。NAPI 也可能由計時器排進去（gro_flush_timeout），那時中斷還開著；
+	 * 只在排得進去時才關的話，中斷會一直重複觸發，單核心就卡死在這裡（2026-12-24 小米 Mini 實測當機）。
+	 * 排不進去時 napi_schedule_prep 會記下來，NAPI 會再跑一輪，結束時把中斷打開。 */
+	/* disable all interrupts */
 #if (FE_INT_INIT_VALUE != 0)
-		sysRegWrite(FE_INT_ENABLE, 0);
+	sysRegWrite(FE_INT_ENABLE, 0);
 #endif
 #if defined (FE_INT_ENABLE2) && (FE_INT_INIT2_VALUE != 0)
-		sysRegWrite(FE_INT_ENABLE2, 0);
+	sysRegWrite(FE_INT_ENABLE2, 0);
 #endif
 #if defined (CONFIG_RAETH_QDMA)
-		sysRegWrite(QFE_INT_ENABLE, 0);
+	sysRegWrite(QFE_INT_ENABLE, 0);
 #endif
-		/* enter to NAPI poll mode */
+	/* enter to NAPI poll mode */
+	if (napi_schedule_prep(&ei_local->napi))
 		__napi_schedule(&ei_local->napi);
-	}
 
 #else /* !CONFIG_RAETH_NAPI */
 
