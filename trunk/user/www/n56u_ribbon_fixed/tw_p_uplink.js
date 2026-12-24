@@ -45,11 +45,24 @@ function ul_now() {
 }
 
 /* ---------- 搜尋 ---------- */
+/* Wi-Fi 關著的頻段沒辦法搜尋 */
+function ul_off(p) { return NV[p + '_radio'] == '0'; }
+function ul_alloff() { return ul_off('rt') && (!ul_has5() || ul_off('wl')); }
+function ul_offbox(why) {
+	return '<div class="tw-note tw-s-warn"><b>這台的 Wi-Fi 是關的，' + why + '。</b><div class="tw-actions" style="margin-top:8px">' +
+		TW.button('打開 Wi-Fi', { small: true, primary: true, icon: 'wifi', onclick: 'ul_radio_on()' }) + '</div></div>';
+}
+function ul_radio_on() {
+	TW.apply({ sid: 'WLANConfig11b;' + (ul_has5() ? 'WLANConfig11a;' : ''), fields: ul_has5() ? { rt_radio_x: '1', wl_radio_x: '1' } : { rt_radio_x: '1' }, title: '打開這台的 Wi-Fi？',
+		impacts: ['約 30 秒後打開，附近會看到這台原本的 Wi-Fi 名稱', '頁面重新整理後會自動搜尋'], ok: '打開' })
+		.then(function (y) { if (y) try { sessionStorage.setItem('tw_scan', '1'); } catch (e) {} });
+}
 function ul_scan() {
-	UL.list = []; UL.err = 0; UL.scanning = 2; UL.idle = false;
+	var bands = [2, 5].filter(function (b) { return !ul_off(b == 5 ? 'wl' : 'rt') && (b == 2 || ul_has5()); });
+	UL.list = []; UL.err = 0; UL.scanning = UL.bands = bands.length; UL.idle = false;
 	ul_keep(); ul_nets(); ul_draw();
 	/* 一次一個頻段（約 6 秒）：2.4G 先回來就先顯示 */
-	ul_scan1(2).then(function () { return ul_scan1(5); });
+	bands.reduce(function (p, b) { return p.then(function () { return ul_scan1(b); }); }, Promise.resolve());
 }
 function ul_scan1(b) {
 	return TW.api('apscan', { b: b }).then(function (r) {
@@ -114,6 +127,7 @@ function ul_draw() {
 	var U = TW, n = UL.nets, busy = UL.scanning > 0, h = '';
 	if (!U.$('ul-pick')) return;
 	h += '<p class="tw-lead">' + (UL.how == 'wire' ? '用來統一名稱，手機走動時才會自動換到比較近的 AP。這台原本的名稱就好的話，可以不選。' : '只要選名稱。頻道會自動找，主路由器換頻道也會自動跟上。') + '</p>';
+	if (ul_alloff()) return U.set('ul-pick', h + ul_offbox('所以搜尋不到附近的 Wi-Fi'));
 	if (UL.manual) h += '<div class="tw-ap-form"><div class="tw-field"><label for="ul-ssid">Wi-Fi 名稱（大小寫要一樣）</label><input type="text" id="ul-ssid" maxlength="32" value="' + U.esc(UL.pick || '') + '"></div>' + ul_form(null) + '</div>';
 	else {
 		h += '<div class="tw-ap-scan" role="radiogroup" aria-label="附近的 Wi-Fi">' + n.map(function (a, i) {
@@ -125,7 +139,8 @@ function ul_draw() {
 		}).join('') + '</div>';
 		if (busy) h += U.stateBox('loading', n.length ? '還在搜尋 5G…' : '搜尋附近的 Wi-Fi，約 15 秒');
 		else if (UL.idle) h += '<p>目前設定的是 <b>' + U.esc(UL.pick) + '</b>。要換別的 Wi-Fi 再搜尋；搜尋時網路會頓幾秒。</p>';
-		else if (!n.length) h += U.stateBox('error', UL.err > 1 ? '搜尋失敗，請再試一次' : '附近沒有找到 Wi-Fi');
+		else if (!n.length) h += U.stateBox('error', UL.err >= UL.bands ? '搜尋失敗，請再試一次' : '附近沒有找到 Wi-Fi');
+		if (!busy && !UL.idle && ul_has5() && (ul_off('rt') || ul_off('wl'))) h += '<p class="tw-small tw-muted">這台的 ' + (ul_off('wl') ? '5G' : '2.4G') + ' 是關的，只搜尋了 ' + (ul_off('wl') ? '2.4G' : '5G') + '。</p>';
 	}
 	h += '<div class="tw-actions">' + (UL.manual ? U.button('回到清單', { small: true, onclick: 'ul_man(false)' }) : U.button(UL.idle ? '搜尋附近的 Wi-Fi' : '重新搜尋', { small: true, icon: 'restart', disabled: busy, onclick: 'ul_scan()' }) + U.button('手動輸入名稱', { small: true, onclick: 'ul_man(true)' })) +
 		(!UL.manual && !busy && UL.hidden ? '<span class="tw-small tw-muted">另有 ' + UL.hidden + ' 個隱藏名稱的網路沒列出</span>' : '') + '</div>';
@@ -156,7 +171,8 @@ function ul_apply() {
 	lock = a ? a.lock : psk !== '';
 	want = wifi || !!ssid;
 	if (want) {
-		if (!ssid) e = UL.manual ? '請輸入 Wi-Fi 名稱' : '請先選主路由器的 Wi-Fi';
+		if (wifi && ul_alloff()) e = '要用 Wi-Fi 接回主路由器，先打開這台的 Wi-Fi';
+		else if (!ssid) e = UL.manual ? '請輸入 Wi-Fi 名稱' : '請先選主路由器的 Wi-Fi';
 		else if (ul_bytes(ssid) > 32) e = 'Wi-Fi 名稱太長';
 		else if (lock && psk !== null && (psk.length < 8 || psk.length > 63)) e = 'Wi-Fi 密碼要 8 到 63 個字';
 		else if (psk && /[^\x20-\x7e]/.test(psk)) e = '密碼只能用英文字母、數字與一般符號';
