@@ -60,6 +60,8 @@ var NV = {
 	mod_auto_last: "<% nvram_get_x("", "tw_mod_auto_last"); %>",
 	mod_mac: "<% nvram_get_x("", "tw_mod_mac"); %>",
 	wan_mac: "<% nvram_get_x("", "wan_hwaddr"); %>",
+	rt_radio: "<% nvram_get_x("", "rt_radio_x"); %>",
+	wl_radio: "<% nvram_get_x("", "wl_radio_x"); %>",
 	rt_mode: "<% nvram_get_x("", "rt_mode_x"); %>",
 	wl_mode: "<% nvram_get_x("", "wl_mode_x"); %>",
 	rt_wisp: "<% nvram_get_x("", "rt_sta_wisp"); %>",
@@ -74,6 +76,9 @@ var NV = {
 	lan_ip: "<% nvram_get_x("", "lan_ipaddr"); %>"
 };
 </script>
+<script type="text/javascript" src="/tw_p_uplink.js"></script>
+<script type="text/javascript" src="/tw_p_wifiwan.js"></script>
+<script type="text/javascript" src="/tw_p_backup.js"></script>
 <script type="text/javascript" src="/tw_p_internet.js"></script>
 </head>
 

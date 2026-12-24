@@ -1,6 +1,6 @@
 /*
  * padavan-tw：斷線自動處理（docs/WAN-BACKUP.md）：依序修網路線（重新連線、重開 ONU、重開路由器），背後一直監控網路線恢復了沒、一直找手機熱點
- * 放在「怎麼上網」頁。判斷與動作都在 rc 的 tw_wanbk.c。
+ * 放在「網際網路」頁的「網路線斷了怎麼辦」。判斷與動作都在 rc 的 tw_wanbk.c。
  * 狀態與名單從 /tw_api.asp?q=wanbk 讀，修改用 POST /tw_bk_api.cgi；密碼只寫不讀，頁面拿不到已存的密碼。
  */
 var BK = { r: null, scan: null };
@@ -9,7 +9,7 @@ var BK_MAX = 8;
 function bk_min(s) { return s < 60 ? '不到 1 分鐘' : Math.floor(s / 60) + ' 分鐘'; }
 function bk_busy() { return BK.r && BK.r.on && /^(search|up|back|verify)$/.test(BK.r.state); }
 
-function bk_load() { return TW.api('wanbk').then(function (r) { var b = BK.r && BK.r.state; BK.r = r; if (r && r.state != b && WW.how == 'wire') ww_render(); else bk_draw(); ww_status(); }); }
+function bk_load() { return TW.api('wanbk').then(function (r) { BK.r = r; bk_draw(); in_status(); }); }
 
 /* 頁面最上面的結論：備援動作中才蓋過原本的「正在用網路線上網」 */
 function bk_now() {
@@ -37,7 +37,7 @@ function bk_steps(r) {
 }
 
 function bk_card() {
-	return TW.card({ title: '網路線斷了怎麼辦', bodyId: 'bk-body', body: '' });
+	return TW.card({ id: 'backup', title: '網路線斷了怎麼辦', bodyId: 'bk-body', body: '' });
 }
 function bk_sel(id, v, l, js) {
 	return '<select id="' + id + '"' + (js ? ' onchange="' + js + '"' : '') + '>' + l.map(function (o) { return '<option value="' + o[0] + '"' + (v == o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>';
@@ -74,6 +74,7 @@ function bk_draw() {
 	h = '<label class="tw-switch"><input type="checkbox" id="bk-on"' + (r.on ? ' checked' : '') + ' onchange="bk_toggle(this.checked)"><span class="tw-track"></span>斷線自動處理</label>' +
 		'<p class="tw-lead">確認斷線後，路由器依序修網路線，背後同時監控恢復了沒、也找手機，哪個先通就用哪個。平常有網路時不動作，也不搜尋 Wi-Fi。</p>';
 	if (r.on && r.na) h += '<div class="tw-note tw-s-info">現在不是用網路線上網，所以先不動作。換回網路線後會自動開始。</div>';
+	if (r.on && r.sw.phone && ul_alloff()) h += ul_offbox('斷線時接不上手機熱點');
 	if (r.on) h += '<h4 class="tw-bk-t">修網路線<small>一次做一件，沒好才換下一個</small></h4><ul class="tw-bk-sec">' +
 		bk_sec('wire', '重新連線', '馬上', '先掛斷重撥，1 分鐘沒好再把網路孔關掉重開。') +
 		bk_sec('onu', '重開 ONU', o.after + ' 分鐘後', o.ok ? '用智慧插座關 ' + o.off + ' 秒再打開，最多等 ' + o.wait + ' 分鐘開機。一次斷線最多 ' + o.max + ' 次。' : '要有 Shelly、Tasmota 插座或 Home Assistant，讓 ONU 接在上面。打開後先設定。', o.ok || o.test == 'run' ? bk_plug(r) : '') +
@@ -150,6 +151,7 @@ function bk_edit(i) {
 }
 function bk_near() {
 	var U = TW;
+	if (ul_alloff()) return U.set('bk-near', '<div class="tw-help">這台的 Wi-Fi 是關的，沒辦法搜尋，請直接輸入名稱。</div>');
 	U.set('bk-near', U.stateBox('loading', '搜尋附近的 Wi-Fi，約 10 秒'));
 	Promise.all([U.api('apscan', { b: 2 }), U.api('apscan', { b: 5 })]).then(function (rs) {
 		var seen = {}, l = [];
