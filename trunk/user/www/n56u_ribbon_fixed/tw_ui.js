@@ -604,7 +604,7 @@ var TW = (function () {
 		if (basePending) return basePending;
 		basePending = getText('/tw_status.asp' + (scenario ? '?scenario=' + encodeURIComponent(scenario) : '')).then(function (t) {
 			var names = ['wanlink_status', 'wanlink_etherlink', 'wanlink_uptime', 'wanlink_dltime', 'wanlink_type', 'wanlink_ip4_wan', 'wanlink_gw4_wan',
-				'wanlink_ip4_man', 'wanlink_ip6_wan', 'wanlink_dns', 'wanlink_bytes_rx', 'wanlink_bytes_tx', 'nf_conntrack_count', 'kuroshio_status'];
+				'wanlink_ip4_man', 'wanlink_ip6_wan', 'wanlink_dns', 'wanlink_usbphone', 'wanlink_bytes_rx', 'wanlink_bytes_tx', 'nf_conntrack_count', 'kuroshio_status'];
 			var body = t + '\n;return {' + names.map(function (n) { return n + ': (typeof ' + n + ' == "function") ? ' + n + '() : null'; }).join(',') +
 				', sys: typeof tw_sys != "undefined" ? tw_sys : null, clients: typeof tw_clients != "undefined" ? tw_clients : [],' +
 				' wl: typeof tw_wl != "undefined" ? tw_wl : {}, wl2: typeof tw_wl2 != "undefined" ? tw_wl2 : {}, dhcp_static: typeof tw_dhcp_static != "undefined" ? tw_dhcp_static : [],' +
@@ -686,6 +686,7 @@ var TW = (function () {
 					ip6: b.wanlink_ip6_wan || '',
 					dns: b.wanlink_dns ? String(b.wanlink_dns).split(/<br\s*\/?>|\s+/i).filter(Boolean) : [],  // 韌體用 <br/> 分隔（舊頁面直接當 HTML 顯示）
 					uptime_s: b.wanlink_uptime || 0,
+					usb_phone: b.wanlink_usbphone || 0,	/* 1＝插了手機但沒開 USB 網路共用、2＝iPhone */
 					usb_drop: b.nv.usb_drop || '',	/* 手機 USB 線斷線次數（usb_modem.c） */
 					up_s: b.sys && b.sys.uptime ? (b.sys.uptime.days || 0) * 86400 + (b.sys.uptime.hours || 0) * 3600 + (b.sys.uptime.minutes || 0) * 60 + 59 : 0,
 					rx_kbps: b.rx_kbps == null ? null : b.rx_kbps,

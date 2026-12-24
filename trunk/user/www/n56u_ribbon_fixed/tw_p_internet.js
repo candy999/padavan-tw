@@ -102,9 +102,12 @@ function in_status(r) {
 	if (r.dns && r.dns.length) sub.push('業者 DNS ' + r.dns.join('、'));
 	var h = U.conclusion({ state: st, title: t, sub: U.esc(sub.join(' · ')) });
 	if (!r.connected && r.last_error) h += '<div class="tw-note tw-s-bad"><b>原因：</b>' + U.esc(r.last_error) + '<br>檢查下面的帳號密碼；如果剛改過，按「重新連線」。</div>';
-	else if (!r.connected && in_usb() && !/USB/.test(r.proto_label || '')) h += '<div class="tw-note tw-s-bad">沒看到手機的網路，網路線也沒有連線。確認手機插在 USB 孔、「USB 網路共用」有打開；剛接上要等約 10 秒。</div>';
+	else if (!r.connected && in_usb() && !r.usb_phone && !/USB/.test(r.proto_label || '')) h += '<div class="tw-note tw-s-bad">沒看到手機的網路，網路線也沒有連線。確認手機插在 USB 孔、「USB 網路共用」有打開；剛接上要等約 10 秒。</div>';
 	else if (!r.connected && in_wisp()) h += '<div class="tw-note tw-s-bad">還沒接上 Wi-Fi「' + U.esc(in_wisp()) + '」。<a href="tw_wifiwan.asp">檢查密碼或換一個</a></div>';
 	else if (!r.connected) h += '<div class="tw-note tw-s-bad">先確認網路線接在路由器的 WAN 孔、數據機燈號正常；PPPoE 請檢查帳號密碼。</div>';
+	if (in_usb() && r.usb_phone == 1) h += '<div class="tw-note tw-s-warn"><b>手機有插著，但沒有打開「USB 網路共用」。</b>Android 斷線久一點會自己關掉，到手機重新打開就好。' +
+		'<br>想讓它一插上就自動分享：手機打開「開發人員選項」，把「預設 USB 設定」改成「USB 網路共用」。</div>';
+	else if (in_usb() && r.usb_phone == 2) h += '<div class="tw-note tw-s-warn">插的是 iPhone，不支援 USB 分享。</div>';
 	var drop = in_usb() ? in_usb_drops(r) : 0;
 	if (drop) h += '<div class="tw-note tw-s-warn"><b>手機的 USB 線不穩：</b>10 分鐘內斷了 ' + drop + ' 次，通常是線或接頭接觸不良。路由器每次都會自動接回，但還是建議換一條可以傳資料的短線。</div>';
 	if (r.man_conflict) h += '<div class="tw-note tw-s-warn"><b>數據機給的位址跟家裡區網同一段：</b>數據機發給這台 ' + U.esc(r.man_conflict.ip) + '，區網也是 ' + U.esc(r.man_conflict.lan) + '，所以這個位址沒有套用。' +

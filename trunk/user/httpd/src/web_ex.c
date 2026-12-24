@@ -1542,6 +1542,48 @@ Internet connection status code:
 #define INET_STATE_NO_DGW		8
 #define INET_STATE_SUBNETS_CONFLICT	9
 
+/*
+ * padavan-tw：USB 孔接了手機，但手機沒有打開「USB 網路共用」（Android 斷線久一點會自己關掉）
+ * 0＝沒有手機，或已經在分享；1＝有手機沒分享；2＝iPhone（不支援）
+ */
+static int
+usb_phone_state(void)
+{
+	int phone = 0, net = 0;
+#if defined (USE_USB_SUPPORT)
+	DIR *dir;
+	struct dirent *de;
+
+	if (!(dir = opendir("/sys/bus/usb/devices")))
+		return 0;
+	while ((de = readdir(dir))) {
+		static const char *names[] = { "bInterfaceClass", "bInterfaceSubClass", "../idVendor" };
+		char path[128], v[3][8];
+		int i;
+
+		if (!strchr(de->d_name, ':') || strlen(de->d_name) > 32)
+			continue;
+		for (i = 0; i < 3; i++) {
+			FILE *fp;
+			v[i][0] = 0;
+			snprintf(path, sizeof(path), "/sys/bus/usb/devices/%s/%s", de->d_name, names[i]);
+			if ((fp = fopen(path, "r"))) {
+				if (!fgets(v[i], sizeof(v[i]), fp))
+					v[i][0] = 0;
+				fclose(fp);
+			}
+			v[i][strcspn(v[i], "\r\n")] = 0;
+		}
+		if (!strcmp(v[0], "e0") || !strcmp(v[0], "02"))
+			net = 1;
+		else if (!strcmp(v[0], "06") || (!strcmp(v[0], "ff") && !strcmp(v[1], "42")))
+			phone = strcmp(v[2], "05ac") ? 1 : 2;
+	}
+	closedir(dir);
+#endif
+	return net ? 0 : phone;
+}
+
 static int
 wanlink_hook(int eid, webs_t wp, int argc, char **argv)
 {
@@ -1884,6 +1926,7 @@ wanlink_hook(int eid, webs_t wp, int argc, char **argv)
 		strcpy(wan_dns, "---");
 
 	websWrite(wp, "function wanlink_status() { return %d;}\n", status_code);
+	websWrite(wp, "function wanlink_usbphone() { return %d;}\n", usb_phone_state());
 	websWrite(wp, "function wanlink_etherlink() { return '%s';}\n", etherlink);
 	websWrite(wp, "function wanlink_apclilink() { return '%s';}\n", apclilink);
 	websWrite(wp, "function wanlink_uptime() { return %ld;}\n", wan_uptime);
