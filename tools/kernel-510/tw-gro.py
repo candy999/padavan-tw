@@ -223,6 +223,18 @@ static inline bool tcp_flist_dev(const struct net_device *dev)
 
 # ---- Wi-Fi 收進來的封包 ----
 edit('net/core/dev.c',
+ # process_backlog 合併完的要直接往上送。照原本會再做一次 RPS，又排回 backlog，一直繞圈（2026-12-24 CR6608 實測 Wi-Fi 完全不通）
+ ('''	netif_receive_skb_list_internal(&napi->rx_list);
+	INIT_LIST_HEAD(&napi->rx_list);
+''', '''	if (!napi->dev) {	/* padavan-tw：tw-gro.py。只有 backlog 沒有 dev；這裡已經分散過了 */
+		rcu_read_lock();
+		__netif_receive_skb_list(&napi->rx_list);
+		rcu_read_unlock();
+	} else {
+		netif_receive_skb_list_internal(&napi->rx_list);
+	}
+	INIT_LIST_HEAD(&napi->rx_list);
+'''),
  ('static int process_backlog(struct napi_struct *napi, int quota)\n{\n', '''/* padavan-tw：tw-gro.py。Wi-Fi 驅動用 netif_rx 送上來的封包也成批處理；只合併佇列裡已經到的，不等 */
 extern int tw_wifi_gro;
 
@@ -230,6 +242,9 @@ static inline bool backlog_gro_ok(const struct sk_buff *skb)
 {
 	return READ_ONCE(tw_wifi_gro) && skb->dev->wireless_handlers &&
 	       !is_multicast_ether_addr(eth_hdr(skb)->h_dest) &&
+#ifdef CONFIG_NET_RX_BUSY_POLL
+	       skb->napi_id < MIN_NAPI_ID &&	/* 驅動已經在自己的 NAPI 裡合併過，分散（RPS）過來的不再做一次 */
+#endif
 	       !skb_is_gso(skb) && !skb_has_frag_list(skb);
 }
 
