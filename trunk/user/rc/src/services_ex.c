@@ -463,6 +463,12 @@ start_dns_dhcpd(int is_ap_mode)
 		fprintf(fp, "dhcp-range=set:%s,%s,%s,%s,%d\n",
 			DHCPD_RANGE_DEF_TAG, dhcp_start, dhcp_end, netmask, nvram_get_int("dhcp_lease"));
 		
+		/* padavan-tw：中華電信 MOD 機上盒要直接跟中華電信拿位址，路由器不能搶著發（tw_mod.c 會轉送它的封包） */
+		if (!is_ap_mode && nvram_get_int("tw_mod_auto") == 1 && access("/usr/bin/tw-modbr", X_OK) == 0) {
+			fprintf(fp, "dhcp-vendorclass=set:twmod,CHT-\n");
+			fprintf(fp, "dhcp-ignore=tag:twmod\n");
+		}
+		
 		/* GATEWAY */
 		gw = nvram_safe_get("dhcp_gateway_x");
 		if (!is_valid_ipv4(gw))

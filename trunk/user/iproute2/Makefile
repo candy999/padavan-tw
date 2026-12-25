@@ -12,6 +12,6 @@ $(eval $(call BuildPackage,iproute2))
 romfs:
 	$(INSTALL_DIR) $(ROMFSDIR)/bin
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/ip/ip $(ROMFSDIR)/bin/ip
-ifeq ($(CONFIG_FIRMWARE_INCLUDE_SQM),y)
+ifneq ($(filter y,$(CONFIG_FIRMWARE_INCLUDE_SQM) $(CONFIG_FIRMWARE_INCLUDE_IFB)),)
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/tc/tc $(ROMFSDIR)/bin/tc
 endif

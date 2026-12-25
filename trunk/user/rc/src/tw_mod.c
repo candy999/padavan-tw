@@ -16,6 +16,10 @@
  *      - 那個孔上還有別的裝置（機上盒接在另一台 AP、分享器或交換器後面）→ 不設。設了會把整條線接到 WAN，
  *        後面的 AP 和裝置全部離開區網（2026-12-25 用小米 Mini 接在 CR6608 後面時發現）
  *      每個動作要連續兩次（間隔 30 秒）看到才做，做完冷卻 2 分鐘；每次都寫系統記錄
+ *   4. 5.10 的 MT7621 機型（有 /usr/bin/tw-modbr）改用「只轉送機上盒」：不用把整個孔改成 MOD 專用，
+ *      認出機上盒之後，路由器只把它的封包橋接到 WAN。插哪個孔、接在交換器或另一台 AP 後面都可以，外線也不用重連。
+ *      已經設好 MOD 專用孔、機上盒也在那個孔上的不動；它換了孔、或專用孔改接別的裝置，才取消專用孔改成這個做法。
+ *      有設 WAN VLAN（vlan_filter）時不用，照舊走專用孔
  * 使用者在後台手動改成「沒有接 MOD」時，後台會清掉記得的機上盒（不再自動設回來）。AP 模式不動作。
  * 交換器埠號與 LAN 孔的對應依機型（核心設定 CONFIG_RAETH_ESW_PORT_LANn，cflags.mk 傳進來）。
  */
@@ -43,6 +47,7 @@
 #define TWMOD_ARL	1
 #endif
 
+#define TWMOD_SOFT_BIN	"/usr/bin/tw-modbr"
 #define TWMOD_PORTS	4		/* wan_stb_x 1～4 對應 LAN1～LAN4 */
 #define TWMOD_MAXMAC	4
 #define TWMOD_ABSENT	600		/* MOD 孔上有別的裝置、機上盒這麼久沒出現就取消 */
@@ -54,6 +59,55 @@ static int twmod_fd = -1;
 static int twmod_tick;
 static time_t twmod_cool_until, twmod_on_mod_at;
 static int twmod_pend_act, twmod_pend_port;	/* 等第二次確認的動作 */
+
+static char twmod_soft_key[96];		/* 目前套用的機上盒與群播設定；空字串＝沒有套用 */
+
+/* 這台能不能「只轉送機上盒」（tw-modbr）。結果不會變，只問一次 */
+static int
+twmod_soft_ok(void)
+{
+	static int ok = -1;
+
+	if (ok < 0)
+		ok = (access(TWMOD_SOFT_BIN, X_OK) == 0 && system(TWMOD_SOFT_BIN " ok") == 0);
+	return ok && nvram_get_int("vlan_filter") != 1;
+}
+
+/* on＝1：讓轉送規則跟記得的機上盒一致（沒變、規則也還在就什麼都不做）；on＝0：拿掉 */
+static void
+twmod_soft_sync(int on)
+{
+	static int tick;
+	char key[96], cmd[160];
+
+	key[0] = 0;
+	if (on && *nvram_safe_get("tw_mod_mac"))
+		snprintf(key, sizeof(key), "%s|%d|%d", nvram_safe_get("tw_mod_mac"),
+			nvram_get_int("mr_enable_x"), nvram_get_int("udpxy_enable_x"));
+	if (strcmp(key, twmod_soft_key) == 0) {
+		if (!key[0] || ++tick < 6)
+			return;
+		tick = 0;		/* 每分鐘看一次規則還在不在 */
+		if (system(TWMOD_SOFT_BIN " check") == 0)
+			return;
+	}
+	tick = 0;
+	if (!key[0]) {
+		system(TWMOD_SOFT_BIN " off");
+		twmod_soft_key[0] = 0;
+		nvram_set_temp("tw_mod_soft", "1");
+		logmessage("MOD", "%s", "停止轉送 MOD 機上盒");
+		return;
+	}
+	snprintf(cmd, sizeof(cmd), TWMOD_SOFT_BIN " on %s", nvram_safe_get("tw_mod_mac"));
+	if (system(cmd) == 0) {
+		strcpy(twmod_soft_key, key);
+		nvram_set_temp("tw_mod_soft", "2");
+		logmessage("MOD", "%s", "開始轉送 MOD 機上盒：插哪個 LAN 孔、接在交換器後面都可以");
+	} else {
+		twmod_soft_key[0] = 0;	/* 10 秒後再試 */
+	}
+}
 
 static int
 twmod_enabled(void)
@@ -323,7 +377,7 @@ tw_mod_check(void)
 {
 	unsigned char buf[1600], mac[6];
 	char vendor[48], mac12[16];
-	int n, cur;
+	int n, cur, soft;
 #if defined (TWMOD_ARL)
 	char msg[200], other_mac[16] = {0};
 	unsigned int ports = 0, shared = 0;
@@ -334,8 +388,13 @@ tw_mod_check(void)
 	if (!twmod_enabled()) {
 		if (twmod_fd >= 0)
 			twmod_close();
+		if (twmod_soft_key[0])
+			twmod_soft_sync(0);
 		return;
 	}
+	soft = twmod_soft_ok();
+	if (!*nvram_safe_get("tw_mod_soft"))
+		nvram_set_temp("tw_mod_soft", soft ? "1" : "0");	/* 後台依這個顯示：0 不支援、1 支援、2 轉送中 */
 	cur = nvram_get_int("wan_stb_x");
 	if (cur < 0 || cur > TWMOD_PORTS)
 		return;		/* 原始頁面設了兩個以上的孔：不動 */
@@ -353,8 +412,8 @@ tw_mod_check(void)
 			if (!twmod_known(mac12)) {
 				twmod_remember(mac12);
 				nvram_commit();
-				logmessage("MOD", "認出中華電信 MOD 機上盒（%s，%02X:%02X:%02X:%02X:%02X:%02X），找它接在哪個孔", vendor,
-					mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+				logmessage("MOD", "認出中華電信 MOD 機上盒（%s，%02X:%02X:%02X:%02X:%02X:%02X）%s", vendor,
+					mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], soft && cur == 0 ? "" : "，找它接在哪個孔");
 				twmod_tick = 2;		/* 下一次就查 MAC 表 */
 			}
 		}
@@ -362,8 +421,16 @@ tw_mod_check(void)
 
 	/* WAN 孔沒插線（例如這台用 LAN 孔接在主路由器後面當交換器用）：機上盒要走的是主路由器，
 	 * 在這裡設專用孔或轉送會把它送進沒接線的 WAN。已經在用的不動，WAN 線暫時鬆脫不會來回切 */
-	if (cur == 0 && !nvram_get_int("link_wan"))
+	if (cur == 0 && !nvram_get_int("link_wan") && !twmod_soft_key[0])
 		return;
+
+	/* 沒有 MOD 專用孔：只轉送機上盒就好。有專用孔時不能同時開（電視群播會從 WAN 再送進區網） */
+	if (soft && cur == 0) {
+		twmod_soft_sync(1);
+		return;
+	}
+	if (twmod_soft_key[0])
+		twmod_soft_sync(0);
 
 #if defined (TWMOD_ARL)
 	/* 2. 每 30 秒查 MAC 表，追蹤記得的機上盒 */
@@ -403,6 +470,12 @@ tw_mod_check(void)
 	if (ports & (1u << cur)) {
 		twmod_on_mod_at = now;		/* 機上盒在 MOD 孔上：正常 */
 		twmod_pend_act = 0;
+		return;
+	}
+	if (soft && ports) {
+		/* 不在專用孔上（換了孔，或接到交換器後面、同時出現在別的孔）：改用只轉送機上盒 */
+		if (twmod_confirm(2, 0))
+			twmod_set(0, "MOD 機上盒不在專用孔上，改成只轉送機上盒：插哪個 LAN 孔、接在交換器後面都可以");
 		return;
 	}
 	if (stb && stb != cur && !twmod_is_shared(stb, shared)) {
