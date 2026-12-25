@@ -66,6 +66,6 @@ CONFIG_IP_SET_HASH_MAC=m
 CONFIG_IP_SET_HASH_NET=m
 CONFIG_NETFILTER_XT_SET=m
 CONFIG_ADVISE_SYSCALLS=y
-# 壓縮記憶體：做成模組，nvram tw_zram=1 才載入（/usr/bin/tw-zram）
+# 壓縮記憶體：做成模組，要用才載入（rc 的 tw_zram.c、/usr/bin/tw-zram）
 CONFIG_ZSMALLOC=m
 CONFIG_ZRAM=m
