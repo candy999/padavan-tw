@@ -212,6 +212,10 @@ void tw_ap_try_check(void);
 void tw_zram_check(void);
 void tw_zram_apply(void);
 
+/* net_lan.c：交換器群播過濾 */
+void tw_igmp_hw_apply(void);
+void tw_igmp_hw_check(void);
+
 /* tw_mod.c */
 void tw_mod_check(void);
 /* tw_migrate.c */

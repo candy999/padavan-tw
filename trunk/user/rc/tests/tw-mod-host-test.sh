@@ -84,7 +84,7 @@ int main(int argc, char **argv)
 		nvram_set("tw_mod_auto", "0"); run(20); soft("關掉自動：停止轉送", 0, 1);
 		reset(3); table = STB("--1- ----"); run(900); want("原本就有專用孔而且正常：不動", 3); soft("專用孔時不轉送", 0, 0);
 		table = STB("1--- ----") PC("1--- ----", "149"); run(120); want("換到 LAN1 的交換器後面：取消專用孔", 0); soft("改成轉送", 1, 1);
-		reset(0); soft_on = soft_calls = 0; nvram_set_int("link_wan", 0); run(600); soft("WAN 沒插線（用 LAN 孔接在主路由器後面）：不轉送", 0, 0); want("也不設專用孔", 0);
+		nvram_set("tw_mod_auto", "0"); run(20); reset(0); soft_on = soft_calls = 0; nvram_set_int("link_wan", 0); run(600); soft("WAN 沒插線（用 LAN 孔接在主路由器後面）：不轉送", 0, 0); want("也不設專用孔", 0);
 		nvram_set_int("link_wan", 1); run(20); soft("插上 WAN：開始轉送", 1, 1);
 		nvram_set_int("link_wan", 0); run(120); soft("轉送中 WAN 線鬆脫：不來回切", 1, 0);
 		return bad;

@@ -676,6 +676,7 @@ watchdog_on_timer(void)
 	tw_apcli_keep();
 	tw_ap_try_check();
 	tw_mod_check();
+	tw_igmp_hw_check();
 	tw_pause_check();
 	tw_wdt_check();
 	tw_lan_wd_check();
