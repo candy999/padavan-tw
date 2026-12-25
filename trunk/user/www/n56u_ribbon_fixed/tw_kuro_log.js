@@ -1,5 +1,5 @@
 /*
- * padavan-tw：黑潮 DNS 的「日誌」分頁（移植自 LuCI log.js，GPL-3.0-or-later，跟到 3.6.9）：
+ * padavan-tw：黑潮 DNS 的「日誌」分頁（移植自 LuCI log.js，GPL-3.0-or-later，跟到 3.6.10）：
  * 「出問題了」標記、查詢紀錄（篩選、一鍵複製給 AI）、執行紀錄、帶金鑰的除錯網址。
  * 網域、來源、規則、附註都是外來的文字：一律 esc，當純文字顯示
  */
