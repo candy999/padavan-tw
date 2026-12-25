@@ -2566,6 +2566,28 @@ wol_action_hook(int eid, webs_t wp, int argc, char **argv)
 	return 0;
 }
 
+/* padavan-tw：正在走加速的連線數（首頁用）。沒開該加速時回 -1 */
+static int
+tw_accel_count(int hw)
+{
+	FILE *fp;
+	char line[160];
+	int n = -1, on, off;
+	const char *p;
+
+	fp = fopen(hw ? "/sys/module/hw_nat/parameters/tw_bound" : "/sys/fast_classifier/debug_info", "r");
+	if (!fp)
+		return -1;
+	if (fgets(line, sizeof(line), fp)) {
+		if (hw)
+			n = (atoi(line) + 1) / 2;	/* 兩個方向各一條 */
+		else if ((p = strstr(line, " offloaded=")) != NULL && sscanf(p, " offloaded=%d done=%d", &on, &off) == 2)
+			n = on > off ? on - off : 0;
+	}
+	fclose(fp);
+	return n;
+}
+
 static int
 nf_values_hook(int eid, webs_t wp, int argc, char **argv) 
 {
@@ -2585,6 +2607,7 @@ nf_values_hook(int eid, webs_t wp, int argc, char **argv)
 	}
 	
 	websWrite(wp, "function nf_conntrack_count() { return '%s';}\n", nf_count);
+	websWrite(wp, "function tw_accel_conn() { return [%d,%d];}\n", tw_accel_count(0), tw_accel_count(1));
 	
 	return 0;
 }

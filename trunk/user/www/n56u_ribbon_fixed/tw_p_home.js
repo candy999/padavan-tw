@@ -143,10 +143,13 @@ function hm_router(r) {
 	var cpuSt = r.cpu_pct > 90 ? 'bad' : (r.cpu_pct > 75 ? 'warn' : '');
 	var memSt = r.mem_used_pct > 90 ? 'bad' : (r.mem_used_pct > 80 ? 'warn' : '');
 	var ct = r.conntrack_count, cm = r.conntrack_max, ctp = ct && cm ? Math.round(ct / cm * 100) : null;
+	/* accel_conn＝[軟體加速, 硬體加速] 的連線數，-1＝沒開 */
+	var ac = r.accel_conn || [-1, -1], acn = Math.max(ac[0], 0) + Math.max(ac[1], 0);
+	var acs = ac[0] < 0 && ac[1] < 0 ? '' : '加速中 ' + U.num(acn) + ' 條';
 	var h = '<div class="tw-grid-metrics">';
 	h += U.metric({ label: 'CPU', value: r.cpu_pct == null ? '--' : r.cpu_pct, unit: r.cpu_pct == null ? '' : '%', state: cpuSt, ref: r.load ? '負載 ' + r.load.join(' / ') : '', spark: r.cpu_series ? r.cpu_series.values : null });
 	h += U.metric({ label: '記憶體', value: r.mem_used_pct == null ? '--' : r.mem_used_pct, unit: '%', state: memSt, ref: r.mem_total_kb ? '共 ' + U.fmtBytes(r.mem_total_kb * 1024) : '' });
-	h += U.metric({ label: '連線追蹤表', value: ct == null ? '--' : U.num(ct), state: ctp > 90 ? 'bad' : (ctp > 75 ? 'warn' : ''), ref: cm ? '上限 ' + U.num(cm) + (ctp != null ? '（' + ctp + ' %）' : '') : '' });
+	h += U.metric({ label: '連線追蹤表', value: ct == null ? '--' : U.num(ct), state: ctp > 90 ? 'bad' : (ctp > 75 ? 'warn' : ''), ref: (cm ? '上限 ' + U.num(cm) + (ctp != null ? '（' + ctp + ' %）' : '') : '') + (acs ? (cm ? ' · ' : '') + acs : '') });
 	h += U.metric({ label: '已運作', value: U.fmtUp(r.uptime_s), ref: '' });
 	if (r.temp_c != null) h += U.metric({ label: '溫度', value: U.num(r.temp_c), unit: '°C', state: r.temp_c > 85 ? 'bad' : (r.temp_c > 75 ? 'warn' : '') });
 	h += '</div>';
