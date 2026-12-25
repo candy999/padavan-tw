@@ -97,3 +97,6 @@ CONFIG_NETFILTER_XT_SET=m
 # 關掉時 madvise() 回 ENOSYS（MIPS 的 89），mimalloc 的 decommit／purge 全部失敗，黑潮讓出的記憶體永遠還不回系統
 # （2026-12-18 黑潮 3.6.6 第四輪第二節：MIMALLOC_SHOW_ERRORS 一開機就 3,961 行「cannot decommit OS memory (error: 89)」）。
 CONFIG_ADVISE_SYSCALLS=y
+# 壓縮記憶體：做成模組，nvram tw_zram=1 才載入（/usr/bin/tw-zram）
+CONFIG_ZSMALLOC=m
+CONFIG_ZRAM=m

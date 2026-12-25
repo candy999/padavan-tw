@@ -224,6 +224,10 @@ fi
 if [ "$CONFIG_FIRMWARE_ENABLE_SWAP" != "y" ] ; then
 	func_disable_busybox_param "CONFIG_MKSWAP"
 	func_disable_busybox_param "CONFIG_SWAPONOFF"
+else
+	# 沒有 USB 的機型前面會關掉這兩個，壓縮記憶體（zram）要用
+	func_enable_busybox_param "CONFIG_MKSWAP"
+	func_enable_busybox_param "CONFIG_SWAPONOFF"
 fi
 ############################# NFSD ####################################
 if [ "$CONFIG_FIRMWARE_INCLUDE_NFSD" != "y" ] ; then

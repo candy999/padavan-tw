@@ -10,6 +10,7 @@ function page_init() {
 	h += sy_cpu_card();
 	h += '<div class="tw-grid-2">' + sy_pwd_card() + sy_reboot_card() + '</div>';
 	h += '<div class="tw-grid-2">' + sy_time_card() + sy_misc_card() + '</div>';
+	if (NV.zram !== '') h += sy_mem_card();	// 4.4 版沒有
 	U.mount(h);
 	sy_fw_show(null);
 	sy_oc_init();
@@ -135,6 +136,18 @@ function sy_misc_card() {
 function sy_led(el) {
 	var v = el.checked ? '1' : '0';
 	TW.apply({ sid: 'General;', fields: { front_led_all: v }, title: v == '1' ? '打開燈號？' : '關閉燈號？', impacts: ['只影響路由器前面的燈，網路不會中斷'] })
+		.then(function (y) { if (!y) el.checked = !el.checked; });
+}
+
+/* ---------- 壓縮記憶體（zram，5.10；/usr/bin/tw-zram） ---------- */
+function sy_mem_card() {
+	return TW.card({ id: 'memory', title: '記憶體', body: '<label class="tw-switch"><input type="checkbox" id="sy-zram"' + (NV.zram == '1' ? ' checked' : '') + ' onchange="sy_zram(this)"><span class="tw-track"></span>壓縮記憶體</label>' +
+		'<div class="tw-help" style="margin-top:-8px">把很久沒用到的資料壓縮後留在記憶體裡，騰出空間。平常不用開；裝了很多外掛、記憶體常常不夠時才需要。壓縮和解壓縮要用 CPU，網路全速跑時可能變慢。</div>' });
+}
+function sy_zram(el) {
+	var v = el.checked ? '1' : '0';
+	TW.apply({ sid: 'General;', fields: { tw_zram: v }, title: v == '1' ? '打開壓縮記憶體？' : '關閉壓縮記憶體？',
+		impacts: ['馬上生效，網路不會中斷', v == '1' ? '記憶體不夠用時會多用一些 CPU，覺得變慢再關掉就好' : '壓縮的資料會搬回記憶體；空間不夠時，下次重開機才會關'] })
 		.then(function (y) { if (!y) el.checked = !el.checked; });
 }
 

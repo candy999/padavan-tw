@@ -283,6 +283,7 @@
 			{"fn1_action_long", "", NULL, FALSE},
 			{"fn2_action_short", "", NULL, FALSE},
 			{"fn2_action_long", "", NULL, FALSE},
+			{"tw_zram", "", NULL, EVM_RESTART_SYSCTL},	/* padavan-tw：壓縮記憶體 */
 			{"front_led_all", "", NULL, EVM_RESTART_TWEAKS},
 			{"front_led_wan", "", NULL, EVM_RESTART_TWEAKS},
 			{"front_led_lan", "", NULL, EVM_RESTART_TWEAKS},

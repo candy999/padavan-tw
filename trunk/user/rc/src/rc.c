@@ -780,6 +780,7 @@ init_router(void)
 
 	set_timezone();
 	set_pagecache_reclaim();
+	tw_zram_apply();	/* padavan-tw */
 
 	storage_load_time();
 

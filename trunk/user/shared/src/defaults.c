@@ -69,6 +69,7 @@ struct nvram_pair router_defaults[] = {
 	{ "rt_sta_bssid", "" },
 	{ "tw_apcli_guard", "1" },			/* padavan-tw：AP 模式的無線中繼防迴圈 0＝關閉（tw_aplink.c） */
 	{ "tw_mod_auto", "1" },				/* padavan-tw：自動偵測中華電信 MOD 機上盒接的 LAN 孔，設成 MOD 專用孔（tw_mod.c） */
+	{ "tw_zram", "0" },				/* padavan-tw：壓縮記憶體（zram）1＝開（/usr/bin/tw-zram） */
 	{ "tw_wifi_fast", "1" },			/* padavan-tw：急速連線（Wi-Fi 介面一啟用就轉送；Wi-Fi 收到 BPDU 時自動退回 8 秒） */
 
 	/* WAN H/W parameters */

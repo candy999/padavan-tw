@@ -31,6 +31,7 @@ var NV = {
 	rb_on: "<% nvram_get_x("", "reboot_schedule_enable"); %>",
 	rb: "<% nvram_get_x("", "reboot_schedule"); %>",
 	led: "<% nvram_get_x("", "front_led_all"); %>",
+	zram: "<% nvram_get_x("", "tw_zram"); %>",
 	lang: "<% nvram_get_x("", "preferred_lang"); %>",
 	lan_ip: "<% nvram_get_x("", "lan_ipaddr"); %>"
 };

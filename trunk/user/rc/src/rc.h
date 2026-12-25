@@ -254,6 +254,7 @@ void tw_lan_wd_check(void);
 void tw_stp_timers(void);
 int rand_seed_by_time(void);
 void set_pagecache_reclaim(void);
+void tw_zram_apply(void);
 void restart_all_sysctl(void);
 void update_router_mode();
 char *mac_conv(const char *mac_nvkey, int idx, char *buf);
