@@ -71,7 +71,7 @@ static void reset(int port) { nvram_set_int("wan_stb_x", port); nvram_set("tw_mo
 int main(int argc, char **argv)
 {
 	(void)argv;
-	if (argc > 1) {		/* 5.10 的 MT7621：只轉送機上盒 */
+	if (argc > 1) {		/* 只轉送機上盒 */
 		soft_bin = 1;
 		reset(0); nvram_set("tw_mod_mac", ""); run(300); soft("沒看過機上盒：不動", 0, 0);
 		nvram_set("tw_mod_mac", "58c41e000001"); run(20); soft("認出機上盒：20 秒內開始轉送", 1, 1);

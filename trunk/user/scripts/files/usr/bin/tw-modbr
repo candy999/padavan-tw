@@ -1,6 +1,6 @@
 #!/bin/sh
 # padavan-tw：只把中華電信 MOD 機上盒橋接到 WAN，同一個孔、同一台交換器上的其他裝置不受影響（由 rc 的 tw_mod.c 呼叫）
-#   tw-modbr ok                 這台支不支援（MT7621，LAN=eth2、WAN=eth3）
+#   tw-modbr ok                 這台支不支援（兩種網卡都可以，見下面 L、W）
 #   tw-modbr on <MAC> [MAC…]    MAC 是 12 個十六進位字元；重複執行會整組重設
 #   tw-modbr check              規則還在不在
 #   tw-modbr off
@@ -8,7 +8,9 @@
 #   區網進來、來源是機上盒 → 直接從 WAN 送出（所以它的 DHCP 不會進區網）
 #   WAN 進來、目的是機上盒 → 直接送到區網；群播（電視節目）、廣播把目的位址改成機上盒再送，
 #   一般交換器與 Wi-Fi 才不會被電視流量灌滿。2026-12-25 CR6608 實測：同時下載 600 Mbps，電視 0 掉包
+# D3、CR6608：區網 eth2、外線 eth3。小米 Mini（MT7620）只有一張 eth2，用 VLAN 分開
 L=eth2; W=eth3
+[ -d /sys/class/net/$W ] || { L=eth2.1; W=eth2.2; }
 cmd=$1; [ $# -gt 0 ] && shift
 off() {
 	tc qdisc del dev $L ingress 2>/dev/null
@@ -17,8 +19,9 @@ off() {
 }
 case "$cmd" in
 ok)
-	grep -q MT7621 /proc/cpuinfo && [ -d /sys/class/net/$L ] && [ -d /sys/class/net/$W ] && [ -x /bin/tc ]
-	exit $? ;;
+	[ -d /sys/class/net/$L ] && [ -d /sys/class/net/$W ] && [ -x /bin/tc ] || exit 1
+	for m in sch_ingress cls_u32 act_mirred act_pedit; do modprobe $m 2>/dev/null || exit 1; done
+	exit 0 ;;
 check)
 	tc filter show dev $W parent ffff: 2>/dev/null | grep -q mirred && tc filter show dev $L parent ffff: 2>/dev/null | grep -q mirred || exit 1
 	[ $(( $(cat /sys/class/net/$W/flags) & 0x100 )) != 0 ]

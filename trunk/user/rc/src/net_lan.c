@@ -295,10 +295,12 @@ init_bridge(int is_ap_mode)
 }
 
 /*
- * padavan-tw：交換器晶片的群播過濾（IGMP snooping）要不要開
- * 這台只當交換器用的時候要關：WAN 孔沒插線，而且是 AP 模式、或路由器模式但沒有發 IP（用 LAN 孔接在主路由器後面）。
- * 晶片只會把「加入頻道」送到 CPU 和固定上游孔（路由器模式沒有、AP 模式是 WAN 孔），線插在 LAN 孔時主路由器收不到，
- * 接在這台後面的 MOD 就只有首頁、直播沒畫面（2026-12-25 小米 Mini 實測，關掉就好）
+ * padavan-tw：交換器晶片的群播過濾（IGMP snooping）要不要開。它只看 IP 群播位址決定送哪個孔，
+ * 不看目的 MAC，「只轉送機上盒」改成單播的電視節目會被它擋掉（2026-12-25 小米 Mini 接在 CR6608 後面實測：
+ * 首頁影片正常、直播沒畫面，關掉就好）。主從會互換，所以兩種角色都要關：
+ *   主路由器：正在轉送機上盒（tw_mod_soft=2）
+ *   當交換器用：AP 模式，或路由器模式但沒有發 IP、WAN 孔也沒插線（用 LAN 孔接在主路由器後面）
+ * 關掉後跟一般交換器一樣；Wi-Fi 由核心橋接的過濾管，不受影響
  */
 static int
 tw_igmp_hw_want(void)
@@ -307,7 +309,9 @@ tw_igmp_hw_want(void)
 
 	if (!nvram_get_int("ether_igmp") || nvram_get_int("ether_m2u") != 2)
 		return 0;
-	if (!get_ap_mode() && nvram_get_int("dhcp_enable_x"))
+	if (nvram_get_int("tw_mod_soft") == 2 || get_ap_mode())
+		return 0;
+	if (nvram_get_int("dhcp_enable_x"))
 		return 1;
 	phy_status_port_link(SWAPI_PORT_WAN, &wan_link);
 	return wan_link ? 1 : 0;
@@ -322,7 +326,7 @@ tw_igmp_hw_apply(void)
 	nvram_set_int_temp("tw_igmp_hw", on);
 }
 
-/* 看門狗每 10 秒：WAN 線插上或拔掉後跟著改 */
+/* 看門狗每 10 秒：開始轉送機上盒、WAN 線插上或拔掉後跟著改 */
 void
 tw_igmp_hw_check(void)
 {
