@@ -36,3 +36,5 @@ jobs:
         run: sh trunk/user/rc/tests/tw-roamd-host-test.sh
       - name: 斷線自動處理的排程測試
         run: sh trunk/user/rc/tests/tw-wanbk-host-test.sh
+      - name: MOD 機上盒自動設孔的測試
+        run: sh trunk/user/rc/tests/tw-mod-host-test.sh

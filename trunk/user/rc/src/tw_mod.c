@@ -13,6 +13,8 @@
  *      - 它換到別的孔 → MOD 孔跟著搬
  *      - MOD 孔上出現別的裝置、機上盒 10 分鐘以上沒出現在那個孔 → 取消 MOD 孔
  *        （機上盒只是關機、孔上沒有別的裝置就不動）
+ *      - 那個孔上還有別的裝置（機上盒接在另一台 AP、分享器或交換器後面）→ 不設。設了會把整條線接到 WAN，
+ *        後面的 AP 和裝置全部離開區網（2026-12-25 用小米 Mini 接在 CR6608 後面時發現）
  *      每個動作要連續兩次（間隔 30 秒）看到才做，做完冷卻 2 分鐘；每次都寫系統記錄
  * 使用者在後台手動改成「沒有接 MOD」時，後台會清掉記得的機上盒（不再自動設回來）。AP 模式不動作。
  * 交換器埠號與 LAN 孔的對應依機型（核心設定 CONFIG_RAETH_ESW_PORT_LANn，cflags.mk 傳進來）。
@@ -45,6 +47,8 @@
 #define TWMOD_MAXMAC	4
 #define TWMOD_ABSENT	600		/* MOD 孔上有別的裝置、機上盒這麼久沒出現就取消 */
 #define TWMOD_COOL	120		/* 改過交換器之後這段時間不再動作（MAC 表要時間更新） */
+#define TWMOD_STALE	15		/* 機上盒同時在兩個孔時，比最新的舊 30 秒以上的就是換孔前留下的 */
+#define TWMOD_FRESH	89		/* MAC 表的 age 從 149 開始、每 2 秒減 1：大於等於 89 ＝ 2 分鐘內出現過 */
 
 static int twmod_fd = -1;
 static int twmod_tick;
@@ -192,6 +196,8 @@ twmod_set(int port, const char *msg)
 }
 
 #if defined (TWMOD_ARL)
+static int twmod_shared_port;	/* 已經提醒過「機上盒後面還有別的裝置」的孔 */
+
 /* 交換器埠號 → LAN 孔（1～4），不是 LAN 孔回 0 */
 static int
 twmod_gsw_to_lan(int gsw)
@@ -205,18 +211,21 @@ twmod_gsw_to_lan(int gsw)
 
 /*
  * 讀交換器 MAC 表（switch dump）：
- *   *stb_ports：記得的機上盒出現在哪些 LAN 孔（位元 n = LANn）
+ *   *stb_ports：記得的機上盒出現在哪些 LAN 孔（位元 n = LANn）。剛換孔時舊孔的紀錄還會留 5 分鐘，
+ *     只留比較新的那個（差 30 秒以上），不然要等舊的過期才會跟著改；這段時間插進舊孔的電腦會上不了網（2026-12-25 實測）
+ *   *shared：2 分鐘內有「不是記得的機上盒」出現過的 LAN 孔（位元 n = LANn）；剛拔掉的舊裝置過 2 分鐘就不算
  *   *other_on：LAN 孔 other_port 上有沒有「不是記得的機上盒」的裝置；只有一台時 other_mac 是它的 MAC，不只一台時是空字串
  * 一行的格式：「138:   ---1 ----    0     2  145  58c41e734d7b     -     -」（埠 0～7 各一個字元）
  */
 static int
-twmod_read_arl(unsigned int *stb_ports, int other_port, int *other_on, char *other_mac)
+twmod_read_arl(unsigned int *stb_ports, unsigned int *shared, int other_port, int *other_on, char *other_mac)
 {
 	FILE *fp;
 	char line[160], g1[8], g2[8], mac[16], pm[9], *c;
-	int fid, vid, age, i, lan;
+	int fid, vid, age, i, lan, best = 0, stb_age[TWMOD_PORTS + 1] = {0};
 
 	*stb_ports = 0;
+	*shared = 0;
 	*other_on = 0;
 	fp = popen("/sbin/switch dump 2>/dev/null", "r");
 	if (!fp)
@@ -234,9 +243,17 @@ twmod_read_arl(unsigned int *stb_ports, int other_port, int *other_on, char *oth
 			lan = twmod_gsw_to_lan(i);
 			if (!lan)
 				continue;
-			if (twmod_known(mac))
+			if (twmod_known(mac)) {
 				*stb_ports |= 1u << lan;
-			else if (lan == other_port) {
+				if (age > stb_age[lan])
+					stb_age[lan] = age;
+				if (age > best)
+					best = age;
+				continue;
+			}
+			if (age >= TWMOD_FRESH)
+				*shared |= 1u << lan;
+			if (lan == other_port) {
 				if (*other_on == 0 || strcasecmp(other_mac, mac) == 0)
 					strcpy(other_mac, mac);
 				else
@@ -246,6 +263,9 @@ twmod_read_arl(unsigned int *stb_ports, int other_port, int *other_on, char *oth
 		}
 	}
 	pclose(fp);
+	for (i = 1; i <= TWMOD_PORTS; i++)
+		if (stb_age[i] < best - TWMOD_STALE)
+			*stb_ports &= ~(1u << i);
 	return 0;
 }
 
@@ -275,6 +295,26 @@ twmod_single(unsigned int ports)
 	}
 	return found;
 }
+
+/* 機上盒接在 LANn，但同一個孔還有別的裝置：不能設成 MOD 孔。提醒一次，換孔或別的裝置離開後才會再提醒 */
+static int
+twmod_is_shared(int port, unsigned int shared)
+{
+	char msg[240];
+
+	if (!(shared & (1u << port))) {
+		twmod_shared_port = 0;
+		return 0;
+	}
+	twmod_pend_act = 0;
+	if (twmod_shared_port != port) {
+		twmod_shared_port = port;
+		snprintf(msg, sizeof(msg), "MOD 機上盒接在 LAN%d 後面的另一台 AP、分享器或交換器上，沒有自動設定；請把機上盒直接接到這台的 LAN 孔", port);
+		logmessage("MOD", "%s", msg);
+		nvram_set("tw_mod_auto_last", msg);
+	}
+	return 1;
+}
 #endif
 
 /* watchdog 每 10 秒呼叫一次 */
@@ -286,7 +326,7 @@ tw_mod_check(void)
 	int n, cur;
 #if defined (TWMOD_ARL)
 	char msg[200], other_mac[16] = {0};
-	unsigned int ports = 0;
+	unsigned int ports = 0, shared = 0;
 	int other_on = 0, stb;
 	time_t now;
 #endif
@@ -328,7 +368,7 @@ tw_mod_check(void)
 	now = time(NULL);
 	if (now < twmod_cool_until)
 		return;
-	if (twmod_read_arl(&ports, cur, &other_on, other_mac) != 0)
+	if (twmod_read_arl(&ports, &shared, cur, &other_on, other_mac) != 0)
 		return;
 	/* 已經有 MOD 孔、但還沒記住機上盒（例如手動設的、或舊版韌體設的）：孔上只有一台裝置就記成機上盒 */
 	if (cur && !*nvram_safe_get("tw_mod_mac")) {
@@ -344,7 +384,7 @@ tw_mod_check(void)
 		twmod_on_mod_at = now;		/* 開機後先給 10 分鐘 */
 
 	if (cur == 0) {
-		if (stb) {
+		if (stb && !twmod_is_shared(stb, shared)) {
 			if (twmod_confirm(1, stb)) {
 				snprintf(msg, sizeof(msg), "MOD 機上盒接在 LAN%d，自動設為 MOD 專用孔", stb);
 				twmod_set(stb, msg);
@@ -360,7 +400,7 @@ tw_mod_check(void)
 		twmod_pend_act = 0;
 		return;
 	}
-	if (stb && stb != cur) {
+	if (stb && stb != cur && !twmod_is_shared(stb, shared)) {
 		if (twmod_confirm(2, stb)) {
 			snprintf(msg, sizeof(msg), "MOD 機上盒從 LAN%d 換到 LAN%d，MOD 專用孔跟著改", cur, stb);
 			twmod_set(stb, msg);
