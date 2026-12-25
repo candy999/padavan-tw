@@ -42,8 +42,8 @@ cat > "$W/main.c" <<'C'
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
-static char nv[8][2][256]; static time_t now = 1000; static const char *table = ""; static int notified, bad;
-static char *slot(const char *n) { int i; for (i = 0; i < 8; i++) { if (!strcmp(nv[i][0], n)) return nv[i][1]; if (!nv[i][0][0]) { strcpy(nv[i][0], n); return nv[i][1]; } } abort(); }
+static char nv[16][2][256]; static time_t now = 1000; static const char *table = ""; static int notified, bad;
+static char *slot(const char *n) { int i; for (i = 0; i < 16; i++) { if (!strcmp(nv[i][0], n)) return nv[i][1]; if (!nv[i][0][0]) { strcpy(nv[i][0], n); return nv[i][1]; } } abort(); }
 char *nvram_safe_get(const char *n) { return slot(n); }
 int nvram_get_int(const char *n) { return atoi(slot(n)); }
 int nvram_set(const char *n, const char *v) { snprintf(slot(n), 256, "%s", v); return 0; }
@@ -56,7 +56,7 @@ time_t fake_time(time_t *t) { if (t) *t = now; return now; }
 FILE *fake_popen(const char *c, const char *m) { FILE *f = tmpfile(); (void)c; (void)m; fputs("hash  port(0:6)   fid   vid  age   mac-address     filter my_mac\n", f); fputs(table, f); rewind(f); return f; }
 static void run(int sec) { for (; sec > 0; sec -= 10) { now += 10; tw_mod_check(); } }
 static void want(const char *what, int port) { int v = nvram_get_int("wan_stb_x"); printf("%s %s（MOD 孔 %d）\n", v == port ? "通過" : "失敗", what, v); if (v != port) bad = 1; }
-static void reset(int port) { nvram_set_int("wan_stb_x", port); nvram_set("tw_mod_mac", "58c41e000001"); nvram_set("tw_mod_auto", "1"); now += 1000; notified = 0; }
+static void reset(int port) { nvram_set_int("wan_stb_x", port); nvram_set("tw_mod_mac", "58c41e000001"); nvram_set("tw_mod_auto", "1"); nvram_set_int("link_wan", 1); now += 1000; notified = 0; }
 #define STB(p) "138:   " p "    0     1  148  58c41e000001     -     -\n"
 #define PC(p, age) "51c:   " p "    0     1  " age "  30c599000002     -     -\n"
 int main(void)
@@ -71,6 +71,7 @@ int main(void)
 	reset(3); table = STB("-1-- ----"); run(90); want("從 LAN3 換到 LAN2", 2);
 	reset(3); table = "138:   --1- ----    0     2  100  58c41e000001     -     -\n" STB("-1-- ----") PC("--1- ----", "149") PC("-1-- ----", " 70"); run(90); want("MOD 和電腦的線對調，舊孔的紀錄還在：馬上跟到 LAN2", 2);
 	reset(3); table = PC("--1- ----", "149"); run(900); want("LAN3 改接別的裝置超過 10 分鐘：取消", 0);
+	reset(0); nvram_set_int("link_wan", 0); table = STB("--1- ----"); run(900); want("WAN 沒插線（當交換器用）：不設專用孔", 0);
 	return bad;
 }
 C
