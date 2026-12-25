@@ -294,6 +294,42 @@ init_bridge(int is_ap_mode)
 	nvram_set_int_temp("reload_svc_rt", 0);
 }
 
+/*
+ * padavan-tw：交換器晶片的群播過濾（IGMP snooping）要不要開
+ * 這台只當交換器用的時候要關：WAN 孔沒插線，而且是 AP 模式、或路由器模式但沒有發 IP（用 LAN 孔接在主路由器後面）。
+ * 晶片只會把「加入頻道」送到 CPU 和固定上游孔（路由器模式沒有、AP 模式是 WAN 孔），線插在 LAN 孔時主路由器收不到，
+ * 接在這台後面的 MOD 就只有首頁、直播沒畫面（2026-12-25 小米 Mini 實測，關掉就好）
+ */
+static int
+tw_igmp_hw_want(void)
+{
+	unsigned int wan_link = 1;
+
+	if (!nvram_get_int("ether_igmp") || nvram_get_int("ether_m2u") != 2)
+		return 0;
+	if (!get_ap_mode() && nvram_get_int("dhcp_enable_x"))
+		return 1;
+	phy_status_port_link(SWAPI_PORT_WAN, &wan_link);
+	return wan_link ? 1 : 0;
+}
+
+void
+tw_igmp_hw_apply(void)
+{
+	int on = tw_igmp_hw_want();
+
+	phy_igmp_snooping(on);
+	nvram_set_int_temp("tw_igmp_hw", on);
+}
+
+/* 看門狗每 10 秒：WAN 線插上或拔掉後跟著改 */
+void
+tw_igmp_hw_check(void)
+{
+	if (tw_igmp_hw_want() != nvram_get_int("tw_igmp_hw"))
+		tw_igmp_hw_apply();
+}
+
 void
 config_bridge(int is_ap_mode)
 {
@@ -343,7 +379,7 @@ config_bridge(int is_ap_mode)
 	brport_set_m2u(wired_ifname, (igmp_snoop && wired_m2u == 1) ? 1 : 0);
 
 	phy_igmp_static_port(igmp_static_port);
-	phy_igmp_snooping((igmp_snoop && wired_m2u == 2) ? 1 : 0);
+	tw_igmp_hw_apply();	/* padavan-tw：原本直接 phy_igmp_snooping((igmp_snoop && wired_m2u == 2) ? 1 : 0) */
 }
 
 void

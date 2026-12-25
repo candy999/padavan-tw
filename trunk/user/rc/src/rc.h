@@ -208,6 +208,10 @@ void tw_apcli_keep(void);
 void tw_apcli_cable_up(void);
 void tw_ap_try_check(void);
 
+/* net_lan.c：交換器群播過濾 */
+void tw_igmp_hw_apply(void);
+void tw_igmp_hw_check(void);
+
 /* tw_mod.c */
 void tw_mod_check(void);
 /* tw_migrate.c */
