@@ -281,7 +281,7 @@ jobs:
           ver=$(sed -n 's/^KUROSHIO_VER[[:space:]]*:=[[:space:]]*//p' "$mk")
           sha=$(sed -n 's/^KUROSHIO_SRC_SHA256[[:space:]]*:=[[:space:]]*//p' "$mk")
           f="kuroshio-dns-${ver#v}-source.tar.xz"
-          curl -fsSL --retry 3 -o "out/$f" "https://github.com/candy999/kuroshio-dns/releases/download/${ver}/$f"
+          curl -fsSL --retry 8 --retry-delay 15 -o "out/$f" "https://github.com/candy999/kuroshio-dns/releases/download/${ver}/$f"
           echo "$sha  out/$f" | sha256sum -c -
           # 每個機型都要在，少一個就不發布（2026-12-18 起只有 -oc1000）；舊的試驗版（-r4k）不能混進來
           for b in NEWIFI3 CR660x; do

@@ -7,9 +7,9 @@
 # - 憑證：acme.sh（DNS 驗證：Cloudflare、DuckDNS、Dynu、deSEC；黑潮 3.6.0 起，PORTING.md 的 Padavan 一節），核對 SHA256
 # 升級時改 KUROSHIO_VER 與兩個 SHA256（Release 的 SHA256SUMS：通用包、原始碼包）
 
-KUROSHIO_VER	:= v3.6.10
-KUROSHIO_PKG_SHA256	:= f588b5d275c346fa433e40f775652532387be10a2e8d3b3b8a140f16eb56bd70
-KUROSHIO_SRC_SHA256	:= 9955153cd0a3cde9ac2e674ed9a1fb2d766427f288ada06514ae35a20c68f321
+KUROSHIO_VER	:= v3.6.11
+KUROSHIO_PKG_SHA256	:= a73b9d8d167f17c05e290e18f001bb50846b0a912922536d8b2905891819da35
+KUROSHIO_SRC_SHA256	:= 4c364c19193b59758da98eb2fa9d0e3c7bd66870630691629a9fbb3188a1e7db
 KUROSHIO_REPO	:= https://github.com/candy999/kuroshio-dns
 
 ACME_VER	:= 3.1.1
@@ -33,7 +33,7 @@ all: dl/.ok
 
 # fetch <網址> <檔案> <SHA256>
 define fetch
-	curl -fsSL --retry 3 --connect-timeout 20 -o "$(2)" "$(1)"
+	curl -fsSL --retry 8 --retry-delay 15 --connect-timeout 20 -o "$(2)" "$(1)"
 	echo "$(3)  $(2)" | sha256sum -c -
 endef
 

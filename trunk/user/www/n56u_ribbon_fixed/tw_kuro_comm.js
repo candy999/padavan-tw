@@ -1,5 +1,5 @@
 /*
- * padavan-tw：黑潮 DNS 的「社群」分頁（移植自 LuCI community.js，功能、用語跟 Windows 設定頁一樣；跟到 3.6.7）
+ * padavan-tw：黑潮 DNS 的「社群」分頁（移植自 LuCI community.js，功能、用語跟 Windows 設定頁一樣；跟到 3.6.11）
  * 注意：httpd 會處理 .js 裡的 ej 標記，這個檔案不能出現小於號接百分號或井號
  */
 (function (K) {
@@ -37,6 +37,14 @@
 		var name = g ? (ISP_NAME[g] || g) : '';
 		if (a) return 'AS' + a + (name ? '（' + name + '）' : '');
 		return name;
+	}
+	/* 連線品質（3.6.11）：抖動要連線兩次以上才有；掉包只有收到好友請求時量，沒量到的不寫成 0 */
+	function qualityLine(info) {
+		var more = [];
+		if (info.rttMs == null) return '-';
+		if (info.jitterMs != null) more.push('抖動 ' + info.jitterMs);
+		if (info.lossPct != null) more.push('掉包 ' + info.lossPct + '%');
+		return info.rttMs + ' ms' + (more.length ? '（' + more.join('、') + '）' : '');
 	}
 	/* 通訊位址（3.6.7）：我手動指定的（加「（手動）」排前面）＋對方身分文件寫的 */
 	function addrLine(p) {
@@ -106,7 +114,7 @@
 			/* 3.6.7：對方在同步回應裡給的版本；同步成功過卻沒給的是 3.6.6 以前的版本 */
 			['版本', info.ver || (p.lastSyncOk ? '3.6.6 或更舊' : '')],
 			['位址', addrLine(p)],
-			['連線品質', info.rttMs != null ? info.rttMs + ' ms（抖動 ' + (info.jitterMs || 0) + '、掉包 ' + (info.lossPct || 0) + '%）' : '-'],
+			['連線品質', qualityLine(info)],
 			/* 3.6.8：「提供筆數」其實是上次同步收到幾筆，改成「上次同步」與「保存筆數」 */
 			['上次同步', p.lastSyncOk ? K.time(p.lastSyncOk) + '，收到 ' + K.fmtNum(st.offered || 0) + ' 筆' + (st.invalid ? '（違規 ' + st.invalid + '）' : '') : '-'],
 			['保存筆數', st.stored != null ? K.fmtNum(st.stored) + ' 筆' : ''],
