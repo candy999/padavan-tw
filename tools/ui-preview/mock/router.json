@@ -8,7 +8,7 @@
   0.18,
   0.15
  ],
- "conntrack_count": 3412,
+ "conntrack_count": 3412, "accel_conn": [128, -1],
  "conntrack_max": 65536,
  "temp_c": null,
  "cpu_series": {

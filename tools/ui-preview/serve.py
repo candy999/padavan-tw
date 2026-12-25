@@ -31,6 +31,7 @@ INJECT = ('\n<meta name="viewport" content="width=device-width, initial-scale=1,
 # 範例 nvram（Newifi D3、中華電信 PPPoE）
 NVRAM = {
     'tw_pause_until': '5CE50C000077=%d' % (int(time.time()) + 5400),  # 小明的 Switch 暫停到 1.5 小時後
+    'tw_mod_auto': '1', 'tw_mod_soft': '2', 'tw_mod_mac': '58c41e000001', 'wan_stb_x': '0',  # MOD 機上盒：自動轉送中
     'sw_mode': '1', 'wan_route_x': 'IP_Routed', 'wan_proto': 'pppoe', 'lan_proto_x': '0',
     'log_float_ui': '0', 'preferred_lang': 'TW', 'rt_radio_x': '1', 'wl_radio_x': '1',
     'rt_guest_enable': '0', 'wl_guest_enable': '0', 'nvram_manual': '0', 'link_internet': '1',
@@ -280,7 +281,7 @@ def call_hook(name, args):
     if name == 'kuroshio_status':
         return 'function kuroshio_status() { return 2;}\n'
     if name == 'nf_values':
-        return "function nf_conntrack_count() { return '3412';}\n"
+        return "function nf_conntrack_count() { return '3412';}\nfunction tw_accel_conn() { return [128,-1];}\n"
     if name == 'get_static_client':
         return ', '.join('["%s", "%s", "%s", "%s", "0", "0"]' % (c[0], c[1], c[2], c[3]) for c in STATIC_CLIENTS)
     if name == 'tw_wl_detail':

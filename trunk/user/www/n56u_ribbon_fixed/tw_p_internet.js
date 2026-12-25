@@ -26,7 +26,7 @@ function page_init() {
 	h += U.card({ id: 'cgnat', title: '外面連得進來嗎？', bodyId: 'in-cgnat', body: U.stateBox('loading') });
 	h += U.card({ id: 'isp', title: '連線方式', lead: '網路從哪裡來？選一個，只會顯示需要填的欄位', body: in_isp_body() });
 	if (bk) h += bk_card();
-	h += U.card({ id: 'mod', title: 'MOD／IPTV 接法', lead: '中華電信 MOD 機上盒接在這台路由器後面時，指定它用哪個 LAN 孔', body: in_mod_body() });
+	h += U.card({ id: 'mod', title: 'MOD／IPTV 接法', lead: '中華電信 MOD 機上盒接在這台路由器後面時的接法', body: in_mod_body() });
 	h += '<div class="tw-grid-2">' + U.card({ id: 'dns', title: 'DNS', bodyId: 'in-dns', body: U.stateBox('loading') }) + in_more_card() + '</div>';
 	U.mount(h);
 	var want = scan ? 'wifi' : location.hash.slice(1);
@@ -371,7 +371,7 @@ function in_mod_pick(id, init) {
 	IN.modPick = id;
 	IN_MOD.forEach(function (x) { var b = U.$('in-mod-' + x.id); if (b) b.setAttribute('aria-pressed', x.id == id ? 'true' : 'false'); });
 	var h = '';
-	if (id == 'soft') h += '<div class="tw-help">機上盒接上電、開機要位址時，路由器會認出它並記住，之後只把<b>這一台</b>接到中華電信，同一個孔、同一台交換器上的電腦照常上網。換孔、路由器重開都不用再設定。機上盒要用網路線一路接回這台路由器，中間可以經過交換器或用網路線接的 AP。</div>';
+	if (id == 'soft') h += '<div class="tw-help" style="margin:4px 0 12px">機上盒接上電、開機要位址時，路由器會認出它並記住，之後只把<b>這一台</b>接到中華電信，同一個孔、同一台交換器上的電腦照常上網。換孔、路由器重開都不用再設定。機上盒要用網路線一路接回這台路由器，中間可以經過交換器或用網路線接的 AP。</div>';
 	if (id == 'hinet' || id == 'hinet_vlan') {
 		h += '<div class="tw-field"><label>機上盒接哪個 LAN 孔</label><div class="tw-seg" role="group" aria-label="LAN 孔">' + in_mod_ports().map(function (p) {
 			return '<button type="button" id="in-mod-p' + p + '" aria-pressed="' + (p == IN.modPort) + '" onclick="in_mod_port(' + p + ')">LAN' + p + '</button>';
