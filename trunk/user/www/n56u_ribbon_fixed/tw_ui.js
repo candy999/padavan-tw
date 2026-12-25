@@ -604,7 +604,7 @@ var TW = (function () {
 		if (basePending) return basePending;
 		basePending = getText('/tw_status.asp' + (scenario ? '?scenario=' + encodeURIComponent(scenario) : '')).then(function (t) {
 			var names = ['wanlink_status', 'wanlink_etherlink', 'wanlink_uptime', 'wanlink_dltime', 'wanlink_type', 'wanlink_ip4_wan', 'wanlink_gw4_wan',
-				'wanlink_ip4_man', 'wanlink_ip6_wan', 'wanlink_dns', 'wanlink_usbphone', 'wanlink_bytes_rx', 'wanlink_bytes_tx', 'nf_conntrack_count', 'kuroshio_status'];
+				'wanlink_ip4_man', 'wanlink_ip6_wan', 'wanlink_dns', 'wanlink_usbphone', 'wanlink_bytes_rx', 'wanlink_bytes_tx', 'nf_conntrack_count', 'tw_accel_conn', 'kuroshio_status'];
 			var body = t + '\n;return {' + names.map(function (n) { return n + ': (typeof ' + n + ' == "function") ? ' + n + '() : null'; }).join(',') +
 				', sys: typeof tw_sys != "undefined" ? tw_sys : null, clients: typeof tw_clients != "undefined" ? tw_clients : [],' +
 				' wl: typeof tw_wl != "undefined" ? tw_wl : {}, wl2: typeof tw_wl2 != "undefined" ? tw_wl2 : {}, dhcp_static: typeof tw_dhcp_static != "undefined" ? tw_dhcp_static : [],' +
@@ -664,6 +664,7 @@ var TW = (function () {
 					uptime_s: (up.days || 0) * 86400 + (up.hours || 0) * 3600 + (up.minutes || 0) * 60,
 					load: s.lavg ? String(s.lavg).split(' ').map(Number) : null,
 					conntrack_count: b.nf_conntrack_count != null ? parseInt(b.nf_conntrack_count, 10) : null,
+					accel_conn: b.tw_accel_conn || null,
 					conntrack_max: (typeof support_max_conn == 'function') ? support_max_conn() : null,
 					temp_c: null
 				}, 'base');

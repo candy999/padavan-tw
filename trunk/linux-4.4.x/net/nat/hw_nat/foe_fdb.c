@@ -10,6 +10,7 @@
 *    Steven Liu  2006-10-06      Initial version
 */
 
+#include <linux/moduleparam.h>
 #include <linux/version.h>
 #include <linux/module.h>
 #include <linux/kernel.h>
@@ -361,6 +362,26 @@ void foe_dump_entry(uint32_t index)
 		pr_debug("%02d: %08X\n", i, *(p + i));
 #endif
 }
+
+/* padavan-tw：硬體 NAT 正在轉送的條目數（/sys/module/<模組>/parameters/tw_bound，一條連線的兩個方向各算一條），
+ * 只數不複製，給後台首頁定時讀 */
+static int tw_bound_get(char *buf, const struct kernel_param *kp)
+{
+	int i, n = 0;
+
+	if (ppe_foe_base) {
+		for (i = 0; i < FOE_4TB_SIZ; i++) {
+			if (ppe_foe_base[i].bfib1.state == BIND)
+				n++;
+		}
+	}
+	return sprintf(buf, "%d\n", n);
+}
+
+static const struct kernel_param_ops tw_bound_ops = {
+	.get = tw_bound_get,
+};
+module_param_cb(tw_bound, &tw_bound_ops, NULL, 0444);
 
 int foe_get_all_entries(struct hwnat_args *opt1)
 {
