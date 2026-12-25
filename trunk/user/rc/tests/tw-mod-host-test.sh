@@ -65,7 +65,7 @@ time_t fake_time(time_t *t) { if (t) *t = now; return now; }
 FILE *fake_popen(const char *c, const char *m) { FILE *f = tmpfile(); (void)c; (void)m; fputs("hash  port(0:6)   fid   vid  age   mac-address     filter my_mac\n", f); fputs(table, f); rewind(f); return f; }
 static void run(int sec) { for (; sec > 0; sec -= 10) { now += 10; tw_mod_check(); } }
 static void want(const char *what, int port) { int v = nvram_get_int("wan_stb_x"); printf("%s %s（MOD 孔 %d）\n", v == port ? "通過" : "失敗", what, v); if (v != port) bad = 1; }
-static void reset(int port) { nvram_set_int("wan_stb_x", port); nvram_set("tw_mod_mac", "58c41e000001"); nvram_set("tw_mod_auto", "1"); now += 1000; notified = 0; }
+static void reset(int port) { nvram_set_int("wan_stb_x", port); nvram_set("tw_mod_mac", "58c41e000001"); nvram_set("tw_mod_auto", "1"); nvram_set_int("link_wan", 1); now += 1000; notified = 0; }
 #define STB(p) "138:   " p "    0     1  148  58c41e000001     -     -\n"
 #define PC(p, age) "51c:   " p "    0     1  " age "  30c599000002     -     -\n"
 int main(int argc, char **argv)
@@ -84,6 +84,9 @@ int main(int argc, char **argv)
 		nvram_set("tw_mod_auto", "0"); run(20); soft("關掉自動：停止轉送", 0, 1);
 		reset(3); table = STB("--1- ----"); run(900); want("原本就有專用孔而且正常：不動", 3); soft("專用孔時不轉送", 0, 0);
 		table = STB("1--- ----") PC("1--- ----", "149"); run(120); want("換到 LAN1 的交換器後面：取消專用孔", 0); soft("改成轉送", 1, 1);
+		reset(0); soft_on = soft_calls = 0; nvram_set_int("link_wan", 0); run(600); soft("WAN 沒插線（用 LAN 孔接在主路由器後面）：不轉送", 0, 0); want("也不設專用孔", 0);
+		nvram_set_int("link_wan", 1); run(20); soft("插上 WAN：開始轉送", 1, 1);
+		nvram_set_int("link_wan", 0); run(120); soft("轉送中 WAN 線鬆脫：不來回切", 1, 0);
 		return bad;
 	}
 	reset(0); table = STB("--1- ----") PC("-1-- ----", "149"); run(90); want("直接接在 LAN3，別的裝置在 LAN2", 3);
@@ -96,6 +99,7 @@ int main(int argc, char **argv)
 	reset(3); table = STB("-1-- ----"); run(90); want("從 LAN3 換到 LAN2", 2);
 	reset(3); table = "138:   --1- ----    0     2  100  58c41e000001     -     -\n" STB("-1-- ----") PC("--1- ----", "149") PC("-1-- ----", " 70"); run(90); want("MOD 和電腦的線對調，舊孔的紀錄還在：馬上跟到 LAN2", 2);
 	reset(3); table = PC("--1- ----", "149"); run(900); want("LAN3 改接別的裝置超過 10 分鐘：取消", 0);
+	reset(0); nvram_set_int("link_wan", 0); table = STB("--1- ----"); run(900); want("WAN 沒插線（當交換器用）：不設專用孔", 0);
 	return bad;
 }
 C
