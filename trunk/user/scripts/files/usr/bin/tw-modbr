@@ -1,0 +1,62 @@
+#!/bin/sh
+# padavan-tw：只把中華電信 MOD 機上盒橋接到 WAN，同一個孔、同一台交換器上的其他裝置不受影響（由 rc 的 tw_mod.c 呼叫）
+#   tw-modbr ok                 這台支不支援（MT7621，LAN=eth2、WAN=eth3）
+#   tw-modbr on <MAC> [MAC…]    MAC 是 12 個十六進位字元；重複執行會整組重設
+#   tw-modbr check              規則還在不在
+#   tw-modbr off
+# 做法：在兩張網卡收封包的最前面（tc ingress，早於橋接、NAT、SFE）比對位址
+#   區網進來、來源是機上盒 → 直接從 WAN 送出（所以它的 DHCP 不會進區網）
+#   WAN 進來、目的是機上盒 → 直接送到區網；群播（電視節目）、廣播把目的位址改成機上盒再送，
+#   一般交換器與 Wi-Fi 才不會被電視流量灌滿。2026-12-25 CR6608 實測：同時下載 600 Mbps，電視 0 掉包
+L=eth2; W=eth3
+cmd=$1; [ $# -gt 0 ] && shift
+off() {
+	tc qdisc del dev $L ingress 2>/dev/null
+	tc qdisc del dev $W ingress 2>/dev/null
+	ip link set $W promisc off 2>/dev/null
+}
+case "$cmd" in
+ok)
+	grep -q MT7621 /proc/cpuinfo && [ -d /sys/class/net/$L ] && [ -d /sys/class/net/$W ] && [ -x /bin/tc ]
+	exit $? ;;
+check)
+	tc filter show dev $W parent ffff: 2>/dev/null | grep -q mirred && tc filter show dev $L parent ffff: 2>/dev/null | grep -q mirred || exit 1
+	[ $(( $(cat /sys/class/net/$W/flags) & 0x100 )) != 0 ]
+	exit $? ;;
+off)
+	off; exit 0 ;;
+on)	;;
+*)	echo "用法：$0 ok|on <MAC>…|check|off"; exit 2 ;;
+esac
+
+for m in sch_ingress cls_u32 act_mirred act_pedit; do modprobe -q $m 2>/dev/null; done
+off
+[ $# -gt 0 ] || exit 1
+tc qdisc add dev $L handle ffff: ingress && tc qdisc add dev $W handle ffff: ingress && ip link set $W promisc on || { off; exit 1; }
+# IGMP 代理或 udpxy 開著時，群播也要留一份給路由器自己
+keep=0; [ "$(nvram get mr_enable_x)" = 1 ] && keep=1; [ "$(nvram get udpxy_enable_x)" -gt 0 ] 2>/dev/null && keep=1
+rc=0; copy=; n=0
+add() { tc filter add dev "$@" || rc=1; }
+# 位移從 IP 標頭往前算：目的位址在 -14、來源位址在 -8（u32 要對齊 4，所以拆成 16＋32 位元）
+for m in "$@"; do
+	case "$m" in *[!0-9a-fA-F]*) continue ;; esac
+	[ ${#m} = 12 ] || continue
+	n=$((n+1)); a=$(echo $m | cut -c1-8); b=$(echo $m | cut -c9-12); c=$(echo $m | cut -c1-4); d=$(echo $m | cut -c5-12)
+	add $L parent ffff: prio 1 protocol all u32 match u32 0x$a 0xffffffff at -8 match u16 0x$b 0xffff at -4 action mirred egress redirect dev $W
+	add $W parent ffff: prio 1 protocol all u32 match u16 0x$c 0xffff at -14 match u32 0x$d 0xffffffff at -12 action mirred egress redirect dev $L
+	copy="$copy action pedit munge offset -14 u16 set 0x$c munge offset -12 u32 set 0x$d pipe action mirred egress mirror dev $L pipe"
+done
+[ $n -gt 0 ] || { off; exit 1; }
+back="action pedit munge offset -14 u16 set 0xffff munge offset -12 u32 set 0xffffffff"
+bc="match u16 0xffff 0xffff at -14 match u32 0xffffffff 0xffffffff at -12"
+mc="match u16 0x0100 0xffff at -14 match u32 0x5e000000 0xff800000 at -12"
+if [ $keep = 1 ]; then
+	add $W parent ffff: prio 2 protocol ip u32 $mc $copy action pedit munge offset -14 u16 set 0x0100 munge offset -12 u32 set 0x5e000001
+else
+	# 最後一份直接轉走，不再交給路由器
+	add $W parent ffff: prio 2 protocol ip u32 $mc ${copy% action mirred egress mirror dev $L pipe} action mirred egress redirect dev $L
+fi
+add $W parent ffff: prio 3 protocol ip u32 $bc $copy $back
+add $W parent ffff: prio 4 protocol arp u32 $bc $copy $back
+[ $rc = 0 ] || off
+exit $rc

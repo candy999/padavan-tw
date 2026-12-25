@@ -324,6 +324,13 @@ var IN_MOD = [
 	{ id: 'hinet', title: '中華電信 MOD（建議）', desc: '機上盒接這台的 LAN 孔，直接向中華電信取得位址' },
 	{ id: 'hinet_vlan', title: '中華電信 MOD＋VLAN', desc: '只有客服或 ONU 設定要求 VLAN 時才用' }
 ];
+/* tw_mod_soft（rc 的 tw_mod.c 寫）：1 支援「只轉送機上盒」、2 轉送中；空的或 0 ＝這台只能用專用孔 */
+function in_mod_soft() { return NV.mod_soft == '1' || NV.mod_soft == '2'; }
+if (in_mod_soft()) {
+	IN_MOD[0].desc = '不用 MOD，關掉自動認機上盒';
+	IN_MOD[1] = { id: 'hinet', title: '固定一個 MOD 專用孔', desc: '指定的 LAN 孔整個接到中華電信，只能插機上盒' };
+	IN_MOD.unshift({ id: 'soft', title: '自動（建議）', desc: '機上盒插哪個 LAN 孔都可以，也可以接在交換器後面' });
+}
 function in_mod_ports() {
 	var n = typeof support_num_ephy == 'function' ? support_num_ephy() - 1 : 4;
 	n = Math.max(1, Math.min(4, n || 4));
@@ -333,19 +340,19 @@ function in_mod_ports() {
 function in_mod_cur() {
 	var stb = parseInt(NV.stb, 10) || 0;
 	if (stb >= 5) return 'custom';		/* 原始頁面設了兩個以上的孔 */
-	if (!stb) return NV.vlan_on == '1' ? 'vlan_only' : 'none';
+	if (!stb) return NV.vlan_on == '1' ? 'vlan_only' : (in_mod_soft() && NV.mod_auto != '0' ? 'soft' : 'none');
 	return NV.vlan_on == '1' ? 'hinet_vlan' : 'hinet';
 }
 function in_mod_body() {
 	var U = TW, cur = in_mod_cur();
-	IN.mod = cur == 'hinet_vlan' || cur == 'hinet' ? cur : 'none';
+	IN.mod = cur == 'hinet_vlan' || cur == 'hinet' || cur == 'soft' ? cur : 'none';
 	IN.modPort = (parseInt(NV.stb, 10) >= 1 && parseInt(NV.stb, 10) <= 4) ? parseInt(NV.stb, 10) : in_mod_ports().slice(-1)[0];
 	var h = '<div id="in-mod-state"></div>';
 	if (cur == 'custom') h += '<div class="tw-note tw-s-warn">目前在原始 WAN 設定裡把兩個以上的 LAN 孔橋接給機上盒，這裡無法完整顯示；在這裡套用會改成只用一個孔。</div>';
 	if (cur == 'vlan_only') h += '<div class="tw-note tw-s-info">上網目前有設定 VLAN（原始 WAN 設定的「VLAN 過濾」）。選「沒有接 MOD」不會動到它。</div>';
-	h += '<label class="tw-switch"><input type="checkbox" id="in-mod-auto"' + (NV.mod_auto != '0' ? ' checked' : '') + ' onchange="in_mod_auto_apply()"><span class="tw-track"></span>自動偵測 MOD 機上盒（建議）</label>' +
-		'<div class="tw-help">機上盒插在任何一個 LAN 孔、開機要位址時，路由器會認出它（中華電信機上盒的識別碼）並記住，自動把那個孔設成 MOD 專用，約 1 分鐘內完成，不用知道孔的編號。之後路由器重開、機上盒換孔都會自動跟著；MOD 孔改接其他裝置、機上盒 10 分鐘沒出現在那個孔，會自動取消。</div>' +
-		(NV.mod_mac ? '<div class="tw-small tw-muted">記得的機上盒：' + U.esc(NV.mod_mac.split(' ').map(function (m) { return m.replace(/(..)(?!$)/g, '$1:').toUpperCase(); }).join('、')) + '</div>' : '') +
+	if (!in_mod_soft()) h += '<label class="tw-switch"><input type="checkbox" id="in-mod-auto"' + (NV.mod_auto != '0' ? ' checked' : '') + ' onchange="in_mod_auto_apply()"><span class="tw-track"></span>自動偵測 MOD 機上盒（建議）</label>' +
+		'<div class="tw-help">機上盒插在任何一個 LAN 孔、開機要位址時，路由器會認出它（中華電信機上盒的識別碼）並記住，自動把那個孔設成 MOD 專用，約 1 分鐘內完成，不用知道孔的編號。之後路由器重開、機上盒換孔都會自動跟著；MOD 孔改接其他裝置、機上盒 10 分鐘沒出現在那個孔，會自動取消。</div>';
+	h += (NV.mod_mac ? '<div class="tw-small tw-muted">記得的機上盒：' + U.esc(NV.mod_mac.split(' ').map(function (m) { return m.replace(/(..)(?!$)/g, '$1:').toUpperCase(); }).join('、')) + '</div>' : '') +
 		(NV.mod_auto_last ? '<div class="tw-small tw-muted">上次自動設定：' + U.esc(NV.mod_auto_last) + '</div>' : '');
 	h += '<div class="tw-options" role="group" aria-label="MOD 接法">' + IN_MOD.map(function (o) {
 		return '<button type="button" class="tw-option" id="in-mod-' + o.id + '" aria-pressed="false" onclick="in_mod_pick(\'' + o.id + '\')">' +
@@ -364,7 +371,8 @@ function in_mod_pick(id, init) {
 	IN.modPick = id;
 	IN_MOD.forEach(function (x) { var b = U.$('in-mod-' + x.id); if (b) b.setAttribute('aria-pressed', x.id == id ? 'true' : 'false'); });
 	var h = '';
-	if (id != 'none') {
+	if (id == 'soft') h += '<div class="tw-help">機上盒接上電、開機要位址時，路由器會認出它並記住，之後只把<b>這一台</b>接到中華電信，同一個孔、同一台交換器上的電腦照常上網。換孔、路由器重開都不用再設定。機上盒要用網路線一路接回這台路由器，中間可以經過交換器或用網路線接的 AP。</div>';
+	if (id == 'hinet' || id == 'hinet_vlan') {
 		h += '<div class="tw-field"><label>機上盒接哪個 LAN 孔</label><div class="tw-seg" role="group" aria-label="LAN 孔">' + in_mod_ports().map(function (p) {
 			return '<button type="button" id="in-mod-p' + p + '" aria-pressed="' + (p == IN.modPort) + '" onclick="in_mod_port(' + p + ')">LAN' + p + '</button>';
 		}).join('') + '</div><div class="tw-help">這個孔會變成 MOD 專用：插在這裡的裝置直接向中華電信要位址，<b>不能再接電腦或交換器</b>（拿不到這台路由器的網路）。其他 LAN 孔與 Wi-Fi 照常。</div></div>';
@@ -376,7 +384,7 @@ function in_mod_pick(id, init) {
 			'<div class="tw-note tw-s-warn">一般光世代<b>不需要</b> VLAN。數值要向中華電信客服確認，填錯 MOD 和上網都可能不通（可以再改回「中華電信 MOD（建議）」）。</div>';
 	}
 	h += '<div id="in-mod-err" class="tw-small" style="color:var(--bad)"></div><div class="tw-actions">' + U.button('套用', { primary: true, onclick: 'in_mod_apply()' }) +
-		'<span class="tw-cost">' + (id == 'hinet_vlan' || in_mod_cur() == 'hinet_vlan' ? '有線網路中斷約 5～10 秒，網際網路重新連線約 15～30 秒' : '有線網路中斷約 5～10 秒') + '</span></div>';
+		'<span class="tw-cost">' + (id == 'hinet_vlan' || in_mod_cur() == 'hinet_vlan' ? '有線網路中斷約 5～10 秒，網際網路重新連線約 15～30 秒' : in_mod_soft() && !parseInt(NV.stb, 10) && id != 'hinet' ? '網路不會中斷' : '有線網路中斷約 5～10 秒') + '</span></div>';
 	U.set('in-mod-form', h);
 }
 function in_mod_port(p) {
@@ -390,6 +398,11 @@ function in_mod_link() {
 	var U = TW, stb = parseInt(NV.stb, 10) || 0, el = U.$('in-mod-state');
 	if (!el) return;
 	var cur = in_mod_cur();
+	if (cur == 'soft') {
+		el.innerHTML = NV.mod_soft == '2' && NV.mod_mac ? U.conclusion({ state: 'ok', title: '自動：已認得 MOD 機上盒', sub: '插哪個 LAN 孔、接在交換器後面都可以' }) :
+			U.conclusion({ state: 'off', title: '自動：還沒看到 MOD 機上盒', sub: '沒有接 MOD 就不用理會；接上並開機後會自動認出' });
+		return;
+	}
 	if (cur == 'none' || cur == 'vlan_only') { el.innerHTML = U.conclusion({ state: 'off', title: '沒有指定 MOD 孔', sub: '所有 LAN 孔都是一般的區網' }); return; }
 	if (stb >= 5) { el.innerHTML = U.conclusion({ state: 'info', title: '原始設定：多個 LAN 孔橋接給機上盒', sub: '' }); return; }
 	fetch('/status_lanlink.asp', { cache: 'no-store', credentials: 'same-origin' }).then(function (x) { return x.text(); }).then(function (t) {
@@ -402,12 +415,18 @@ function in_mod_link() {
 function in_mod_apply() {
 	var U = TW, id = IN.modPick, p = IN.modPort, err = U.$('in-mod-err'), f = {}, imp = [];
 	err.textContent = '';
-	if (id == 'none') {
+	if (id == 'soft') {
+		f.wan_stb_x = '0'; f.tw_mod_auto = '1';
+		if (in_mod_cur() == 'hinet_vlan') f.vlan_filter = '0';
+		if (parseInt(NV.stb, 10)) imp.push('原本的 MOD 專用孔恢復成一般區網，有線網路中斷約 5～10 秒');
+		imp.push('MOD 的畫面會停約 10～30 秒，之後自己恢復');
+	} else if (id == 'none') {
 		f.wan_stb_x = '0';
+		if (in_mod_soft()) f.tw_mod_auto = '0';
 		if (in_mod_cur() == 'hinet_vlan') f.vlan_filter = '0';	/* 只關掉這裡設的；上網自己的 VLAN（vlan_only）不動 */
 		f.tw_mod_mac = '';	/* 忘記記得的機上盒：不然自動偵測看到它又會把孔設回來 */
 		imp.push('所有 LAN 孔恢復成一般區網，有線網路中斷約 5～10 秒');
-		if (NV.mod_mac) imp.push('路由器會忘記記得的機上盒，不會再自動設回 MOD 孔（機上盒重開要位址時才會再認出它）');
+		if (NV.mod_mac) imp.push(in_mod_soft() ? '路由器會忘記記得的機上盒，機上盒會連不到中華電信，直到改回「自動」' : '路由器會忘記記得的機上盒，不會再自動設回 MOD 孔（機上盒重開要位址時才會再認出它）');
 	} else {
 		f.wan_stb_x = String(p); f.wan_stb_iso = '1';
 		f['vlan_tag_lan' + p] = '0'; f['vlan_pri_lan' + p] = '0';
@@ -426,13 +445,13 @@ function in_mod_apply() {
 		imp.push('有線網路中斷約 5～10 秒，Wi-Fi 不受影響');
 	}
 	var same = Object.keys(f).every(function (k) {
-		var nv = { wan_stb_x: NV.stb, wan_stb_iso: NV.stb_iso, vlan_filter: NV.vlan_on, vlan_vid_cpu: NV.vlan_cpu }[k];
+		var nv = { wan_stb_x: NV.stb, wan_stb_iso: NV.stb_iso, vlan_filter: NV.vlan_on, vlan_vid_cpu: NV.vlan_cpu, tw_mod_auto: NV.mod_auto, tw_mod_mac: NV.mod_mac }[k];
 		if (/^vlan_vid_lan/.test(k)) nv = NV[k.replace('vlan_vid_', 'vlan_')];
 		if (/^vlan_(tag|pri)_lan/.test(k)) return true;
 		return String(nv == null ? '' : nv) == String(f[k]);
 	});
 	if (same) { U.toast('沒有變更'); return; }
-	U.apply({ sid: 'Layer3Forwarding;', fields: f, title: id == 'none' ? '取消 MOD 專用孔？' : '把 LAN' + p + ' 設成 MOD 專用？', impacts: imp });
+	U.apply({ sid: 'Layer3Forwarding;', fields: f, title: id == 'soft' ? 'MOD 改用自動？' : id == 'none' ? '改成沒有接 MOD？' : '把 LAN' + p + ' 設成 MOD 專用？', impacts: imp });
 }
 function in_mod_auto_apply() {
 	var U = TW, on = U.$('in-mod-auto').checked ? '1' : '0';

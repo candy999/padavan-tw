@@ -58,6 +58,7 @@ var NV = {
 	udpxy: "<% nvram_get_x("", "udpxy_enable_x"); %>",
 	mod_auto: "<% nvram_get_x("", "tw_mod_auto"); %>",
 	mod_auto_last: "<% nvram_get_x("", "tw_mod_auto_last"); %>",
+	mod_soft: "<% nvram_get_x("", "tw_mod_soft"); %>",
 	mod_mac: "<% nvram_get_x("", "tw_mod_mac"); %>",
 	wan_mac: "<% nvram_get_x("", "wan_hwaddr"); %>",
 	rt_radio: "<% nvram_get_x("", "rt_radio_x"); %>",
