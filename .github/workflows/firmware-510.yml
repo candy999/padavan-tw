@@ -118,6 +118,13 @@ jobs:
           set -o pipefail
           OC=1000; [ "${{ matrix.board }}" = MI-MINI ] && OC=
           make ${{ matrix.board }}-K510 TOOLCHAIN=$TOOLCHAIN TOOLCHAIN_URL=$TOOLCHAIN_URL OC=$OC 2>&1 | tee out/fw510/make.log
+          # 壓縮記憶體與 MOD 轉送要用的指令、模組都要進韌體（2026-12-25：CR660x 沒有 USB，mkswap 曾被設定程式拿掉）
+          for f in sbin/mkswap sbin/swapon sbin/swapoff usr/bin/tw-zram usr/bin/tw-modbr bin/tc; do
+            [ -e trunk/romfs/$f ] || [ -L trunk/romfs/$f ] || { echo "❌ 韌體裡沒有 $f" | tee -a out/fw510/make.log; exit 1; }
+          done
+          for m in zram act_pedit act_mirred sch_ingress cls_u32; do
+            [ -n "$(find trunk/romfs/lib/modules -name "$m.ko")" ] || { echo "❌ 韌體裡沒有 $m.ko" | tee -a out/fw510/make.log; exit 1; }
+          done
           if [ "${{ matrix.board }}" != MI-MINI ]; then   # MT7621 專屬的檢查
           # 超頻沒進核心設定就算失敗（曾被設定檔裡的「is not set」蓋掉）
           if ! grep -q '^CONFIG_MT7621_OC=y' trunk/linux-5.10.x/.config; then

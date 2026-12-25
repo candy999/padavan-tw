@@ -176,8 +176,11 @@ if [ "$CONFIG_FIRMWARE_ENABLE_USB" != "y" ] || [ -z "$CONFIG_USB_SUPPORT" ] ; th
 	func_disable_busybox_param "CONFIG_MICROCOM"
 	func_disable_busybox_param "CONFIG_EJECT"
 	func_disable_busybox_param "CONFIG_FEATURE_EJECT_SCSI"
-	func_disable_busybox_param "CONFIG_MKSWAP"
-	func_disable_busybox_param "CONFIG_SWAPONOFF"
+	# 沒有 USB 也可能要用：壓縮記憶體（zram）
+	if [ "$CONFIG_FIRMWARE_ENABLE_SWAP" != "y" ] ; then
+		func_disable_busybox_param "CONFIG_MKSWAP"
+		func_disable_busybox_param "CONFIG_SWAPONOFF"
+	fi
 	func_disable_busybox_param "CONFIG_FEATURE_VOLUMEID_FAT"
 	func_disable_busybox_param "CONFIG_FEATURE_VOLUMEID_EXFAT"
 	func_disable_busybox_param "CONFIG_FEATURE_VOLUMEID_NTFS"
@@ -224,10 +227,6 @@ fi
 if [ "$CONFIG_FIRMWARE_ENABLE_SWAP" != "y" ] ; then
 	func_disable_busybox_param "CONFIG_MKSWAP"
 	func_disable_busybox_param "CONFIG_SWAPONOFF"
-else
-	# 沒有 USB 的機型前面會關掉這兩個，壓縮記憶體（zram）要用
-	func_enable_busybox_param "CONFIG_MKSWAP"
-	func_enable_busybox_param "CONFIG_SWAPONOFF"
 fi
 ############################# NFSD ####################################
 if [ "$CONFIG_FIRMWARE_INCLUDE_NFSD" != "y" ] ; then
