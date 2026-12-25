@@ -34,3 +34,5 @@ jobs:
             trunk/user/rc
       - name: tw-roamd 模擬測試（同一台裝置留在兩個頻段的表裡）
         run: sh trunk/user/rc/tests/tw-roamd-host-test.sh
+      - name: MOD 機上盒自動設孔的測試
+        run: sh trunk/user/rc/tests/tw-mod-host-test.sh
