@@ -38,3 +38,5 @@ jobs:
         run: sh trunk/user/rc/tests/tw-wanbk-host-test.sh
       - name: MOD 機上盒自動設孔的測試
         run: sh trunk/user/rc/tests/tw-mod-host-test.sh
+      - name: 壓縮記憶體自動開關的測試（不會反覆開關）
+        run: sh trunk/user/rc/tests/tw-zram-host-test.sh

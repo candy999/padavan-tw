@@ -1,34 +1,25 @@
 #!/bin/sh
-# padavan-tw：壓縮記憶體（zram）。nvram tw_zram=1 才開，預設關（網頁：系統 → 記憶體）
-#   tw-zram apply    照 nvram 開或關（rc 開機時、改設定時呼叫；可以重複執行）
-#   tw-zram status   目前狀態
+# padavan-tw：壓縮記憶體（zram）。什麼時候開關由 rc 的 tw_zram.c 決定（網頁：系統 → 記憶體）
+#   tw-zram on|off|status
 # 做法：拿四分之一的記憶體額度當交換區，很久沒用到的資料壓縮後留在記憶體裡；不寫 Flash
 D=/dev/zram0
 used() { grep -q "^$D " /proc/swaps; }
-on() {
-	used && return 0
+case "$1" in
+on)
+	used && exit 0
 	modprobe zram 2>/dev/null
-	[ -d /sys/block/zram0 ] || { logger -t tw-zram "這版核心沒有 zram"; return 1; }
+	[ -d /sys/block/zram0 ] || { logger -t tw-zram "這版核心沒有 zram"; exit 1; }
 	kb=$(awk '/^MemTotal/{print int($2/4)}' /proc/meminfo)
 	echo 1 > /sys/block/zram0/reset
-	echo "${kb}K" > /sys/block/zram0/disksize && mkswap $D >/dev/null 2>&1 && swapon $D 2>/dev/null || {
-		logger -t tw-zram "壓縮記憶體打不開"; rmmod zram 2>/dev/null; return 1; }
-	logger -t tw-zram "壓縮記憶體已開（最多放 $((kb / 1024)) MB）"
-}
-off() {
-	if used; then
-		# 換出去的要先搬回來；放不下時 swapoff 會失敗，維持開著，下次重開機才關
-		swapoff $D 2>/dev/null || { logger -t tw-zram "記憶體不夠把資料搬回來，下次重開機才會關"; return 1; }
-		logger -t tw-zram "壓縮記憶體已關"
-	fi
+	echo "${kb}K" > /sys/block/zram0/disksize && mkswap $D >/dev/null 2>&1 && swapon $D 2>/dev/null && exit 0
+	logger -t tw-zram "壓縮記憶體打不開"; rmmod zram 2>/dev/null; exit 1 ;;
+off)
+	# 換出去的要先搬回來；放不下時 swapoff 會失敗，維持開著
+	if used; then swapoff $D 2>/dev/null || { logger -t tw-zram "記憶體不夠把資料搬回來，先不關"; exit 1; }; fi
 	rmmod zram 2>/dev/null
-	return 0
-}
-case "$1" in
-apply)
-	if [ "$(nvram get tw_zram)" = 1 ]; then on; else off; fi ;;
+	exit 0 ;;
 status)
 	used && awk '{printf "原始 %.1f MB，壓縮後佔 %.1f MB\n", $1/1048576, $3/1048576}' /sys/block/zram0/mm_stat || echo 關 ;;
 *)
-	echo "用法：tw-zram apply|status" >&2; exit 1 ;;
+	echo "用法：tw-zram on|off|status" >&2; exit 1 ;;
 esac

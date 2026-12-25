@@ -208,6 +208,10 @@ void tw_apcli_keep(void);
 void tw_apcli_cable_up(void);
 void tw_ap_try_check(void);
 
+/* tw_zram.c */
+void tw_zram_check(void);
+void tw_zram_apply(void);
+
 /* tw_mod.c */
 void tw_mod_check(void);
 /* tw_migrate.c */
@@ -254,7 +258,6 @@ void tw_lan_wd_check(void);
 void tw_stp_timers(void);
 int rand_seed_by_time(void);
 void set_pagecache_reclaim(void);
-void tw_zram_apply(void);
 void restart_all_sysctl(void);
 void update_router_mode();
 char *mac_conv(const char *mac_nvkey, int idx, char *buf);

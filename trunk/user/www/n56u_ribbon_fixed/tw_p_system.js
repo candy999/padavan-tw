@@ -139,16 +139,21 @@ function sy_led(el) {
 		.then(function (y) { if (!y) el.checked = !el.checked; });
 }
 
-/* ---------- 壓縮記憶體（zram，5.10；/usr/bin/tw-zram） ---------- */
+/* ---------- 壓縮記憶體（zram，5.10；rc 的 tw_zram.c） ---------- */
+var SY_ZRAM = [['0', '關閉（預設）'], ['2', '自動：記憶體快滿才開'], ['1', '一直開']];
 function sy_mem_card() {
-	return TW.card({ id: 'memory', title: '記憶體', body: '<label class="tw-switch"><input type="checkbox" id="sy-zram"' + (NV.zram == '1' ? ' checked' : '') + ' onchange="sy_zram(this)"><span class="tw-track"></span>壓縮記憶體</label>' +
-		'<div class="tw-help" style="margin-top:-8px">把很久沒用到的資料壓縮後留在記憶體裡，騰出空間。平常不用開；裝了很多外掛、記憶體常常不夠時才需要。壓縮和解壓縮要用 CPU，網路全速跑時可能變慢。</div>' });
+	var U = TW, on = NV.zram_st == '1';
+	return U.card({ id: 'memory', title: '記憶體', body: '<div class="tw-field"><label for="sy-zram">壓縮記憶體</label><div class="tw-inline"><select id="sy-zram" style="width:auto">' +
+		SY_ZRAM.map(function (o) { return '<option value="' + o[0] + '"' + (NV.zram == o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+		U.button('套用', { small: true, onclick: 'sy_zram_apply()' }) + '</div>' +
+		(NV.zram != '0' || on ? '<div class="tw-small">目前：<b>' + (on ? '開著' : '沒開') + '</b>' + (NV.zram == '0' ? '（等空間足夠把資料搬回來就會關）' : NV.zram == '2' && !on ? '（記憶體還夠用）' : '') + '</div>' : '') +
+		'<div class="tw-help">把很久沒用到的資料壓縮後留在記憶體裡，騰出空間。裝了很多外掛、記憶體常常不夠時才需要；壓縮要多用一點 CPU。<br>「自動」：可用記憶體低於 10% 才開；關之前會先算資料搬回來放不放得下，要能剩 20% 以上並維持 10 分鐘才關，不會一直開開關關。</div></div>' });
 }
-function sy_zram(el) {
-	var v = el.checked ? '1' : '0';
-	TW.apply({ sid: 'General;', fields: { tw_zram: v }, title: v == '1' ? '打開壓縮記憶體？' : '關閉壓縮記憶體？',
-		impacts: ['馬上生效，網路不會中斷', v == '1' ? '記憶體不夠用時會多用一些 CPU，覺得變慢再關掉就好' : '壓縮的資料會搬回記憶體；空間不夠時，下次重開機才會關'] })
-		.then(function (y) { if (!y) el.checked = !el.checked; });
+function sy_zram_apply() {
+	var v = TW.$('sy-zram').value;
+	if (v == NV.zram) { TW.toast('設定沒有改變'); return; }
+	TW.apply({ sid: 'General;', fields: { tw_zram: v }, title: v == '2' ? '壓縮記憶體改成自動？' : v == '1' ? '一直開著壓縮記憶體？' : '關閉壓縮記憶體？',
+		impacts: ['網路不會中斷', v == '2' ? '平常不會開，可用記憶體低於 10% 才自動打開' : v == '1' ? '馬上打開；記憶體不夠用時會多用一些 CPU' : '壓縮的資料會搬回記憶體；放不下時會等到有空間才關'] });
 }
 
 /* ---------- CPU 頻率（自動超頻，docs/AUTO-OC.md） ---------- */

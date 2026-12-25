@@ -428,18 +428,10 @@ set_pagecache_reclaim(void)
 	fput_int("/proc/sys/vm/pagecache_ratio", pagecache_ratio);
 }
 
-/* padavan-tw：壓縮記憶體照 nvram tw_zram 開或關；4.4 版沒有這個腳本 */
-void
-tw_zram_apply(void)
-{
-	if (access("/usr/bin/tw-zram", X_OK) == 0)
-		doSystem("/usr/bin/tw-zram apply");
-}
-
 void
 restart_all_sysctl(void)
 {
-	tw_zram_apply();
+	tw_zram_apply();	/* padavan-tw */
 	if (!get_ap_mode()) {
 		set_nf_conntrack();
 		set_tcp_syncookies();
