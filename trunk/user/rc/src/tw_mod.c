@@ -360,6 +360,11 @@ tw_mod_check(void)
 		}
 	}
 
+	/* WAN 孔沒插線（例如這台用 LAN 孔接在主路由器後面當交換器用）：機上盒要走的是主路由器，
+	 * 在這裡設專用孔或轉送會把它送進沒接線的 WAN。已經在用的不動，WAN 線暫時鬆脫不會來回切 */
+	if (cur == 0 && !nvram_get_int("link_wan"))
+		return;
+
 #if defined (TWMOD_ARL)
 	/* 2. 每 30 秒查 MAC 表，追蹤記得的機上盒 */
 	if ((cur == 0 && !*nvram_safe_get("tw_mod_mac")) || ++twmod_tick < 3)
