@@ -205,7 +205,7 @@ jobs:
           sha=$(sed -n 's/^KUROSHIO_SRC_SHA256[[:space:]]*:=[[:space:]]*//p' "$mk")
           # 黑潮 DNS 3.3.0 起 Release 附原始碼包（含全部依賴套件、可以離線編譯），雜湊值記在 Makefile
           f="kuroshio-dns-${ver#v}-source.tar.xz"
-          curl -fsSL --retry 3 -o "out/$f" "https://github.com/candy999/kuroshio-dns/releases/download/${ver}/$f"
+          curl -fsSL --retry 8 --retry-delay 15 -o "out/$f" "https://github.com/candy999/kuroshio-dns/releases/download/${ver}/$f"
           echo "$sha  out/$f" | sha256sum -c -
           ls -l out
       - name: Release tag
