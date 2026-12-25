@@ -77,7 +77,7 @@
 
 其他機型：
 
-- **小米 Mini**（網路孔上限 100 Mbps，兩版都跑滿）：5.10 的 CPU 較低，不加速 60% → **48%**，SFE 35% → **12%**
+- **小米 Mini**（網路孔上限 100 Mbps，兩版都跑滿）：5.10 的 CPU 較低，不加速 60% → **48%**，SFE 35% → **12%**；可用記憶體 40 → **54～60 MB**；DNS 兩版相當，每秒約 1,100～1,230 筆。5.10 把可用記憶體壓到剩 10 MB 再大量查詢，三輪黑潮都沒有重啟，平常感覺不出變慢，沒查過的網站偶爾要等 1～2 秒
 - **Newifi D3**：可用記憶體 447 → **508 MB**；限速時開 SQM，遊戲延遲從 18～39 ms 降到 3 ms。轉送速度還沒用新版重測，晶片和 CR6608 相同
 
 硬體 NAT 與 Wi-Fi 的速度兩版相當。4.4 仍較好的有兩項：手機從 Wi-Fi 上傳時有些情況 CPU 較低，DNS 每秒能轉送的筆數較多（家用感覺不出來）。Wi-Fi、中華電信 PPPoE、反應時間與原因 → [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
@@ -133,7 +133,9 @@ QR 碼分享給客人；舊家電用獨立的 IoT 網路；多台 AP 互助漫�
 - **用 Wi-Fi 上網**：把別人的 Wi-Fi 當外線，自己的裝置在路由器後面 → [docs/TRAVEL-MODE.md](docs/TRAVEL-MODE.md)
 - **用手機 USB 線上網**：Android 手機開 USB 網路共用就能當外線（小米 Mini 實測約 80 Mbps），線鬆掉約 1 秒接回 → [docs/FEATURES.md](docs/FEATURES.md)
 
-其他也有：中華電信 MOD 自動設定、WireGuard 外出連回家、DDNS 與憑證、深色模式。
+- **中華電信 MOD 隨便插**：自動認出機上盒，插哪個 LAN 孔、接在交換器或 AP 後面都能看，不會把電視的流量灌到其他裝置；4.4 實測邊看直播邊滿載下載（316 Mbps）沒有掉包 → [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
+
+其他也有：WireGuard 外出連回家、DDNS 與憑證、深色模式。
 
 ### WireGuard 外出連回家有多快
 
