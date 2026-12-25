@@ -1391,6 +1391,7 @@ static int change_wan_lan_ports_power(u32 power_on, u32 is_wan)
 static int change_bridge_mode(u32 wan_bwan_isolation, u32 wan_bridge_mode)
 {
 	int i, bridge_changed, br_iso_changed, vlan_rule_changed, power_changed;
+	u32 left_ports, left_changed;
 
 	if (wan_bridge_mode > SWAPI_WAN_BRIDGE_DISABLE_WAN)
 		return -EINVAL;
@@ -1411,9 +1412,16 @@ static int change_bridge_mode(u32 wan_bwan_isolation, u32 wan_bridge_mode)
 		}
 	}
 
+	left_ports = get_ports_mask_wan(0, 1);
+
 	// set global bridge_mode first
 	g_wan_bridge_mode = wan_bridge_mode;
 	g_wan_bwan_isolation = wan_bwan_isolation;
+
+	/* padavan-tw: ports going from the WAN bridge back to LAN must relink too,
+	 * otherwise a PC plugged there keeps the address it got from the WAN side */
+	left_ports &= ~(get_ports_mask_wan(0, 1) | (1u << WAN_PORT_X));
+	left_changed = 0;
 
 	if (atomic_read(&g_switch_inited) == 0)
 		return 0;
@@ -1421,7 +1429,11 @@ static int change_bridge_mode(u32 wan_bwan_isolation, u32 wan_bridge_mode)
 	power_changed = 0;
 	if (bridge_changed || vlan_rule_changed) {
 		power_changed = change_wan_lan_ports_power(0, 1);
-		if (power_changed) {
+		for (i = 0; i <= ESW_EPHY_ID_MAX; i++) {
+			if (((left_ports >> i) & 0x1) && esw_port_phy_power(i, 0, 0))
+				left_changed |= (1u << i);
+		}
+		if (power_changed || left_changed) {
 			// wait for PHY link down
 			msleep(500);
 		}
@@ -1434,6 +1446,10 @@ static int change_bridge_mode(u32 wan_bwan_isolation, u32 wan_bridge_mode)
 
 	if (power_changed)
 		change_wan_lan_ports_power(1, 1);
+	for (i = 0; i <= ESW_EPHY_ID_MAX; i++) {
+		if ((left_changed >> i) & 0x1)
+			esw_port_phy_power(i, 1, 0);
+	}
 
 	return 0;
 }
