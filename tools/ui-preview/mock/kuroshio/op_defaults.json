@@ -21,6 +21,7 @@
     "mode": "taiwan"
   },
   "acme": {
+    "apiId": "",
     "apiToken": "",
     "certFile": "",
     "domains": [],
@@ -28,9 +29,9 @@
     "enabled": false,
     "keyFile": "",
     "keyType": "ec-256",
-    "propagationSec": 15,
-    "provider": "cloudflare",
-    "renewDays": 30,
+    "propagationSec": 0,
+    "provider": "",
+    "renewDays": 0,
     "server": "letsencrypt",
     "zone": ""
   },
@@ -74,8 +75,19 @@
     "dbFile": "./state/cdn-domains.json",
     "ecs": {
       "concurrency": 4,
+      "learn": true,
       "minGainMs": 8,
       "minGainRatio": 0.3,
+      "nearSubnets": [
+        "219.76.0.0/24",
+        "133.13.0.0/24",
+        "133.5.0.0/24",
+        "60.56.0.0/24",
+        "211.129.14.0/24",
+        "168.126.63.0/24",
+        "202.92.128.0/24",
+        "165.21.83.0/24"
+      ],
       "resolvers": [
         "udp://8.8.8.8",
         "udp://8.8.4.4"
@@ -86,7 +98,7 @@
         "1.160.0.0/24",
         "139.175.0.0/24",
         "140.112.0.0/24",
-        "35.229.0.0/24"
+        "175.96.0.0/24"
       ]
     },
     "enabled": true,
@@ -186,8 +198,10 @@
     "spreadPrefixes": true,
     "trialMode": "original",
     "trialTtl": 10,
+    "twFirst": true,
     "v6NodesMax": 2000,
     "v6Policy": "drop",
+    "v6SlowSkip": true,
     "verifyCandidates": 4,
     "verifyConcurrency": "auto",
     "verifyFailHours": 6,
@@ -196,6 +210,7 @@
     "verifyPacing": true,
     "verifyPerMin": "auto",
     "verifyTimeoutMs": 5000,
+    "watch": true,
     "zoneMax": 8000
   },
   "check": {
@@ -204,6 +219,7 @@
     "hostWindowSec": 180,
     "ownHostTtl": 10
   },
+  "clients": [],
   "community": {
     "autoDeleteLowHitRate": false,
     "dir": "./state/community",
@@ -227,6 +243,7 @@
     "useUpstreams": true
   },
   "ddns": {
+    "apiId": "",
     "apiToken": "",
     "enabled": false,
     "forceHours": 24,
@@ -247,6 +264,9 @@
   "domain": "",
   "filter": {
     "blockedTtl": 60,
+    "blockingIpv4": "",
+    "blockingIpv6": "",
+    "blockingMode": "default",
     "customRules": [
       "./custom-rules.txt"
     ],
@@ -444,7 +464,8 @@
       "binds": [],
       "enabled": false,
       "host": "0.0.0.0",
-      "port": 853
+      "port": 853,
+      "publicPort": 0
     },
     "dot": {
       "binds": [],
@@ -452,7 +473,8 @@
       "enabled": false,
       "host": "0.0.0.0",
       "key": "",
-      "port": 853
+      "port": 853,
+      "publicPort": 0
     },
     "plain": {
       "allowFrom": [
@@ -468,6 +490,7 @@
       "binds": [
         "127.0.0.1"
       ],
+      "clientInfo": false,
       "enabled": true,
       "port": 53
     },
@@ -477,7 +500,8 @@
     "dir": "./logs",
     "fileLog": false,
     "level": "info",
-    "queryLog": false
+    "queryLog": false,
+    "queryLogMinutes": 120
   },
   "pool": {
     "candidatesPerProvider": 1500,
@@ -510,6 +534,7 @@
     "minTtl": 0,
     "negativeMaxTtl": 300,
     "parallel": "auto",
+    "prefetch": true,
     "prefetchRecentSec": 600,
     "prefetchThresholdSec": 5,
     "rankIps": true,
@@ -522,6 +547,8 @@
     "warmNames": 2000,
     "warmRate": "auto"
   },
+  "rewrites": [],
+  "rewritesPublic": false,
   "scan": {
     "concurrency": "auto",
     "maxPerSec": "auto",

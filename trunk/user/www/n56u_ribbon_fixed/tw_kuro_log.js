@@ -1,15 +1,15 @@
 /*
- * padavan-tw：黑潮 DNS 的「日誌」分頁（移植自 LuCI log.js，GPL-3.0-or-later，跟到 3.6.11）：
+ * padavan-tw：黑潮 DNS 的「日誌」分頁（移植自 LuCI log.js，GPL-3.0-or-later，跟到 3.7.0）：
  * 「出問題了」標記、查詢紀錄（篩選、一鍵複製給 AI）、執行紀錄、帶金鑰的除錯網址。
  * 網域、來源、規則、附註都是外來的文字：一律 esc，當純文字顯示
  */
 (function (K) {
 	'use strict';
 	var U = TW, esc = U.esc;
-	var QRESULT = { hit: '快取', miss: '上游', blocked: '擋掉', stale: '過期資料' };
+	var QRESULT = { hit: '快取', miss: '上游', blocked: '擋掉', stale: '過期資料', rewrite: '自訂對應' };
 	var QTYPE = { 1: 'A', 2: 'NS', 5: 'CNAME', 6: 'SOA', 12: 'PTR', 15: 'MX', 16: 'TXT', 28: 'AAAA', 33: 'SRV', 64: 'SVCB', 65: 'HTTPS' };
 	var RCODE = { 1: 'FORMERR', 2: 'SERVFAIL', 3: 'NXDOMAIN', 4: 'NOTIMP', 5: 'REFUSED' };
-	var RESULTS = [['', '全部結果'], ['blocked', '擋掉'], ['fail', '失敗'], ['swap', 'CDN 換過節點'], ['miss', '上游'], ['hit', '快取'], ['stale', '過期資料']];
+	var RESULTS = [['', '全部結果'], ['blocked', '擋掉'], ['fail', '失敗'], ['swap', 'CDN 換過節點'], ['miss', '上游'], ['hit', '快取'], ['stale', '過期資料'], ['rewrite', '自訂對應']];
 	var RANGES = [['5', '最近 5 分鐘'], ['15', '15 分鐘'], ['60', '60 分鐘'], ['0', '全部']];
 	var SHOW = 200, MOST = 5000;	/* 畫面上顯示幾筆；複製、下載一次最多幾筆 */
 	var OLD = '讀不到（黑潮 DNS 沒有執行，或版本比 3.6.8 舊）';
@@ -66,7 +66,7 @@
 		var c = window.KuroshioUiCore;
 		if (e.cdnCheck && c && c.qlogCheck) t += '〔' + c.qlogCheck(e.cdnCheck) + '〕';
 		var res = (QRESULT[e.result] || e.result || '') + (e.rcode ? '（' + (RCODE[e.rcode] || 'rcode ' + e.rcode) + '）' : '');
-		return [when(e.count > 1 && e.last ? e.last : e.at), e.count > 1 ? '×' + K.fmtNum(e.count) : '1', esc(e.client || ''),
+		return [when(e.count > 1 && e.last ? e.last : e.at), e.count > 1 ? '×' + K.fmtNum(e.count) : '1', esc((e.client || '') + (e.device ? '（' + e.device + '）' : '')),
 			'<span class="kr-break">' + esc(e.name || '') + '</span>', esc(QTYPE[e.type] || String(e.type)),
 			e.result === 'blocked' ? K.badge(res, 'warn') : e.rcode ? K.badge(res, 'bad') : esc(res), esc(e.ms != null ? e.ms + ' ms' : '-'),
 			'<span class="kr-break">' + esc(t || '-') + '</span>', '<span class="kr-break">' + esc(e.source || '') + '</span>'];

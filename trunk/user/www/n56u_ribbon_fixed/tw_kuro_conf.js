@@ -190,6 +190,67 @@
 			(w.length || soft.length ? K.note(esc(w.concat(soft.map(function (h) { return h.text; })).join(' ')), 'warn') : '');
 	}
 
+	/* 裝置清單（黑潮 3.7.0；照 LuCI settings.js）。標籤沿用 AdGuard Home 的名稱 */
+	var CLIENT_TAGS = 'device_audio device_camera device_gameconsole device_laptop device_nas device_pc device_phone device_printer device_tablet device_tv device_other os_android os_ios os_linux os_macos os_windows os_other user_admin user_regular user_child';
+	function clientId(v) { return /^([0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}(\2[0-9A-Fa-f]{2}){4})$/.test(v) || K.CHECK.cidr(v) === true || '「' + v + '」不是 IP、網段或 MAC'; }
+	function clientsPanel() {
+		var c = core('clientsView'), v = c && S.status ? c.clientsView(S.status.clients) : null;
+		if (!S.status) return '<em class="tw-muted">服務沒有執行，無法讀取。</em>';
+		if (!v) return '<em class="tw-muted">這版黑潮 DNS 還沒有這個功能（3.7.0 起）。</em>';
+		return '<p>' + esc(v.text) + '</p>' + (v.mac ? '<p class="tw-small tw-muted">' + esc(v.mac) + '</p>' : '') +
+			v.problems.map(function (p) { return K.note('裝置清單：' + esc(p), 'warn'); }).join('');
+	}
+	function clientsCard() {
+		return K.card('裝置', '<p class="tw-lead">幫家裡的裝置取名字、貼標籤（最多 256 台）。查詢紀錄會顯示名稱，自訂規則可以用 $client（名稱、IP、網段）與 $ctag（標籤）只套用在某幾台。</p>' + K.grid({
+			type: 'client', anon: true, addLabel: '新增裝置', empty: '還沒有裝置',
+			title: function (s) { return K.uci.get(s.id, 'name'); },
+			summary: function (s) { return '<span class="tw-small tw-muted kr-ellip">' + esc(K.uci.list(s.id, 'id').concat(K.uci.list(s.id, 'tag')).join(' · ')) + '</span>'; },
+			cols: [
+				{ k: 'name', t: 'text', l: '名稱', ph: '客廳電視', rmempty: false, v: function (v) { return v.length <= 64 || '名稱最多 64 個字'; } },
+				{ k: 'id', t: 'list', l: 'IP／網段／MAC', v: clientId, ph: '192.168.2.50', d: '一台最多 64 個。手機的「私人 Wi-Fi 位址」會換 MAC，IPv6 位址也會換，建議在「裝置」頁把 IP 固定下來。' },
+				{ k: 'tag', t: 'list', l: '標籤', ph: 'device_tv', v: function (v) { return /^[a-z0-9_]+$/.test(v) || '標籤只能用小寫英文、數字與底線'; }, d: '可以自己取（小寫英文、數字、底線），也可以用 AdGuard Home 的：' + CLIENT_TAGS.split(' ').join('、') + '。' }
+			],
+			extraActions: K.btn('從查詢過的來源加入', 'pickClient', { id: 'kuroshio-client-pick' })
+		}), { id: 'kuroshio-client-list' });
+	}
+	/* 存檔前檢查：每台要有名稱與至少一個位址、名稱不重複、最多 256 台 */
+	function clientsBad() {
+		var seen = {}, list = K.uci.sections('client'), bad = '';
+		if (list.length > 256) return '裝置最多 256 台';
+		list.forEach(function (s, i) {
+			var n = (K.uci.get(s.id, 'name') || '').trim(), ids = K.uci.list(s.id, 'id');
+			if (bad) return;
+			if (!n) bad = '第 ' + (i + 1) + ' 台裝置沒有名稱';
+			else if (seen['$' + n]) bad = '裝置名稱「' + n + '」重複了';
+			else if (!ids.length) bad = '裝置「' + n + '」沒有填 IP、網段或 MAC';
+			else if (ids.length > 64) bad = '裝置「' + n + '」的位址超過 64 個';
+			seen['$' + n] = 1;
+		});
+		return bad;
+	}
+	/* 從今天查詢過的來源挑一台（GET /api/clients 的 recent[]）；host 是裝置自己報的名稱，一律跳脫 */
+	function pickClient() {
+		return K.view('/api/clients').then(function (d) {
+			var c = core('clientsView'), v = c && d ? c.clientsView(d) : null, rec = [].concat((d && d.recent) || []);
+			var p = U.dialog({ title: '從查詢過的來源加入', ok: '關閉', cancel: false, body: (v && v.text ? '<p>' + esc(v.text) + '</p>' : '') +
+				K.table(['IP', 'MAC', '名稱', '查詢', ''], rec.map(function (x, i) {
+					return [esc(x.ip), esc(x.mac || '-'), esc(x.name || x.host || '-'), esc(K.fmtNum(x.count)), x.name ? K.badge('已在清單', 'ok') : '<button type="button" class="tw-btn tw-btn-sm" data-pick="' + i + '">加入</button>'];
+				}), d ? '今天還沒有其他裝置來查詢' : '服務沒有執行，無法讀取。', [3]) });
+			[].forEach.call(document.querySelectorAll('[data-pick]'), function (b) {
+				b.addEventListener('click', function () {
+					var x = rec[+b.getAttribute('data-pick')], base = String(x.host || '裝置 ' + String(x.ip).replace(/^.*[.:]/, '')).slice(0, 56), name = base;
+					for (var n = 2; K.uci.sections('client').some(function (s) { return K.uci.get(s.id, 'name') === name; }); n++) name = base + ' ' + n;
+					var sec = K.uci.add('client');
+					K.uci.set(sec.id, 'name', name);
+					K.uci.setList(sec.id, 'id', x.mac ? [x.ip, x.mac] : [x.ip]);
+					K.redrawGrid('client');
+					b.outerHTML = K.badge('已加入，還沒儲存', 'ok');
+				});
+			});
+			return p;
+		});
+	}
+
 	K.page('settings', {
 		needDefaults: true,
 		needCore: true,
@@ -203,6 +264,9 @@
 				{ k: 'nv:kuroshio_takeover', t: 'select', l: 'DNS 接管方式', def: '', opts: [['', 'dnsmasq 上游（建議）'], ['hijack', '積極劫持（IPv4＋IPv6）']],
 					d: 'dnsmasq 上游：裝置照 DHCP 拿到的路由器問 DNS，自己設定別的 DNS（例如 8.8.8.8）的裝置不經過黑潮。<br>積極劫持：區網裝置送往<b>任何</b> DNS 的 53 埠查詢都轉回路由器（IPv4 → 區網 IP，IPv6 → 路由器的 ULA 位址 fd…::1，沒有就自動建立），DHCP 與 IPv6 RA 也只發路由器當 DNS（DHCP 頁自訂的 DNS 這時不發）。改回 dnsmasq 上游後，ULA 位址留到重新開機（裝置記住的 IPv6 DNS 照樣查得到）。DoH／DoT 這類加密 DNS 擋不到。黑潮沒有回應時照樣暫時改用業者 DNS，不會斷網。' },
 				{ k: '_hijack', t: 'html', l: '積極劫持目前狀態', dep: { 'nv:kuroshio_takeover': 'hijack' }, html: function () { return '<div id="kr-hijack">' + hijackPanel() + '</div>'; } },
+				/* 3.7.0：dnsmasq 在前面，黑潮只看得到 127.0.0.1；附不附、附不了的原因由 kuroshio.sh 決定（KUROSHIO_CLIENT_INFO） */
+				{ k: 'main.client_info', t: 'flag', l: 'dnsmasq 附上裝置資訊', def: '1', d: '路由器的 dnsmasq 在黑潮前面，不附上的話黑潮分不出是哪一台裝置在查。打開後查詢紀錄、裝置清單、只套用在某幾台的規則才有用。裝置的 IP 與 MAC 只給這台路由器上的黑潮，不會送給外面的 DNS；dnsmasq 另外設了別的 DNS 伺服器，或暫時改用業者 DNS 時，會自動不附。' },
+				{ k: '_clients', t: 'html', l: '目前看不看得到個別裝置', html: function () { return '<div id="kr-clients">' + clientsPanel() + '</div>'; } },
 				{ k: 'nv:kuroshio_log', t: 'select', l: '日誌等級', def: 'warn', opts: [['warn', '只記警告與錯誤（建議）'], ['info', '一般'], ['debug', '除錯（很多）']] },
 				/* 3.5.0 起查詢紀錄只在記憶體（不寫系統日誌、不進備份），在「日誌」頁看 */
 				{ k: 'main.query_log', t: 'flag', l: '查詢紀錄一律保留', def: '0', d: '一直記錄每一筆查詢，出問題時可以回頭查。只放在記憶體（不寫進 Flash、不進備份），重新開機就沒了；記憶體不足時會自動縮短。沒打開時，可以在「日誌」頁暫時開啟（最長 60 分鐘）。' },
@@ -270,6 +334,7 @@
 				{ k: '_ddns', t: 'html', l: '目前發布的結果', html: function () { return '<div id="kr-ddns">' + ddnsPanel() + '</div>'; } }
 			]) + '<div class="tw-actions">' + K.btn('立即更新', 'ddnsNow', { disabled: K.nvGet('kuroshio_ddns') != '1' }) + '<span class="tw-cost">DDNS 開啟、套用後，服務執行中才能使用</span></div>');
 
+			h += clientsCard();
 			if (K.isPro()) h += K.card('公開網頁', '<p class="tw-lead">Windows 版的官網與統計頁。路由器上建議關閉，改用這裡的儀表板；關閉不影響 DoH。</p>' + K.fields([
 				{ k: 'site.enabled', t: 'flag', l: '啟用', def: '0' },
 				/* 3.5.1：預設 auto（對外開放時 2，其他 1） */
@@ -284,6 +349,7 @@
 				S.paths = r[0]; S.ddns = r[1]; S.status = r[2]; S.dnr = r[3];
 				panel('kr-cert', certPanel()); panel('kr-ddns', ddnsPanel()); panel('kr-dnr', dnrPanel()); panel('kr-paths', pathsPanel());
 				panel('kr-listeners', S.status ? K.listenerTable(S.status.listenersDetail) : '<em class="tw-muted">服務沒有執行，無法讀取。</em>');
+				panel('kr-clients', clientsPanel());
 			});
 		},
 		hooks: {
@@ -296,9 +362,10 @@
 			/* DuckDNS 只能用 duckdns.org 底下的名稱、同一張憑證不能同時申請名稱與萬用字元（ui-core.js 的 dnsNameHints，block = 一定做不到） */
 			beforeSave: function () {
 				var bad = nameHints().filter(function (h) { return h.block; });
-				return bad.length ? bad[0].text : '';
+				return bad.length ? bad[0].text : clientsBad();
 			},
 			act: {
+				pickClient: pickClient,
 				ddnsNow: function () {
 					return K.action('/api/ddns/update').then(function (r) {
 						var st = K.done(r);
@@ -576,6 +643,14 @@
 		cur.forEach(function (c, j) { if (!keep[j]) K.uci.remove(c.ref); });
 		K.uci.reorder('filter_list', order);
 	}
+	/* 自訂網域對應的網域格式（跟黑潮 data/admin/fields.json 的 rewrites 同一套；核心載入時會再檢查一次） */
+	var REWRITE_DOMAIN = /^(?:\*\.)?(?!.*\.\d+\.?$)(?!\d+$)[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?)*\.?$/;
+	function rewritesBad() {
+		var list = K.uci.sections('rewrite'), bad = '';
+		if (list.length > 256) return '自訂網域對應最多 256 筆';
+		list.forEach(function (s, i) { if (!bad && (!K.uci.get(s.id, 'domain') || !K.uci.get(s.id, 'answer'))) bad = '第 ' + (i + 1) + ' 筆自訂網域對應沒有填完'; });
+		return bad;
+	}
 	function shortUrl(v) { v = v || ''; return v.length > 60 ? v.slice(0, 57) + '…' : v; }
 
 	K.page('filter', {
@@ -588,6 +663,10 @@
 				{ k: 'filter.update_interval_hours', t: 'text', l: '清單更新間隔（小時）', v: 'uint', dp: 'filter.updateIntervalHours', pro: 1 },
 				/* 3.5.1 */
 				{ k: 'filter.blocked_ttl', t: 'text', l: '被擋網域的 TTL（秒）', v: K.range(0, 3600), dp: 'filter.blockedTtl', pro: 1, d: '裝置收到「被擋」的答案後記多久（0～3600，預設 60）。越長裝置重複查被擋網域的次數越少；解除封鎖後，裝置最多要等這麼久才會重新查詢（黑潮這邊立刻生效）。' },
+				/* 3.7.0：擋掉時怎麼回答 */
+				{ k: 'filter.blocking_mode', t: 'select', l: '擋掉時怎麼回答', def: 'default', opts: [['default', '0.0.0.0／::（預設）'], ['nxdomain', '不存在（NXDOMAIN）'], ['refused', '拒絕（REFUSED）'], ['custom_ip', '指定的 IP']], pro: 1, d: '有些裝置拿到 0.0.0.0 會一直重連，可以改成「不存在」試試。回「拒絕」時，有些裝置會改問備用的 DNS，等於沒擋。' },
+				{ k: 'filter.blocking_ipv4', t: 'text', l: '擋掉時回的 IPv4', v: 'ip4', ph: '192.168.2.2', pro: 1, dep: { 'filter.blocking_mode': 'custom_ip' }, d: '空白 = IPv4 查詢回空答案。' },
+				{ k: 'filter.blocking_ipv6', t: 'text', l: '擋掉時回的 IPv6', v: function (v) { return K.CHECK.ip4(v) !== true && K.CHECK.ip(v) === true || '請填 IPv6 位址，例如 2001:db8::2'; }, pro: 1, dep: { 'filter.blocking_mode': 'custom_ip' }, d: '空白 = IPv6 查詢回空答案。' },
 				/* 3.5.0 F11：內建一定通過的服務 */
 				{ k: 'filter.protect_comm', t: 'flag', l: '內建服務與通訊類網域不被清單誤擋', def: K.def('filter.protectComm') === false ? '0' : '1', pro: 1, d: '內建的六類服務就算被訂閱清單擋到也放行（自訂規則照樣優先）：推播（照常換台灣節點）；時間同步、連線偵測、憑證撤銷、地震速報（這四類也不改寫 CDN 答案）；系統與安全更新（照常換台灣節點，只保證不被誤擋）。清單擋掉整個 CDN 的規則（例如整個 CloudFront）也不採用。關掉＝新的五類照清單擋、照常改寫，擋整個 CDN 的規則照收。' },
 				{ k: 'filter.relaxed_modifiers', t: 'flag', l: '寬鬆套用瀏覽器規則', def: K.def('filter.relaxedModifiers') ? '1' : '0', pro: 1, d: 'EasyList 這類瀏覽器清單有很多帶 $third-party、$script 修飾詞的規則。關閉（預設，同 AdGuard Home）= 略過這些規則；打開 = 整個網域封鎖，擋得更多但可能誤殺。' }
@@ -609,12 +688,29 @@
 				],
 				extraActions: K.btn('恢復預設清單', 'restoreLists', { id: 'kuroshio-restore-lists' })
 			}));
+			/* 3.7.0：自訂網域對應（照 LuCI filter.js；dnsmasq 的防重新綁定由 kuroshio.sh 放行） */
+			h += K.card('自訂網域對應', '<p class="tw-lead">內網服務用名字開：例如 nas.example.com 對應到 192.168.2.10。先於過濾、快取與上游。*.lab.example.com 涵蓋所有子網域，不含 lab.example.com 本身；同一個網域可以寫好幾筆（多個 IP）。最多 256 筆。</p>' + K.grid({
+				type: 'rewrite', anon: true, quick: 'enabled', addLabel: '新增對應', empty: '還沒有任何對應', init: [['enabled', '1']],
+				title: function (s) { return K.uci.get(s.id, 'domain'); },
+				summary: function (s) { return '<span class="tw-small tw-muted kr-ellip">→ ' + esc(K.uci.get(s.id, 'answer') || '（還沒填）') + '</span>'; },
+				cols: [
+					{ k: 'enabled', t: 'flag', l: '啟用', def: '1' },
+					{ k: 'domain', t: 'text', l: '網域', ph: 'nas.example.com', rmempty: false, v: function (v) { return REWRITE_DOMAIN.test(v) || '只填網域，例如 nas.example.com 或 *.lab.example.com（中文網域請填 xn-- 開頭的寫法）'; } },
+					{ k: 'answer', t: 'text', l: '對應到（IP 或另一個網域）', ph: '192.168.2.10', rmempty: false, v: function (v) { return K.CHECK.ip(v) === true || (REWRITE_DOMAIN.test(v) && v.charAt(0) != '*') || '只填 IPv4、IPv6 或另一個網域；DNS 只能對應 IP，不能指定埠號'; }, d: '不能寫埠號；要用不同埠號的服務，請對應到反向代理那一台。' }
+				]
+			}) + K.fields([
+				{ k: 'main.rewrites_public', t: 'flag', l: '自訂網域對應也開放給外面', def: '0', pro: 1, d: '關閉（預設）：從外面用 DoH／DoT 連進來的，當作沒有這些對應。打開後外面也會拿到這裡設的答案，包括區網的 IP。' }
+			]), { id: 'kuroshio-rewrites' });
 			h += K.card('自訂規則', '<p class="tw-lead">最高原則：這裡的規則永遠優先於所有訂閱清單。一行一條，例：||ads.example.com^ 封鎖、@@||good.example.com^ 白名單、! 或 # 開頭是註解。分類段落用「! @begin 分類」開頭、「! @end」結尾。</p>' +
+				/* 3.7.0 */
+				'<details class="kr-more"><summary>只套用在某幾台裝置、改寫答案的寫法</summary><p class="tw-small">從 AdGuard Home 複製過來的規則可以直接用，也支援 $client（指定裝置）、$ctag（標籤）、$denyallow、$dnstype、$dnsrewrite（改寫答案）、$important、$badfilter。這幾個只在自訂規則有效，訂閱清單不能用。裝置名稱在「基本設定」的「裝置」取。</p>' +
+				K.pre('||*^$client=192.168.2.50\n||example.com^$client=客廳電視\n||nas.example.com^$dnsrewrite=192.168.2.10') + '</details>' +
 				(rules == null ? U.stateBox('unavailable', '讀不到自訂規則檔') :
 					K.fileArea('custom-rules.txt', { cls: 'kr-rules', rows: 14, label: '自訂規則', ph: '||ads.example.com^' })) +
 				'<p class="tw-small tw-muted">按「儲存並套用」後 3 秒內生效，不用重新啟動黑潮 DNS；檔案在 /etc/storage/kuroshio/custom-rules.txt。</p>' +
-				'<div class="tw-actions">' + K.btn('恢復預設自訂規則', 'resetRules', { danger: true, id: 'kuroshio-reset-rules' }) + '</div><div id="kr-rules-out" class="kr-out" role="status"></div>');
+				'<div class="tw-actions">' + K.btn('檢查規則', 'lintRules', { id: 'kuroshio-lint-rules' }) + K.btn('恢復預設自訂規則', 'resetRules', { danger: true, id: 'kuroshio-reset-rules' }) + '</div><div id="kr-rules-out" class="kr-out" role="status"></div>');
 			h += K.card('規則檢查', '<div class="tw-actions"><input type="text" id="kr-check-name" placeholder="ads.example.com" style="max-width:24em" aria-label="要檢查的網域">' +
+				'<input type="text" id="kr-check-client" placeholder="裝置（選填：IP 或名稱）" style="max-width:16em" aria-label="裝置">' +
 				K.btn('檢查', 'check', { primary: true }) + K.btn('立即更新清單', 'update') + '</div><div id="kr-check-out" class="kr-out" role="status"></div>');
 			return h;
 		},
@@ -622,8 +718,12 @@
 			var n = U.$('kr-check-name');
 			if (n) n.addEventListener('keydown', function (e) { if (e.key == 'Enter') { e.preventDefault(); KURO_FILTER_CHECK(); } });
 		},
-		hooks: { act: {
+		hooks: { beforeSave: rewritesBad, act: {
 			check: function () { return KURO_FILTER_CHECK(); },
+			lintRules: function () {
+				if (K.fileDirty().indexOf('custom-rules.txt') >= 0) U.toast('檢查的是已經儲存的規則，剛才的修改還沒算進去', 'warn');
+				return K.view('/api/filter/rules-check').then(function (r) { U.set('kr-rules-out', lintHtml(r)); });
+			},
 			update: function () { return K.updateLists(); },
 			/* 3.2.0：恢復預設清單（預設值來自 op=defaults 的 filter.lists） */
 			restoreLists: function () {
@@ -680,13 +780,30 @@
 		return '<div class="tw-actions" style="margin-top:8px">' + K.btn('複製結果（給 AI）', 'copyOut', { arg: id }) + '</div>';
 	}
 	K.ACT.copyOut = function (id) { return K.copyText(COPY[id] || ''); };
+	/* 3.7.0：/api/filter/rules-check 的結果（哪一行寫錯、不支援、不會生效）；規則內容是使用者打的，一律跳脫 */
+	function lintHtml(r) {
+		var x = r && r.ok !== false && (r.result || r);
+		if (!x || x.rules == null) return K.badge((r && r.error) || '服務沒有回應，或這版黑潮 DNS 還沒有這個功能（3.7.0 起）', 'err');
+		var bad = x.errors || 0, warn = x.warnings || 0;
+		return '<p>' + (bad || warn ? K.badge(bad + ' 行沒有採用、' + warn + ' 行要留意', bad ? 'err' : 'warn') + ' 其他 ' + esc(x.rules) + ' 條照常生效。' : K.badge('沒有發現問題', 'ok') + ' ' + esc(x.rules) + ' 條規則都有採用。') + '</p>' +
+			[].concat(x.files || []).map(function (f) {
+				var iss = f.issues || [], more = (f.errors || 0) + (f.warnings || 0) - iss.length;
+				return (f.error ? '<p>' + esc(f.file + '：' + f.error) + '</p>' : '') + (f.truncated ? '<p class="tw-small">' + esc(f.file) + ' 太大，只檢查前面的部分。</p>' : '') +
+					(iss.length ? K.table(['行', '規則', '原因'], iss.map(function (i) { return [esc(i.line), '<code class="kr-break">' + esc(i.text) + '</code>', esc((i.level === 'error' ? '沒有採用：' : '') + i.message)]; })) : '') +
+					(more > 0 ? '<p class="tw-small">還有 ' + more + ' 筆沒有列出，先修正上面的再檢查一次。</p>' : '');
+			}).join('');
+	}
 	window.KURO_FILTER_CHECK = function () {
-		var name = (U.$('kr-check-name').value || '').trim(), out = U.$('kr-check-out');
+		var name = (U.$('kr-check-name').value || '').trim(), out = U.$('kr-check-out'), dev = (U.$('kr-check-client').value || '').trim();
 		if (!name) return;
-		return K.api('api', '/api/filter/check', { name: name }).then(function (r) {
+		return K.api('api', '/api/filter/check', dev ? { name: name, client: dev } : { name: name }).then(function (r) {
 			if (!r || r.ok === false) { out.innerHTML = K.badge((r && r.error) || '服務沒有回應', 'err'); return; }
 			var x = r.result || {};
-			var verdict = x.action === 'block' ? '會被封鎖' : x.action === 'allow' ? '白名單放行' : '沒有命中任何規則';
+			var verdict = x.action === 'block' ? '會被封鎖' : x.action === 'allow' ? '白名單放行' : x.action === 'rewrite' ? '會被改寫' : '沒有命中任何規則';
+			/* 3.7.0：回什麼答案、是哪一台裝置 */
+			if (x.answer) verdict += '，回「' + x.answer + '」';
+			if (x.client) verdict += '（裝置：' + (x.client.name ? x.client.name + ' ' : '') + x.client.ip + '）';
+			else if (x.deviceRules) verdict += '（有只套用在某些裝置的規則，這裡沒有算進去；要看某一台的結果請填裝置）';
 			out.innerHTML = '<p>' + K.badge(verdict, x.action === 'block' ? 'err' : x.action === 'allow' ? 'ok' : 'off') + ' ' + esc((x.rule ? x.rule : '') + (x.tier ? '（' + (x.tier === 'custom' ? '自訂規則' : '訂閱清單') + '）' : '')) + '</p>' + copyBtn('黑潮 DNS 過濾規則檢查：' + name, '結果：' + verdict + (x.rule ? ' — ' + x.rule : '') + '\n' + JSON.stringify(x, null, 2)) + K.pre(JSON.stringify(x, null, 2));
 		});
 	};
@@ -694,7 +811,7 @@
 	/* =====================================================================
 	 * CDN 台灣節點（cdn.js）
 	 * ===================================================================== */
-	var LABELS = { cloudflare: 'Cloudflare', cloudfront: 'Amazon CloudFront', fastly: 'Fastly', gcore: 'Gcore', azure: 'Azure Front Door / CDN', akamai: 'Akamai', edgio: 'Edgio / Edgecast',
+	var LABELS = { cloudflare: 'Cloudflare', cloudfront: 'Amazon CloudFront', fastly: 'Fastly', gcore: 'Gcore', azure: 'Azure Front Door / CDN', akamai: 'Akamai', other: '其他 CDN', edgio: 'Edgio / Edgecast',
 		cdnetworks: 'CDNetworks', tencent: '騰訊雲 CDN / EdgeOne', alibaba: '阿里雲 CDN', wangsu: '網宿', bytedance: '字節跳動 BytePlus', apple: 'Apple CDN' };
 	var ANYCAST = { cloudflare: 1, cloudfront: 1, fastly: 1, gcore: 1, azure: 1 };
 	function pools(r) {
@@ -716,7 +833,10 @@
 				{ k: 'cdn.trial_mode', t: 'select', l: '未驗證的網站', def: K.def('cdn.trialMode') || 'original', opts: [['original', '先回原始結果，驗證通過才換（推薦）'], ['alias', '先換台灣節點，驗證失敗再改回']], d: '還沒驗證過的網站要怎麼回答。「先回原始結果」最穩：驗證通過後下一次查詢才換台灣節點。' },
 				{ k: 'cdn.v6_policy', t: 'select', l: '沒有台灣 IPv6 節點時', def: K.def('cdn.v6Policy') || 'drop', opts: [['drop', '丟棄該 CDN 的 IPv6 位址（避免 IPv6 繞回國外，推薦）'], ['keep', '保留']] },
 				/* 3.5.2：積極台灣節點（cdn.twFirst；UCI option tw_first，不寫＝開） */
-				{ k: 'cdn.tw_first', t: 'flag', l: '積極台灣節點', def: K.def('cdn.twFirst') === false ? '0' : '1', d: '盡可能轉向台灣節點：CDN 網站的 IPv6 換不到台灣節點、IPv4 已經是驗證過的台灣節點時，先不回 IPv6 的位址（60 秒後重新判斷），讓手機、電腦改走 IPv4 的台灣節點；有 IPv6 的裝置會先走 IPv6，不這樣做會繞去國外。IPv4 也換不到台灣、還在驗證，或 IPv4 的台灣節點很塞時照常回 IPv6。只影響黑潮認得的 CDN 網域，只有 IPv6 的服務不受影響。關掉＝3.5.1 的行為。' }
+				{ k: 'cdn.tw_first', t: 'flag', l: '積極台灣節點', def: K.def('cdn.twFirst') === false ? '0' : '1', d: '盡可能轉向台灣節點：CDN 網站的 IPv6 換不到台灣節點、IPv4 已經是驗證過的台灣節點時，先不回 IPv6 的位址（60 秒後重新判斷），讓手機、電腦改走 IPv4 的台灣節點；有 IPv6 的裝置會先走 IPv6，不這樣做會繞去國外。IPv4 也換不到台灣、還在驗證，或 IPv4 的台灣節點很塞時照常回 IPv6。只影響黑潮認得的 CDN 網域，只有 IPv6 的服務不受影響。關掉＝3.5.1 的行為。' },
+				/* 3.7.0 */
+				{ k: 'cdn.v6_slow_skip', t: 'flag', l: 'IPv6 比較慢時先走 IPv4', def: K.def('cdn.v6SlowSkip') === false ? '0' : '1', d: '同一個網站（不限 CDN）的 IPv6 明顯比 IPv4 慢，或 IPv6 連不上、IPv4 可以時，先不回 IPv6 的位址，讓裝置走 IPv4。IPv6 恢復後自動照常回，沒把握時也照常回。偏好 IPv6 優先，或家裡有只用 IPv6 的裝置時關掉。' },
+				{ k: 'cdn.watch', t: 'flag', l: '節點故障時立刻換備用', def: K.def('cdn.watch') === false ? '0' : '1', d: '每 30 秒看一次正在用的節點還連不連得上（小機器 60 秒），壞了馬上換這個網站驗證過的另一個節點，都沒有就照原本的答案；恢復後自動用回來。沒有人用的不看。' }
 			]) + (pro ? '<h3 class="kr-h3">驗證</h3>' + K.fields([
 				n('trial_ttl', '未驗證時的 TTL（秒）', 'cdn.trialTtl'),
 				n('verify_ok_hours', '驗證通過有效時間（小時）', 'cdn.verifyOkHours', '熱門網域到期前會自動複驗。'),
@@ -761,8 +881,11 @@
 					{ k: 'seed_v4', t: 'list', l: '種子節點（IPv4）', v: 'ip4', pro: 1, d: '節點池還沒建立前先用這些台灣 IP，每日工作會自動更新節點池。' }
 				]
 			}) + (pro ? '' : '<p class="tw-small tw-muted">切換到「專業」可以調整每家的 ECS、回應 IP 數與種子節點。</p>'));
-			h += K.card('ECS 突破（DNS 分流型 CDN）', '<p class="tw-lead">帶不同的台灣網段去問支援 ECS 的 DNS，找到明顯更近且 HTTPS 驗證通過的節點才換。本機對外 IP 的 /24 會自動放在最前面。</p>' + K.fields([
+			h += K.card('ECS 突破（DNS 分流型 CDN）', '<p class="tw-lead">帶不同的台灣網段（沒有夠近的再帶鄰近國家的）去問支援 ECS 的 DNS，找到明顯更近且 HTTPS 驗證通過的節點才換。本機對外 IP 的 /24 會自動放在最前面。</p>' + K.fields([
 				{ k: 'ecs.tw_subnet', t: 'list', l: '台灣網段', v: 'cidr4', d: '放你用戶實際所在的 ISP 網段效果最好。' },
+				/* 3.7.0 */
+				{ k: 'ecs.learn', t: 'flag', l: '自己收集各家 CDN 的節點', def: K.def('cdn.ecs.learn') === false ? '0' : '1', d: '全部 CDN（沒收錄的也算）都找更近的節點：先用台灣網段問，沒有夠近的再問鄰近國家，挑品質最好的。找到的節點會留著給同一家 CDN 的其他網站試，每個網站都要用 HTTPS 驗證過才換。原本就快的網站不動。' },
+				{ k: 'ecs.near_subnet', t: 'list', l: '鄰近國家網段', v: 'cidr4', pro: 1, def: [].concat(K.def('cdn.ecs.nearSubnets') || []), dep: { 'ecs.learn': '1' }, d: '台灣問不到夠近的節點時才問。預設依序是香港、沖繩、福岡、大阪、東京、首爾、馬尼拉、新加坡；清空＝回到預設。' },
 				{ k: 'ecs.resolver', t: 'list', l: '支援 ECS 的 DNS', pro: 1, d: 'Cloudflare 1.1.1.1 不支援 ECS。' },
 				{ k: 'ecs.min_gain_ms', t: 'text', l: '至少快幾毫秒', v: 'uint', dp: 'cdn.ecs.minGainMs', pro: 1 },
 				{ k: 'ecs.min_gain_ratio', t: 'text', l: '且至少快幾成', v: 'ufloat', dp: 'cdn.ecs.minGainRatio', pro: 1, d: '0.3 = 30%' },
@@ -771,12 +894,14 @@
 			]));
 			h += K.card('台灣節點池', '<p class="tw-small tw-muted">每天 05:30 重建，每 30 分鐘健檢。</p><div id="kr-pools">' + U.stateBox('loading') + '</div><div class="tw-actions" style="margin-top:12px">' +
 				K.btn('重新整理', 'pools') + K.btn('立即重建節點池', 'rebuild', { primary: true }) + '</div>');
+			/* 3.7.0：/api/cdn/status 的 ecsNodes、down */
+			h += K.card('自己收集的節點', '<div id="kr-ecsnodes">' + U.stateBox('loading') + '</div>', { id: 'kuroshio-ecsnodes' });
 			h += K.card('網域工具', '<p class="tw-lead">追蹤一個網域的完整解析過程，或手動指定要不要換台灣節點。</p><div class="tw-actions"><input type="text" id="kr-cdn-name" placeholder="www.example.com" style="max-width:22em" aria-label="網域">' +
 				K.btn('追蹤', 'trace', { primary: true }) + K.btn('為什麼沒換到台灣', 'explain') + K.btn('重新驗證', 'verify') + K.btn('ECS 突破', 'ecs') +
 				'<select id="kr-cdn-policy" style="width:auto" aria-label="策略"><option value="auto">自動驗證</option><option value="always">一律置換</option><option value="never">永不置換</option></select>' + K.btn('套用策略', 'policy') + '</div><div id="kr-cdn-out" class="kr-out"></div>');
 			return h;
 		},
-		after: function () { loadPools(); },
+		after: function () { loadPools(); loadEcsNodes(); },
 		hooks: { act: {
 			pools: function () { return loadPools(); },
 			rebuild: function () { return K.action('/api/jobs/run', { name: 'cdn-pool' }).then(function (r) { K.done(r, '已排入背景執行，完成後自動套用'); }); },
@@ -789,6 +914,19 @@
 		} }
 	});
 	function loadPools() { return K.view('/api/cdn/pools').then(function (r) { panel('kr-pools', pools(r)); }); }
+	/* 自己收集的節點與現在連不上的節點（3.7.0）；舊版沒有這兩個欄位時說明版本 */
+	function loadEcsNodes() {
+		return K.view('/api/cdn/status').then(function (r) {
+			var x = r && (r.result || r), n = x && x.ecsNodes, list, down = [].concat((x && x.down) || []);
+			if (!x || r.ok === false) { panel('kr-ecsnodes', '<em class="tw-muted">服務沒有執行，無法讀取。</em>'); return; }
+			if (n === undefined && x.down === undefined) { panel('kr-ecsnodes', '<em class="tw-muted">這版黑潮 DNS 還沒有這個功能（3.7.0 起）。</em>'); return; }
+			list = Array.isArray(n) ? n : Object.keys(n || {}).map(function (k) { var o = n[k] || {}; if (!o.label) o.label = LABELS[k] || k; return o; });
+			panel('kr-ecsnodes', K.table(['CDN', '節點', '最快', '換上的次數', ''], list.map(function (o) {
+				return [esc(LABELS[o.label] || o.label || o.id || '-'), esc(Array.isArray(o.nodes) ? o.nodes.length : K.fmtNum(o.nodes)), o.bestMs != null ? esc(Math.round(o.bestMs)) + ' ms' : '-', esc(K.fmtNum(o.wins)), o.paused ? K.badge('暫停中', 'warn') : ''];
+			}), '還沒有收集到節點（正常上網一段時間後會慢慢出現）', [1, 2, 3]) +
+				(down.length ? '<h3 class="kr-h3">現在連不上的節點</h3>' + K.table(['IP', '從什麼時候開始', '次數'], down.map(function (d) { return [esc(d.ip), esc(K.time(d.since)), esc(K.fmtNum(d.times))]; }), '', [2]) : ''));
+		});
+	}
 	function cdnName() { var v = (U.$('kr-cdn-name').value || '').trim().toLowerCase(); if (!v) U.toast('請輸入網域', 'warn'); return v; }
 	function showCdn(r) {
 		var out = U.$('kr-cdn-out');
@@ -859,8 +997,12 @@
 				num('resolver', 'min_ttl', 'TTL 下限（秒）', 'resolver.minTtl'),
 				num('resolver', 'negative_max_ttl', '不存在網域的 TTL 上限（秒）', 'resolver.negativeMaxTtl'),
 				num('resolver', 'serve_stale_sec', '過期後仍可先回舊資料（秒）', 'resolver.serveStaleSec'),
+				/* 3.7.0 */
+				flag('resolver', 'prefetch', '快過期就預取', 'resolver.prefetch', '最近有人查、或很熱門的網域在過期前先在背景更新。關掉時不提早更新，過期的照樣先回舊資料、背景更新。'),
 				num('resolver', 'prefetch_threshold_sec', '剩餘 TTL 低於幾秒就預取', 'resolver.prefetchThresholdSec'),
 				num('resolver', 'prefetch_recent_sec', '最近幾秒內有人查才預取', 'resolver.prefetchRecentSec'),
+				{ k: 'resolver.warm_rate', t: 'text', l: '開機預熱（每秒最多幾個）', ph: '自動', opts: [['auto', '自動'], ['0', '關閉'], ['5', '5'], ['10', '10'], ['20', '20']],
+					v: function (v) { return v === 'auto' || (/^\d+$/.test(v) && +v <= 200) || '請填 auto（自動）、0（關閉）或 1～200 的整數'; }, d: '重開機後把上次常用的網域先查一遍。留空或 auto = 自動（依 CPU 核心數，5～20 個）、0 = 關閉，也可以自己填 1～200。從每秒 2 個開始，照每台上游的狀況加快或放慢。' },
 				num('resolver', 'cache_max', '快取筆數上限', 'resolver.cacheMax', '留空 = 自動：依實體記憶體換算（實體記憶體的 8%，每筆約 600 bytes；4,000～100 萬筆）。實際大小再由記憶體控制依可用記憶體決定。'),
 				flag('resolver', 'send_ecs', '對上游附帶 ECS（本機對外 IP 的 /24）', 'resolver.sendEcs'),
 				flag('resolver', 'android_probe_fast', 'Android 私人 DNS 驗證查詢立即回覆', 'resolver.androidProbeFast'),

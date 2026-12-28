@@ -1,0 +1,45 @@
+{
+  "ok": true,
+  "result": {
+    "configured": 2,
+    "max": 256,
+    "problems": [
+      "第 3 台「舊平板」的「192.168.2.300」不是 IP、網段或 MAC，已略過"
+    ],
+    "clientInfo": true,
+    "mac": {
+      "supported": true,
+      "active": true,
+      "entries": 6
+    },
+    "visibility": {
+      "state": "ok",
+      "reason": "",
+      "source": null,
+      "text": ""
+    },
+    "recent": [
+      {
+        "ip": "192.168.2.100",
+        "count": 1840,
+        "mac": "02:00:00:00:00:64",
+        "host": "DESKTOP-01",
+        "name": null
+      },
+      {
+        "ip": "192.168.2.50",
+        "count": 623,
+        "mac": "02:00:00:00:00:32",
+        "host": "BRAVIA",
+        "name": "客廳電視"
+      },
+      {
+        "ip": "192.168.2.105",
+        "count": 212,
+        "mac": "02:00:00:00:00:69",
+        "host": "<b>phone</b>",
+        "name": null
+      }
+    ]
+  }
+}

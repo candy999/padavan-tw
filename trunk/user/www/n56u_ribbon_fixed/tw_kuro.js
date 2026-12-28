@@ -384,7 +384,9 @@ var KURO = (function () {
 		case 'html':
 			return '<div class="tw-field kr-field kr-wide" data-kfrow="' + esc(f.k) + '"' + hidden + '>' + (f.l ? '<span class="tw-field-label">' + esc(f.l) + '</span>' : '') + '<div id="' + id + '">' + f.html() + '</div>' + desc + '</div>';
 		default:
-			ctl = '<input type="' + (f.t == 'pass' ? 'password' : 'text') + '" autocomplete="' + (f.t == 'pass' ? 'new-password' : 'off') + '" spellcheck="false" value="' + esc(f.t == 'pass' ? '' : (v == null ? '' : v)) + '" placeholder="' + esc(placeholder(f)) + '"' + attrs + '>';
+			ctl = '<input type="' + (f.t == 'pass' ? 'password' : 'text') + '" autocomplete="' + (f.t == 'pass' ? 'new-password' : 'off') + '" spellcheck="false" value="' + esc(f.t == 'pass' ? '' : (v == null ? '' : v)) + '" placeholder="' + esc(placeholder(f)) + '"' + attrs + (f.opts ? ' list="' + id + '-dl"' : '') + '>' +
+				/* 可以挑、也可以自己填（例如開機預熱） */
+				(f.opts ? '<datalist id="' + id + '-dl">' + f.opts.map(function (o) { return '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>'; }).join('') + '</datalist>' : '');
 		}
 		return '<div class="tw-field kr-field' + (f.t == 'list' || f.t == 'area' || f.t == 'radio' || f.t == 'multi' ? ' kr-wide' : '') + '" data-kfrow="' + esc(f.k) + '"' + hidden + '><label class="tw-field-label" for="' + id + '">' + esc(f.l) + '</label>' + ctl + desc + '<div class="kr-err" id="' + id + '-err"></div></div>';
 	}
@@ -856,7 +858,7 @@ var KURO = (function () {
 	return {
 		api: api, view: view, action: action, done: done, updateLists: updateLists, loadDefaults: loadDefaults, def: def,
 		uci: uci, nvGet: nvGet, nvSet: nvSet, isPro: isPro, field: field, fields: fields, grid: grid, redrawGrid: redrawGrid,
-		refresh: refresh, value: value, valueOfKey: valueOfKey, write: write, range: range, CHECK: CHECK, isIp4: isIp4, isIp6: isIp6, checkCidr: checkCidr,
+		refresh: refresh, value: value, valueOfKey: valueOfKey, write: write, range: range, CHECK: CHECK, fileDirty: fileDirty, isIp4: isIp4, isIp6: isIp6, checkCidr: checkCidr,
 		card: card, badge: badge, table: table, kv: kv, tiles: tiles, pre: pre, note: note, btn: btn, fmtNum: fmtNum, pct: pct, time: time, bytes: bytes, core: core, fileArea: fileArea, fileReload: fileReload, fileGet: fileGet,
 		ACT: ACT, copyText: copyText, tryCopy: tryCopy, download: download,
 		page: page, every: every, start: start, render: render, current: function () { return cur; }, changes: changes, FIELDS: function () { return FIELDS; }
@@ -971,7 +973,8 @@ var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = f
 			['系統可用記憶體', mem.availKB != null ? mb(mem.availKB) + ' MB' : (sys.memAvailableMB != null ? sys.memAvailableMB + ' MB' : '-'), memState],
 			/* system.rssKB 讀不到時退回 memory.rssKB（3.5.0 F6） */
 			['黑潮 DNS 記憶體', (sys.rssKB || mem.rssKB) ? ((sys.rssKB || mem.rssKB) / 1024).toFixed(1) + ' MB' : '-', mem.jobs && mem.jobs.running ? '執行中：' + (JOBS[mem.jobs.running] || mem.jobs.running) : ''],
-			['快取命中率', d.hitRate != null ? d.hitRate + '%' : '-', '預取 ' + K.fmtNum(d.prefetch)],
+			/* 3.7.0：預取有沒有用（ui-core.js 的 prefetchText；還沒有資料時照舊只寫次數） */
+			['快取命中率', d.hitRate != null ? d.hitRate + '%' : '-', '預取 ' + K.fmtNum(d.prefetch) + (C('prefetchText') && window.KuroshioUiCore.prefetchText(api.prefetch) ? ' · ' + window.KuroshioUiCore.prefetchText(api.prefetch) : '')],
 			['回應時間 p50 / p95', ms(lat.hit), '問上游 ' + ms(lat.miss)],
 			/* 3.6.7：寫出中（persist.busy）顯示「寫入中…」 */
 			['Flash 寫入（今天）', per.busy ? '寫入中…' : per.bytesToday != null ? (per.bytesToday / 1024).toFixed(0) + ' KB' : '-', per.estimatedDailyBytes != null ? '預估每天 ' + (per.estimatedDailyBytes / 1024).toFixed(0) + ' KB' : ''],
@@ -1046,8 +1049,17 @@ var KR_MORE = false, KR_MORE_CH = false, KR_MORE_POP = false, KR_MORE_HEALTH = f
 					return esc(x.provider) + (x.text ? '（' + esc(x.text) + '）' : '');
 				}).join('、') + '</p>' : '');
 		}
-		if (pv || store || tw1h) h += K.card('CDN 驗證與資料', (pv ? (pv.warn ? K.note(s(pv.text), 'warn') : '<p>' + s(pv.text) + '</p>') : '') +
-			tw1h + (store ? '<p class="tw-small tw-muted">' + s(store) + '</p>' : ''), { id: 'kuroshio-cdn-info' });
+		/* 3.7.0：正在看幾個節點（cdn.watch）、開機預熱（warmup）、看不看得到個別裝置（clients）；舊版核心沒有這些欄位時不顯示 */
+		var wt = api.cdn && api.cdn.watch, wth = '';
+		if (wt) wth = wt.enabled === false ? '<p class="tw-small tw-muted">節點故障時立刻換備用：關閉</p>' :
+			'<p>' + (wt.down ? K.badge(K.fmtNum(wt.down) + ' 個連不上', 'warn') + ' ' : '') + '正在看 ' + K.fmtNum(wt.nodes || 0) + ' 個節點，換到備用 ' + K.fmtNum(wt.switched || 0) + ' 次' + (wt.down ? '（<a href="#cdn">看是哪幾個</a>）' : '') + '</p>';
+		var dv = C('clientsView') ? window.KuroshioUiCore.clientsView(api.clients) : null;
+		if (dv && (dv.status || dv.problems.length)) h += K.card('裝置', (dv.status ? (dv.warn ? K.note(s(dv.text), 'warn') : '<p>' + s(dv.text) + '</p>') : '') +
+			dv.problems.map(function (p) { return K.note('裝置清單：' + s(p), 'warn'); }).join('') + '<p class="tw-small"><a href="#settings">到「基本設定」的「裝置」調整</a></p>', { id: 'kuroshio-clients' });
+		var wv = C('warmupView') ? window.KuroshioUiCore.warmupView(api.warmup) : null;
+		if (wv) h += K.card('開機預熱', '<p>' + s(wv.text) + '</p>' + wv.slowed.map(function (l) { return '<p class="tw-small tw-muted">' + s(l) + '</p>'; }).join(''), { id: 'kuroshio-warmup' });
+		if (pv || store || tw1h || wth) h += K.card('CDN 驗證與資料', (pv ? (pv.warn ? K.note(s(pv.text), 'warn') : '<p>' + s(pv.text) + '</p>') : '') +
+			wth + tw1h + (store ? '<p class="tw-small tw-muted">' + s(store) + '</p>' : ''), { id: 'kuroshio-cdn-info' });
 
 		/* 3.4.0 串接：前面有另一台黑潮（例如主路由器）時自動串接，共用它的評測結果與 CDN 節點 */
 		var ch = api.chain;

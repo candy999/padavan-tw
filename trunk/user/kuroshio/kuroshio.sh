@@ -327,13 +327,17 @@ is_public_ip() {
 #    更新沒動過的預設清單、加上新版本的清單，使用者改過的不動，做過的不再做）
 #    一定要明確給使用者設定檔的路徑：KUROSHIO_UCI_FILE 指的是 /tmp 裡合併過表單值的那一份
 # 舊版預設檔的 sha256：3.0.1～3.1.0（這幾版內容相同）、3.2.0、3.3.0～3.3.5、3.3.6～3.3.7、3.4.0～3.4.4、3.5.0～3.5.1
-# （3.5.2 的預設檔是 d9b2e92b…，就是目前這份：只多了「積極台灣節點」tw_first 的註解；下次預設檔變了再把它加進來）
+# 3.5.2～3.5.3、3.6.0、3.6.1～3.6.7、3.6.8～3.6.11（升級黑潮時預設檔有變，就把上一版的加進來；2026-12-29 補齊 3.5.2 之後漏掉的）
 UCI_OLD_DEFAULTS="f0cbe30c3856635eb6a28621ee3d84b88fa9a9b5fe38d07ddaa1ef310b6df66e
 2d1a9a7ce393269243957adb124d31a2bf66e70e0098e29c830be6bce31d47b6
 2acf7cb391f48ebe79b4e5432055158e16e93f33f7296382ff0f4513b785beb0
 8466fda10ff2631f19bd37f26127549f2430852c0437e56ab0e13cd18a767bfa
 ec39353812264eea0c55ff7e2e327c3de3f513436b6ea4368bd79e671a7f9044
-2a3eed5884ad5a634c62b104692d855b1d9ed3e0a029a13aa571af345500b5f9"
+2a3eed5884ad5a634c62b104692d855b1d9ed3e0a029a13aa571af345500b5f9
+d9b2e92bc1040998adfa6ff4f663e220cdaf0f7bd21fe57c843e7ebb1e84b96a
+b159fc21d3a39dcc68eb208e5d6598c597ddf94744b3eb2f5c89174900ce7ae0
+1b68cd62098e308465296b40929b5d2fc82c21d7a80abcbd0ff9b59e32e4ed82
+6cef984e92cfacbc41ac35015e2cfe5923a01e8060f3f36e572cf1843ccbafde"
 migrate_uci() {
 	local cur new h tmp="$RUN/uci.migrate" out
 	[ -f "$UCI_SRC" ] && [ -f "$SHARE/kuroshio.uci.default" ] || return 0
@@ -444,12 +448,60 @@ sync_uci() {
 
 # ---------- dnsmasq ----------
 
-# 切換 dnsmasq 的上游：寫狀態檔，rc 的 restart_dns 會重寫 /tmp/dnsmasq.servers 再 SIGHUP dnsmasq
+# 切換 dnsmasq 的上游：寫狀態檔，rc 的 restart_dns 會重寫 /tmp/dnsmasq.servers 再 SIGHUP dnsmasq。
+# 附上裝置資訊時（client_info=1），改用業者 DNS 之前一定要先拿掉，不然裝置的 IP 與 MAC 會送給業者；
+# dnsmasq 收到 SIGHUP 不會重讀主設定，所以這種情況改成重新啟動（rc 會一起重寫 servers）
 use_servers() {
 	mkdir -p "$RUN"
 	[ "$(cat "$USE" 2>/dev/null)" = "$1" ] && return 0
 	echo "$1" > "$USE"
-	restart_dns >/dev/null 2>&1
+	if [ "$(cat "$RUN/client_info" 2>/dev/null)" = 1 ] || grep -q '^add-' "$DNSMASQ_EXTRA" 2>/dev/null; then
+		client_info_lines "$1"
+		# rc 正在啟動 dnsmasq（services_ex.c 的 DNSMASQ_STARTING）：等它好了再重新啟動，最多 5 秒
+		local i=0
+		while [ -e /tmp/dnsmasq.starting ] && [ $i -lt 50 ]; do usleep 100000; i=$((i + 1)); done
+		/sbin/restart_dhcpd >/dev/null 2>&1
+		pidof dnsmasq >/dev/null || /sbin/restart_dhcpd >/dev/null 2>&1
+	else
+		restart_dns >/dev/null 2>&1
+	fi
+}
+
+# 要不要讓 dnsmasq 附上裝置的 IP 與 MAC（黑潮 3.7.0 起，docs/integration.md「裝置」）：
+# 1＝附上；off＝使用者關掉、other-dns＝dnsmasq 還有別的上游（會跟著送過去）、unsupported＝dnsmasq 或黑潮不支援
+client_info_want() {
+	[ -e "$RUN/client_info_ok" ] || { echo unsupported; return; }
+	awk '$1 == "config" { s = ($2 == "kuroshio") } s && $1 == "option" && $2 == "client_info" { v = $3; gsub(/\047|"/, "", v) }
+		END { exit !(v ~ /^(0|off|no|false|disabled)$/) }' "$UCI_SRC" 2>/dev/null && { echo off; return; }
+	client_info_other && { echo other-dns; return; }
+	echo 1
+}
+
+# 黑潮與 dnsmasq 支不支援：啟動時看一次（看門狗每分鐘會呼叫 client_info_want，不要每次都叫起這些程式）
+client_info_support() {
+	rm -f "$RUN/client_info_ok"
+	kuro_ver_ge 3 7 0 && [ "$(/usr/sbin/dnsmasq --help 2>/dev/null | grep -c -e '--add-subnet' -e '--add-mac' -e '--strip-subnet' -e '--strip-mac')" = 4 ] && : > "$RUN/client_info_ok"
+}
+
+# dnsmasq 有沒有黑潮以外的上游：使用者自己寫的設定、VPN 用戶端與 MAN 的網域 DNS（見 rc 的 fill_dnsmasq_servers）。
+# server=/網域/（沒有位址）是在本機回答，不算
+client_info_other() {
+	[ "$(nv vpnc_pdns)" -gt 0 ] 2>/dev/null && [ -n "$(nv vpnc_dom_t)" ] && [ -n "$(nv vpnc_dns_t)" ] && return 0
+	[ -n "$(nv wanx_domain)" ] && [ -n "$(nv wanx_dns)" ] && return 0
+	cat /etc/storage/dnsmasq/dnsmasq.conf /etc/storage/dnsmasq/dnsmasq.servers 2>/dev/null | awk -v me="127.0.0.1#$PORT" '
+		{ sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "") }
+		/^(servers-file|resolv-file|conf-file|conf-dir)[ \t]*=/ { hit = 1 }
+		/^(server|rev-server)[ \t]*=/ { v = $0; sub(/^[^=]*=[ \t]*/, "", v); sub(/^.*[\/,]/, "", v); if (v != "" && v != "#" && v != me) hit = 1 }
+		END { exit !hit }'
+}
+
+# 在 dnsmasq 的附加設定裡加上或拿掉那四行。strip-* 一定要一起：沒有的話裝置自己帶的資訊會原樣通過，可以冒充別台
+client_info_lines() { # <kuroshio|fallback>
+	local t="$DNSMASQ_EXTRA.ci"
+	{ grep -v -e '^add-subnet' -e '^add-mac' -e '^strip-subnet' -e '^strip-mac' "$DNSMASQ_EXTRA" 2>/dev/null
+	  [ "$1" = kuroshio ] && [ "$(cat "$RUN/client_info" 2>/dev/null)" = 1 ] && printf 'add-subnet=32,128\nadd-mac\nstrip-subnet\nstrip-mac\n'
+	} > "$t"
+	mv "$t" "$DNSMASQ_EXTRA"
 }
 
 # DDR：區網裝置問 _dns.resolver.arpa 時拿到網域，網域直接解析成路由器；DNR：DHCP 選項 162
@@ -473,9 +525,18 @@ dnsmasq_extra() {
 	# 改成 rc.h 原本定義的 512。使用者在自己的 dnsmasq.conf 設過就不加：同一個選項寫兩次 dnsmasq 會起不來
 	# （rc 產生的主設定檔因此沒有寫這一行）
 	grep -q '^[[:space:]]*dns-forward-max' /etc/storage/dnsmasq/dnsmasq.conf 2>/dev/null || echo "dns-forward-max=512" >> "$new"
+	# 自訂網域對應（黑潮 3.7.0 起的 config rewrite）：dnsmasq 開了「防 DNS 重新綁定」時會丟掉上游回的內網 IP，這些網域要放行
+	awk '
+		function put() { if (t && en !~ /^(0|off|no|false|disabled)$/ && d ~ /^[a-z0-9_-][a-z0-9_.-]*$/ && !(d in seen) && n < 256) { seen[d] = 1; n++; print "rebind-domain-ok=/" d "/" } }
+		$1 == "config" { put(); t = ($2 == "rewrite"); d = en = ""; next }
+		t && $1 == "option" { v = tolower($3); gsub(/\047|"/, "", v); if ($2 == "domain") { sub(/^\*\./, "", v); sub(/\.$/, "", v); d = v } else if ($2 == "enabled") en = v }
+		END { put() }' "$UCI" 2>/dev/null >> "$new"
+	grep -q '^kuroshio' "$USE" 2>/dev/null && [ "$(cat "$RUN/client_info" 2>/dev/null)" = 1 ] && printf 'add-subnet=32,128\nadd-mac\nstrip-subnet\nstrip-mac\n' >> "$new"
 	# 路由器的 busybox 沒有 cmp：以前每次比對都當成「不同」，每次啟動都重新啟動一次 DHCP／dnsmasq
 	if [ "$(md5sum < "$new")" != "$([ -f "$DNSMASQ_EXTRA" ] && md5sum < "$DNSMASQ_EXTRA")" ]; then
 		mv "$new" "$DNSMASQ_EXTRA"
+		# 啟動時而且要附上裝置資訊：幾秒後接管 DNS 就會重新啟動 dnsmasq（use_servers），這裡不重複
+		[ "$1" = boot ] && [ "$(cat "$RUN/client_info" 2>/dev/null)" = 1 ] && return 0
 		notify_rc restart_dhcpd
 		# 開機時這次 restart_dhcpd 偶爾停了 dnsmasq 卻沒起來（要等 watchdog 約 16 秒，區網沒有 DNS／DHCP）：
 		# 5 秒後確認，沒有就直接再啟動一次（rc 那邊也會記下失敗原因）
@@ -540,6 +601,8 @@ run_loop() {
 	ulimit -n 65535 2>/dev/null
 	memcg_join
 	while [ -f "$RUN/enabled" ]; do
+		# dnsmasq 有沒有附上裝置資訊（3.7.0）：黑潮只在啟動時讀這個環境變數
+		export KUROSHIO_CLIENT_INFO="$(cat "$RUN/client_info" 2>/dev/null)"
 		# 開機後的背景工作（CDN 節點池、網段掃描、上游評測）很吃 CPU，降低優先權讓 Wi-Fi、後台、dnsmasq 先跑
 		nice -n 10 $BIN run --uci 2>&1 | logger -t "$TAG"
 		[ -f "$RUN/enabled" ] || break
@@ -609,6 +672,8 @@ start() {
 	storage_save
 
 	: > "$RUN/enabled"
+	client_info_support
+	client_info_want > "$RUN/client_info"
 	echo "$KUROSHIO_LOG" > "$RUN/log_level"	# 環境變數：改了要重新啟動（reload 看這個）
 	run_loop &
 	echo $! > "$RUN/loop.pid"
@@ -675,6 +740,7 @@ reload() {
 	[ -n "$mode" ] || return 1
 	# 環境變數（日誌等級）只在啟動時讀
 	[ "$(cat "$RUN/log_level" 2>/dev/null)" = "$KUROSHIO_LOG" ] || return 1
+	[ "$(cat "$RUN/client_info" 2>/dev/null)" = "$(client_info_want)" ] || return 1
 	u0=$(gen_uptime)
 	[ -n "$u0" ] || return 1
 	# 剛啟動不到 3 秒：等一下，新的一輪歸零後才分得出來
@@ -717,10 +783,10 @@ reload() {
 # ---------- 保護 ----------
 
 guard() {
-	local state="" fails=0 tick=0 day today hm t0 now gpid="" rl d6 w6
+	local state="" fails=0 tick=0 day today hm t0 now gpid="" rl d6 w6 ci
 	trap 'exit 0' TERM INT
 	sleep 2
-	dnsmasq_extra
+	dnsmasq_extra boot
 	# 每秒一圈，盡量不開子程序（整台吃緊時開程序本身就慢，2026-11-25 壓測看門狗自己卡住）：
 	# 時間一次 date 取齊；黑潮的 PID 記下來，只在程序不見了或每 10 圈才重找；reloading 用內建 read
 	while [ -f "$RUN/enabled" ]; do
@@ -756,6 +822,18 @@ guard() {
 			use_servers kuroshio
 			log "接管 DNS"
 			state=kuroshio
+		fi
+
+		# 每分鐘看 dnsmasq 是不是多了（或少了）別的上游，例如 VPN 用戶端連上：先把附加的裝置資訊拿掉再重新啟動黑潮
+		if [ $((tick % 60)) -eq 45 ] && [ "$state" = kuroshio ]; then
+			ci=$(client_info_want)
+			if [ "$ci" != "$(cat "$RUN/client_info" 2>/dev/null)" ]; then
+				log "裝置資訊：$ci（1＝附上；other-dns＝dnsmasq 有別的上游，不附上）"
+				echo "$ci" > "$RUN/client_info"
+				use_servers fallback
+				state=fallback; fails=3
+				[ -n "$gpid" ] && kill -TERM "$gpid" 2>/dev/null	# run_loop 會用新的環境變數再啟動
+			fi
 		fi
 
 		# DDNS 發布 IPv6 時：每分鐘看公網 IPv6 是不是出現在另一張網卡（例如本來沒有、後來只有 br0 有），
@@ -1129,7 +1207,7 @@ api_stream() {
 api_view() {
 	case "$1" in
 	/api/chain|/api/cdn/domain|/api/cdn/cross|/api/cdn/explain|/api/cdn/status|/api/protocols) ;;
-	/api/querylog|/api/querylog/marks|/api/querylog/mark|/api/filter/allow-temp|/api/debug/keys) ;;	# 含裝置位址與網域：httpd 只給區網／VPN 登入的人（kuroshio_view_needs_safe）
+	/api/querylog|/api/querylog/marks|/api/querylog/mark|/api/filter/allow-temp|/api/debug/keys|/api/clients|/api/filter/rules-check) ;;	# 含裝置位址與網域：httpd 只給區網／VPN 登入的人（kuroshio_view_needs_safe）
 	/api/status|/api/access|/api/sysinfo|/api/upstreams|/api/benchmark|/api/cdn/pools|/api/cdn/v6nodes|/api/cdn/summary|/api/cdn/domains|/api/jobs|/api/trace|/api/filter/check|/api/routing|/api/ddns|/api/paths|/api/interfaces) ;;
 	/api/dashboard|/api/backup/last-import) ;;
 	/api/community/status|/api/community/peers|/api/community/events|/api/community/invite) ;;

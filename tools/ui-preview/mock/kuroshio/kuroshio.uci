@@ -244,7 +244,7 @@ config ecs 'ecs'
 	list tw_subnet '1.160.0.0/24'
 	list tw_subnet '139.175.0.0/24'
 	list tw_subnet '140.112.0.0/24'
-	list tw_subnet '35.229.0.0/24'
+	list tw_subnet '175.96.0.0/24'
 
 config job 'dns_benchmark'
 	option enabled '1'
@@ -273,3 +273,19 @@ config pool 'pool'
 # 硬體等級：auto（依記憶體自動判斷）/ tiny / small / standard / large
 config system 'system'
 	option profile 'auto'
+
+config rewrite
+	option enabled '1'
+	option domain 'nas.example.com'
+	option answer '192.168.2.10'
+
+config client
+	option name '客廳電視'
+	list id '192.168.2.50'
+	list id '02:00:00:00:00:32'
+	list tag 'device_tv'
+
+config client
+	option name '書房電腦'
+	list id '192.168.2.100'
+	list tag 'device_pc'

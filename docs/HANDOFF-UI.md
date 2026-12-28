@@ -800,3 +800,20 @@ trim 把 CDN 冷資料移出記憶體（1.7 MB），RSS 只降 1 MB；評測後�
 - 預覽：`ui-preview-kuro361`（`--kuroshio-data` 指到 3.6.1 的 `data/`），`mock/kuroshio/api_ddns.json` 換成 3.6.1 的格式（`provider`、`throttled`、`skipped`）
 - D3 實機（2026-12-05，v2026.12.05）：積極劫持的 IPv4、IPv6 都驗證過（見 HANDOFF-LOCAL）；關掉後 ULA 改成留到重新開機
 - 還沒做／要注意：三家新業者的實際申請沒有測（要真的帳號）
+
+### 13.21 黑潮 DNS 3.7.0：裝置、自訂網域對應、節點備援（2026-12-29，測試版 dba3903，本機預覽；`Makefile` 等正式版再改）
+- 契約是黑潮 repo 的 `docs/integration.md`。新欄位照 UCI 名稱放，舊版核心沒有的狀態欄位不顯示
+- 基本設定：`main.client_info`（dnsmasq 附上裝置資訊）＋下面的狀態、「裝置」清單（`config client`，最多 256 台，名稱不能重複，`beforeSave` 會擋）、「從查詢過的來源加入」（`/api/clients` 的 `recent[]`；主機名稱是裝置自己報的，一律 `esc()`）
+- 廣告過濾：`filter.blocking_mode`（`blocking_ipv4`／`blocking_ipv6` 只有選「自訂 IP」才出現）、「自訂網域對應」（`config rewrite`）、`main.rewrites_public`（專業）、「檢查規則」（`/api/filter/rules-check`）、檢查網域可以指定裝置
+- CDN：`cdn.watch`、`cdn.v6_slow_skip`、`ecs.learn`、`ecs.near_subnet`（專業）、「自己收集的節點」（`/api/cdn/status` 的 `ecsNodes`、`down`）
+- 進階：`resolver.prefetch`、`resolver.warm_rate`（可挑也可自己填：`K.fields` 的文字欄位多了 `opts`，畫成 `datalist`）
+- 狀態頁：預取有用的比例、「裝置」、「開機預熱」、CDN 卡片的節點數與備援次數（文字用黑潮的 `ui-core.js`）；日誌：裝置名稱、「自訂對應」
+- `kuroshio.sh`
+  - 裝置資訊：dnsmasq 加 `add-subnet=32,128`、`add-mac`、`strip-subnet`、`strip-mac` 四行（要一起；沒有 `strip-*` 時裝置可以冒充別台）。條件：沒有關掉、黑潮 3.7.0 以上、dnsmasq 支援、沒有別的上游（自己寫的 `server=`、VPN 用戶端或 MAN 的網域 DNS）。結果放 `/tmp/kuroshio/client_info`，經 `KUROSHIO_CLIENT_INFO` 告訴黑潮（1／off／other-dns／unsupported）
+  - **改用業者 DNS 之前一定先拿掉這四行**，不然裝置的 IP、MAC 會送給業者。dnsmasq 收到 SIGHUP 不會重讀主設定，所以 `use_servers` 這時改成重新啟動 dnsmasq（小米 Mini 實測空檔 0.06～0.10 秒）
+  - 看門狗每分鐘看一次有沒有多出別的上游（例如 VPN 用戶端連上），有就拿掉四行再重新啟動黑潮
+  - 「防 DNS 重新綁定」開著時，自訂網域對應的網域加 `rebind-domain-ok`，不然內網 IP 會被 dnsmasq 丟掉
+  - `UCI_OLD_DEFAULTS` 補上 3.5.2～3.6.11 的三種預設檔（之前漏加，沒改過設定的人升級時拿不到新預設）
+- httpd：`/api/clients`、`/api/filter/rules-check` 含裝置位址與規則內容，只給區網／VPN 登入的人
+- 手機版的黑潮表格補上左右內距（`.kr-table tr`）
+- 預覽：`ui-preview-kuro370`

@@ -1,0 +1,34 @@
+{
+  "ok": true,
+  "result": {
+    "ecsNodes": {
+      "akamai": {
+        "label": "Akamai",
+        "nodes": 12,
+        "wins": 34,
+        "paused": false,
+        "bestMs": 4.2
+      },
+      "fastly": {
+        "label": "Fastly",
+        "nodes": 5,
+        "wins": 3,
+        "paused": false,
+        "bestMs": 31.6
+      },
+      "other:cdn.example.net": {
+        "label": "cdn.example.net",
+        "nodes": 0,
+        "wins": 0,
+        "paused": true
+      }
+    },
+    "down": [
+      {
+        "ip": "203.0.113.24",
+        "since": 1798412400000,
+        "times": 2
+      }
+    ]
+  }
+}

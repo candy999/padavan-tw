@@ -4517,7 +4517,8 @@ kuroshio_view_needs_safe(const char *path)
 {
 	static const char *const paths[] = {
 		"/api/trace", "/api/community/invite", "/api/paths", "/api/interfaces", "/api/querylog",
-		"/api/querylog/marks", "/api/querylog/mark", "/api/filter/allow-temp", "/api/debug/keys", NULL
+		"/api/querylog/marks", "/api/querylog/mark", "/api/filter/allow-temp", "/api/debug/keys",
+		"/api/clients", "/api/filter/rules-check", NULL	/* 黑潮 3.7.0：裝置的 IP、MAC、名稱；自訂規則的內容 */
 	};
 	int i;
 

@@ -1039,7 +1039,7 @@ textarea.kr-mono, textarea.kr-rules { width: 100%; max-width: none; box-sizing: 
 @media (max-width: 640px) {
   .kr-table thead { display: none; }
   .kr-table, .kr-table tbody, .kr-table tr, .kr-table td { display: block; width: 100%; box-sizing: border-box; }
-  .kr-table tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .kr-table tr { padding: 8px 12px; border-bottom: 1px solid var(--line); }
   .kr-table td { border: 0; padding: 3px 0; display: flex; gap: 12px; justify-content: space-between; text-align: right; }
   .kr-table td::before { content: attr(data-label); color: var(--muted); font-size: 12.5px; text-align: left; flex: none; max-width: 45%; }
   .kr-table td.tw-right { justify-content: space-between; }

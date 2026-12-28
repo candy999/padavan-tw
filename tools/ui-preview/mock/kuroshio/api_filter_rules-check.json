@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "result": {
+    "rules": 214,
+    "errors": 1,
+    "warnings": 1,
+    "files": [
+      {
+        "file": "custom-rules.txt",
+        "errors": 1,
+        "warnings": 1,
+        "issues": [
+          {
+            "line": 12,
+            "text": "||bad example^",
+            "level": "error",
+            "message": "網域裡有空白"
+          },
+          {
+            "line": 30,
+            "text": "||ads.example.com^$client=沒有這台",
+            "level": "warning",
+            "message": "裝置清單裡沒有這個名稱，不會生效"
+          }
+        ]
+      }
+    ]
+  }
+}
