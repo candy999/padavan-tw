@@ -330,6 +330,12 @@
             "at": "2026-12-01T09:30:00Z"
           }
         ]
+      },
+      "watch": {
+        "enabled": true,
+        "nodes": 14,
+        "down": 1,
+        "switched": 3
       }
     },
     "chain": {
@@ -1586,7 +1592,54 @@
         "via": null
       }
     ],
-    "version": "3.5.1",
-    "warnings": []
+    "version": "3.7.0",
+    "warnings": [],
+    "prefetch": {
+      "enabled": true,
+      "used": 820,
+      "unused": 95,
+      "usefulPct": 89
+    },
+    "warmup": {
+      "state": "running",
+      "total": 300,
+      "done": 120,
+      "stored": 110,
+      "failed": 2,
+      "retried": 5,
+      "perSec": 7.5,
+      "maxPerSec": 10,
+      "startsInSec": 0,
+      "why": null,
+      "slowed": [
+        {
+          "id": "udp://192.0.2.53",
+          "perSec": 2.5,
+          "restSec": 3,
+          "why": "timeout",
+          "times": 2,
+          "noAnswer": false
+        }
+      ]
+    },
+    "clients": {
+      "configured": 2,
+      "max": 256,
+      "problems": [
+        "第 3 台「舊平板」的「192.168.2.300」不是 IP、網段或 MAC，已略過"
+      ],
+      "clientInfo": true,
+      "mac": {
+        "supported": true,
+        "active": true,
+        "entries": 6
+      },
+      "visibility": {
+        "state": "ok",
+        "reason": "",
+        "source": null,
+        "text": ""
+      }
+    }
   }
 }

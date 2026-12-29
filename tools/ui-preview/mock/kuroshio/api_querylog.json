@@ -6,7 +6,7 @@
     "dropped": 0,
     "enabled": true,
     "permanent": false,
-    "size": 3,
+    "size": 4,
     "until": 1795745396812,
     "entries": [
       {
@@ -17,7 +17,23 @@
         "result": "hit",
         "rcode": 0,
         "ms": 1,
-        "source": "cache"
+        "source": "cache",
+        "device": "書房電腦"
+      },
+      {
+        "at": 1795744851812,
+        "client": "192.168.2.100",
+        "name": "nas.example.com",
+        "type": 1,
+        "result": "rewrite",
+        "rcode": 0,
+        "ms": 1,
+        "source": "",
+        "device": "書房電腦",
+        "answers": [
+          "192.168.2.10"
+        ],
+        "answerCount": 1
       },
       {
         "at": 1795744852812,
