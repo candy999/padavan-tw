@@ -255,23 +255,28 @@ var TW = (function () {
 		}
 		if (o.marks && o.start && o.step) o.marks.forEach(function (t) {
 			var i = (t - o.start) / o.step;
-			if (i < 0 || i > n - 1) return;
+			/* 最後一格還在累計（例如 15 分鐘一格），這段時間的事件畫在最右邊 */
+			if (i < 0 || i >= n) return;
+			i = Math.min(i, n - 1);
 			g += '<line x1="' + X(i).toFixed(1) + '" x2="' + X(i).toFixed(1) + '" y1="0" y2="' + H + '" class="tw-mark"/>';
 		});
 		o.series.forEach(function (s) {
-			var d = '', area = '', open = false, segStart = 0;
-			(s.values || []).forEach(function (v, i) {
+			var d = '', dots = '', area = '', open = false, segStart = 0;
+			(s.values || []).forEach(function (v, i, a) {
 				if (v == null) {
 					if (open && s.area) area += 'L' + X(i - 1).toFixed(1) + ' ' + H + ' L' + X(segStart).toFixed(1) + ' ' + H + ' Z ';
 					open = false; return;
 				}
 				var p = X(i).toFixed(1) + ' ' + Y(v).toFixed(1);
+				/* 前後都沒有資料的點連不成線，畫成圓點（剛開機、只連了一下子） */
+				if ((i == 0 || a[i - 1] == null) && (i == a.length - 1 || a[i + 1] == null)) dots += 'M' + Math.max(3, Math.min(W - 3, X(i))).toFixed(1) + ' ' + Y(v).toFixed(1) + ' h0.01 ';
 				if (!open) { d += 'M' + p + ' '; if (s.area) area += 'M' + p + ' '; segStart = i; open = true; }
 				else { d += 'L' + p + ' '; if (s.area) area += 'L' + p + ' '; }
 			});
 			if (open && s.area) area += 'L' + X(s.values.length - 1).toFixed(1) + ' ' + H + ' L' + X(segStart).toFixed(1) + ' ' + H + ' Z';
 			if (area) g += '<path d="' + area + '" fill="' + s.color + '" fill-opacity="0.12"/>';
 			g += '<path d="' + d + '" fill="none" stroke="' + s.color + '" stroke-width="1.8" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>';
+			if (dots) g += '<path d="' + dots + '" fill="none" stroke="' + s.color + '" stroke-width="6" vector-effect="non-scaling-stroke" stroke-linecap="round"/>';
 		});
 		var fmt = o.fmt || function (v) { return num(v); };
 		var h = '<div class="tw-chart">';
