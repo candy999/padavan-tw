@@ -233,7 +233,8 @@ function dv_history(r) {
 			marks: (r.disconnects || []).map(function (x) { return x.ts; }), fmt: function (v) { return Math.round(v) + ' dBm'; },
 			label: '24 小時訊號強度，紅線是斷線時間' }) +
 			'<div class="tw-legend"><span><i style="background:var(--good-soft);height:10px"></i>強（-65 dBm 以上）</span><span><i style="background:var(--warn-soft);height:10px"></i>普通</span>' +
-			'<span><i style="background:var(--bad-soft);height:10px"></i>弱（-75 dBm 以下）</span><span><i style="background:var(--bad);width:2px;height:12px"></i>斷線</span></div>');
+			'<span><i style="background:var(--bad-soft);height:10px"></i>弱（-75 dBm 以下）</span><span><i style="background:var(--bad);width:2px;height:12px"></i>斷線</span></div>' +
+			'<p class="tw-small tw-muted">每 15 分鐘記一點。紀錄只存在記憶體，路由器重新開機後會從頭累積；空白是沒有連線或還沒有紀錄的時間。</p>');
 	} else if (d && d.conn == 'wired') {
 		U.set('dv-signal', U.stateBox('empty', '有線裝置沒有訊號強度'));
 	} else {
