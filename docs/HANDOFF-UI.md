@@ -801,7 +801,7 @@ trim 把 CDN 冷資料移出記憶體（1.7 MB），RSS 只降 1 MB；評測後�
 - D3 實機（2026-12-05，v2026.12.05）：積極劫持的 IPv4、IPv6 都驗證過（見 HANDOFF-LOCAL）；關掉後 ULA 改成留到重新開機
 - 還沒做／要注意：三家新業者的實際申請沒有測（要真的帳號）
 
-### 13.21 黑潮 DNS 3.7.0：裝置、自訂網域對應、節點備援（2026-12-29，測試版 dba3903，本機預覽；`Makefile` 等正式版再改）
+### 13.21 黑潮 DNS 3.7.0：裝置、自訂網域對應、節點備援（2026-12-29，正式版 v3.7.0；資料檔與預設設定跟測過的 dba3903 相同，只有執行檔不同）
 - 契約是黑潮 repo 的 `docs/integration.md`。新欄位照 UCI 名稱放，舊版核心沒有的狀態欄位不顯示
 - 基本設定：`main.client_info`（dnsmasq 附上裝置資訊）＋下面的狀態、「裝置」清單（`config client`，最多 256 台，名稱不能重複，`beforeSave` 會擋）、「從查詢過的來源加入」（`/api/clients` 的 `recent[]`；主機名稱是裝置自己報的，一律 `esc()`）
 - 廣告過濾：`filter.blocking_mode`（`blocking_ipv4`／`blocking_ipv6` 只有選「自訂 IP」才出現）、「自訂網域對應」（`config rewrite`）、`main.rewrites_public`（專業）、「檢查規則」（`/api/filter/rules-check`）、檢查網域可以指定裝置
@@ -814,6 +814,7 @@ trim 把 CDN 冷資料移出記憶體（1.7 MB），RSS 只降 1 MB；評測後�
   - 看門狗每分鐘看一次有沒有多出別的上游（例如 VPN 用戶端連上），有就拿掉四行再重新啟動黑潮
   - 「防 DNS 重新綁定」開著時，自訂網域對應的網域加 `rebind-domain-ok`，不然內網 IP 會被 dnsmasq 丟掉
   - `UCI_OLD_DEFAULTS` 補上 3.5.2～3.6.11 的三種預設檔（之前漏加，沒改過設定的人升級時拿不到新預設）
+  - 舊的台灣網段 `35.229.0.0/24`：正式版的 `kuroshio uci-migrate` 會換成 `175.96.0.0/24`，`migrate_uci` 升級後第一次啟動就會跑，不用另外處理
 - httpd：`/api/clients`、`/api/filter/rules-check` 含裝置位址與規則內容，只給區網／VPN 登入的人
 - 手機版的黑潮表格補上左右內距（`.kr-table tr`）
 - 預覽：`ui-preview-kuro370`
