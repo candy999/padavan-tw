@@ -817,4 +817,5 @@ trim 把 CDN 冷資料移出記憶體（1.7 MB），RSS 只降 1 MB；評測後�
   - 舊的台灣網段 `35.229.0.0/24`：正式版的 `kuroshio uci-migrate` 會換成 `175.96.0.0/24`，`migrate_uci` 升級後第一次啟動就會跑，不用另外處理
 - httpd：`/api/clients`、`/api/filter/rules-check` 含裝置位址與規則內容，只給區網／VPN 登入的人
 - 手機版的黑潮表格補上左右內距（`.kr-table tr`）
+- 3.7.1（2026-12-30）：介面、守護腳本與預設設定都不用改；OpenWrt 版新增的「dnsmasq 多了別的上游」檢查，`kuroshio.sh` 的看門狗原本就有
 - 預覽：`ui-preview-kuro370`
