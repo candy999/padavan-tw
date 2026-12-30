@@ -7,9 +7,9 @@
 # - 憑證：acme.sh（DNS 驗證：Cloudflare、DuckDNS、Dynu、deSEC；黑潮 3.6.0 起，PORTING.md 的 Padavan 一節），核對 SHA256
 # 升級時改 KUROSHIO_VER 與兩個 SHA256（Release 的 SHA256SUMS：通用包、原始碼包）
 
-KUROSHIO_VER	:= v3.7.1
-KUROSHIO_PKG_SHA256	:= d1449604583511700da65eed885cb5b2b10f423ac7af23d6342bd9ab7df13a63
-KUROSHIO_SRC_SHA256	:= 9a2a976b3284ecea36d56052d612deb4f1f6fe86f29b14a8fbd99605b7552c10
+KUROSHIO_VER	:= v3.7.2
+KUROSHIO_PKG_SHA256	:= 2e1f3faa4afd004eb9c441f470ac5abda683f3ebb11f9e1e88be9fd0ea5f61fc
+KUROSHIO_SRC_SHA256	:= 8eea1d4c4b21c6fa440a04e57fb8d910dc6d11cccd82de829227a7cf261011c6
 KUROSHIO_REPO	:= https://github.com/candy999/kuroshio-dns
 
 ACME_VER	:= 3.1.1

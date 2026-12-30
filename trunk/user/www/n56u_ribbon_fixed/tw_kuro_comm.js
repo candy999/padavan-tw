@@ -1,5 +1,5 @@
 /*
- * padavan-tw：黑潮 DNS 的「社群」分頁（移植自 LuCI community.js，功能、用語跟 Windows 設定頁一樣；跟到 3.7.1）
+ * padavan-tw：黑潮 DNS 的「社群」分頁（移植自 LuCI community.js，功能、用語跟 Windows 設定頁一樣；跟到 3.7.2）
  * 注意：httpd 會處理 .js 裡的 ej 標記，這個檔案不能出現小於號接百分號或井號
  */
 (function (K) {
